@@ -71,9 +71,13 @@ public struct PDSettings: View {
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        let host = NSHostingView(rootView: root)  // a hosting controller would take the least size away again
+        // In a plain view: as the window's own content a hosting view takes the least size away again.
+        let host = NSHostingView(rootView: root), holder = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         host.sizingOptions = []  // the window has its size, whatever the page
-        window.contentView = host
+        host.frame = holder.bounds
+        host.autoresizingMask = [.width, .height]
+        holder.addSubview(host)
+        window.contentView = holder
         window.contentMinSize = NSSize(width: width, height: min(480, height))
         window.contentMaxSize = NSSize(width: resizesWidth ? 10_000 : width, height: 10_000)
         window.setContentSize(NSSize(width: width, height: height))
