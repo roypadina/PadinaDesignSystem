@@ -9,8 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The first version.
 
 ### Added
-- **Tokens**: colours by whose turn it is (`PDRole`, `PDTheme`) for light, dark and Increase Contrast, one accent an app may set (`PDAccent`) with a contrast check, type, spacing, corners, and motion that respects Reduce Motion.
-- **Panel parts**: header with ring and sentence, filter chips, banner, section heading, card, status circle, pill, buttons, row in three sizes with its action and open details, folded line, empty, loading and error states.
+- **Tokens**: colours by whose turn it is (`PDRole`, `PDTheme`) and three marks for what an item is (`PDMark`) for light, dark and Increase Contrast, one accent an app may set (`PDAccent`) with a contrast check, type, spacing, corners, and motion that respects Reduce Motion.
+- **Panel parts**: header with ring and sentence, filter chips, banner, section heading, card, status circle, kind tile, pill, buttons, row in three sizes with its action, Dismiss and open details, Undo line, folded line, empty, loading and error states.
 - **Notifications**: Island, Hairline and Capsule, and one block for several at once.
 - **Tooltips and menus** (`PDFloatPanels`) that work in windows that are never key.
 - **Gallery**: `swift run Gallery <folder>` draws every part in light and dark with made-up data.

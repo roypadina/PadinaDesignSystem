@@ -90,10 +90,10 @@ struct PDActionButtons: View {
 
 /// What one row says, in the app's own words.
 public struct PDRowContent {
-    public var role: PDRole, icon: PDIcon, title: String
-    /// What the icon says to the eye: "Invoice", "Message".
-    public var kind: String
-    /// What the circle's colour says, for its tooltip; default: the role's sentence.
+    public var role: PDRole, title: String
+    /// What it is: "Invoice", "Message". VoiceOver says it first.
+    public var kind: PDKind
+    /// Whose turn it is, for the sign's tooltip; default: the role's sentence.
     public var stateSentence: String?
     public var unread = false
     /// It needs you: a bold title.
@@ -112,34 +112,85 @@ public struct PDRowContent {
     /// The whole row for VoiceOver; default: composed of the parts.
     public var spoken: String?
 
-    public init(_ title: String, role: PDRole, icon: PDIcon, kind: String) { (self.title, self.role, self.icon, self.kind) = (title, role, icon, kind) }
+    public init(_ title: String, role: PDRole, kind: PDKind) { (self.title, self.role, self.kind) = (title, role, kind) }
 
     var lead: Int? { status ?? pills.firstIndex { $0.role != .quiet } ?? pills.indices.first }
     var under: [String] { [tag, owner ?? "", news ?? ""].filter { !$0.isEmpty } }
     var words: String {
-        spoken ?? ([unread ? "New" : "", title, kind, [place, tag].filter { !$0.isEmpty }.joined(separator: " "), owner ?? ""] + pills.map(\.text) + [news ?? "", age]).filter { !$0.isEmpty }.joined(separator: ", ")
+        spoken ?? ([kind.word, unread ? "New" : "", title, [place, tag].filter { !$0.isEmpty }.joined(separator: " "), owner ?? ""] + pills.map(\.text) + [news ?? "", age]).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    /// The pills, the status filled while the item needs the user.
+    var shown: [PDPill] {
+        var out = pills
+        if let lead, role.needsYou, out[lead].role == role { out[lead].filled = true }
+        return out
     }
     var circleTip: String {
         let state = stateSentence ?? role.sentence
-        return "\(kind): \(state.prefix(1).lowercased() + state.dropFirst())" + (unread ? ". Dot: something new" : "")
+        return "\(kind.word): \(state.prefix(1).lowercased() + state.dropFirst())" + (unread ? ". Dot: something new" : "")
+    }
+}
+
+/// The quiet button that takes a card off the list: "Dismiss", "No Reply Needed", or the way back, "Bring Back" (`back`). `tip` says when the
+/// item returns. Offer Undo right after (`PDUndo`).
+public struct PDDismiss {
+    public var title: String, tip: String, back: Bool, run: @MainActor () -> Void
+    public init(_ title: String = "Dismiss", tip: String, back: Bool = false, run: @escaping @MainActor () -> Void) { (self.title, self.tip, self.back, self.run) = (title, tip, back, run) }
+    var symbol: String { back ? "arrow.uturn.backward" : "checkmark" }
+}
+
+/// `dismiss` on a card: a check mark, with its words where there is room.
+struct PDDismissButton: View {
+    let dismiss: PDDismiss
+    var words = false, size: CGFloat = 22
+    @Environment(\.pdTheme) private var theme
+
+    var body: some View {
+        if words {
+            Button(dismiss.title, systemImage: dismiss.symbol, action: dismiss.run).pdButton(small: true, tip: dismiss.tip).fixedSize()
+        } else {
+            Button(action: dismiss.run) {
+                Image(systemName: dismiss.symbol).font(.system(size: 9.5, weight: .bold)).foregroundStyle(theme.ink)
+                    .frame(width: size, height: size).background { ZStack { Circle().fill(theme.stroke); Circle().inset(by: 1).fill(theme.soft) } }
+            }
+            .buttonStyle(.plain).pdTip(dismiss.tip).accessibilityLabel(dismiss.title)
+        }
+    }
+}
+
+/// "Dismissed: Invoice from the print shop", with Undo: in the footer's place for some ten seconds.
+public struct PDUndo: View {
+    let text: String, tip: String, undo: () -> Void
+    @Environment(\.pdTheme) private var theme
+
+    /// `tip`: when the item comes back, and where it is until then.
+    public init(_ text: String, tip: String, undo: @escaping () -> Void) { (self.text, self.tip, self.undo) = (text, tip, undo) }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk).accessibilityHidden(true)
+            Text(verbatim: text).font(PDType.meta).foregroundStyle(theme.ink).lineLimit(1).pdTip(tip)
+            Spacer(minLength: 4)
+            Button("Undo", action: undo).pdButton(.tinted, tip: "Bring it back (⌘Z)")
+        }
     }
 }
 
 /// `roomy`: a title of two lines and a line of pills. `dense`, for lists over `pdDenseAbove` items: one line each. `slim`: what needs nothing.
 public enum PDRowSize: Sendable { case roomy, dense, slim }
 
-/// One item: circle, title, where and when, pills, its action. Opened, its details below; a double click opens the item itself (`open`). Put it on a card (`pdCard`), or several divided by
+/// One item: its sign, title, where and when, pills, its action. Opened, its details below; a double click opens the item itself (`open`). Put it on a card (`pdCard`), or several divided by
 /// hairlines on one.
 public struct PDRow<Details: View>: View {
-    let content: PDRowContent, size: PDRowSize, step: String?, stepFilled: Bool, action: PDAction?, open: PDOpen?, details: Details?, click: (() -> Void)?
+    let content: PDRowContent, size: PDRowSize, step: String?, stepFilled: Bool, action: PDAction?, open: PDOpen?, dismiss: PDDismiss?, details: Details?, click: (() -> Void)?
     @State private var hovering = false
     @Environment(\.pdTheme) private var theme
 
     /// `step`: the list's first row says what to do ("Pay it"), with the panel's one filled button; `stepFilled` false while another row is
     /// open and has it. `details` not nil: open. `click`: on the row, not on its details: text is selected and buttons are pressed there.
     public init(_ content: PDRowContent, size: PDRowSize = .roomy, step: String? = nil, stepFilled: Bool = true, action: PDAction? = nil, open: PDOpen? = nil,
-                details: Details?, click: (() -> Void)? = nil) {
-        (self.content, self.size, self.step, self.stepFilled, self.action, self.open, self.details, self.click) = (content, size, step, stepFilled, action, open, details, click)
+                dismiss: PDDismiss? = nil, details: Details?, click: (() -> Void)? = nil) {
+        (self.content, self.size, self.step, self.stepFilled, self.action, self.open, self.dismiss, self.details, self.click) = (content, size, step, stepFilled, action, open, dismiss, details, click)
     }
 
     /// Left of the words: details and hairlines start there.
@@ -148,7 +199,7 @@ public struct PDRow<Details: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: PDSpace.inner) {
-                PDCircle(content.role, icon: content.icon, size: size == .slim ? 24 : 28, unread: content.unread).pdTip(content.circleTip)
+                PDSign(kind: content.kind, role: content.role, size: size == .slim ? 24 : 28, unread: content.unread).pdTip(content.circleTip)
                 VStack(alignment: .leading, spacing: size == .slim ? 1 : 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(verbatim: content.title)
@@ -158,17 +209,17 @@ public struct PDRow<Details: View>: View {
                             .pdTip(content.title, spoken: false)
                         Spacer(minLength: 0)
                         trailing
+                        if size == .dense, let dismiss { PDDismissButton(dismiss: dismiss, size: 18).frame(height: 0) }  // the line under it is for words
                     }
                     if size == .roomy {
-                        if !(content.place + content.under.joined()).isEmpty { place }
-                        if let chip {
-                            HStack(spacing: 8) {
+                        if content.kind.mark != nil || !(content.place + content.under.joined()).isEmpty { place }
+                        if chip != nil || dismiss != nil || !content.pills.isEmpty {
+                            HStack(spacing: PDSpace.gap) {
                                 pillLine.frame(maxWidth: .infinity, alignment: .leading)
-                                chip
+                                if let chip { chip }
+                                if let dismiss { PDDismissButton(dismiss: dismiss, words: true) }
                             }
                             .padding(.top, 1)
-                        } else if !content.pills.isEmpty {
-                            PDFlow { ForEach(Array(content.pills.enumerated()), id: \.offset) { $0.element } }.padding(.top, 1)
                         }
                     } else {
                         oneLine
@@ -187,15 +238,15 @@ public struct PDRow<Details: View>: View {
             }
         }
         .onHover { hovering = $0 }
-        .modifier(Spoken(content: content, step: step, action: action, open: open, isOpen: details != nil, click: click))
+        .modifier(Spoken(content: content, step: step, action: action, open: open, dismiss: dismiss, isOpen: details != nil, click: click))
     }
 
     /// The action on a closed card; an open one, and the row that says what to do, have the full buttons below.
     private var chip: PDActionChip? { details == nil && step == nil ? action.map(PDActionChip.init) : nil }
 
-    /// The pills on one line beside the action: all the words, a shorter status, then only the status in words.
+    /// The pills on one line beside the buttons: all the words, only the status in words, then a shorter status.
     private var pillLine: some View {
-        let pills = content.pills, first = content.lead
+        let pills = content.shown, first = content.lead
         func line(_ form: Int, iconOnly: Bool) -> some View {
             HStack(spacing: 5) {
                 ForEach(Array(pills.enumerated()), id: \.offset) { i, pill in i == first ? pill.form(form) : pill.icon(iconOnly) }
@@ -203,6 +254,7 @@ public struct PDRow<Details: View>: View {
         }
         return ViewThatFits(in: .horizontal) {
             line(0, iconOnly: false)
+            line(0, iconOnly: true)
             line(1, iconOnly: false)
             line(1, iconOnly: true)
             line(2, iconOnly: false)
@@ -214,28 +266,44 @@ public struct PDRow<Details: View>: View {
     /// First a long status gets shorter, then who did what, then the place in its middle: the tag at its end stays.
     private var oneLine: some View {
         HStack(spacing: PDSpace.gap) {
-            let pills = content.pills, first = content.lead
+            let pills = content.shown, first = content.lead
+            HStack(spacing: 0) {
+                kindWord
+                Text(verbatim: [content.shortPlace ?? content.place, content.tag].filter { !$0.isEmpty }.joined(separator: " ")).lineLimit(1).truncationMode(.middle)
+            }
+            .layoutPriority(2)
             if let first {
                 let lead = pills[first].worded
-                if chip == nil {
-                    lead.layoutPriority(1)
-                } else {
-                    ViewThatFits(in: .horizontal) { ForEach(0...lead.shorter.count, id: \.self) { lead.form($0) } }.layoutPriority(1)
+                ViewThatFits(in: .horizontal) {
+                    ForEach(0...lead.shorter.count, id: \.self) { lead.form($0) }
+                    lead.icon()
                 }
+                .layoutPriority(1)
             }
             ForEach(Array(pills.enumerated().filter { $0.offset != first }), id: \.offset) { $0.element.icon().layoutPriority(2) }
-            Text(verbatim: [content.shortPlace ?? content.place, content.tag].filter { !$0.isEmpty }.joined(separator: " ")).lineLimit(1).truncationMode(.middle).layoutPriority(2)
             ViewThatFits(in: .horizontal) {
                 let more = [content.owner, content.news].compactMap { $0 }
                 ForEach((0..<more.count).reversed(), id: \.self) { Text(verbatim: "· " + more[0...$0].joined(separator: " · ")).lineLimit(1) }
                 Color.clear.frame(width: 0, height: 1)
             }
-            if let chip {
+            if chip != nil || lineDismiss != nil {
                 Spacer(minLength: 0)
-                chip.fixedSize().layoutPriority(3)
+                if let chip { chip.fixedSize().layoutPriority(3) }
+                if let lineDismiss { PDDismissButton(dismiss: lineDismiss, words: true).layoutPriority(3) }
             }
         }
         .font(PDType.meta).foregroundStyle(theme.secondaryInk)
+    }
+
+    /// The way back, in words. Else a dense row's button is beside the age, and a slim one's waits for the pointer (`trailing`): it needs nothing.
+    private var lineDismiss: PDDismiss? { size == .slim && dismiss?.back == true ? dismiss : nil }
+
+    /// "Invoice · " in its mark's colour.
+    @ViewBuilder private var kindWord: some View {
+        if let mark = content.kind.mark {
+            PDKindWord(size == .dense ? content.kind.short : content.kind.word, mark: mark)
+            if !(content.place + content.tag).isEmpty { Text(verbatim: " · ") }
+        }
     }
 
     /// The age; under the pointer, a button that opens the item.
@@ -244,34 +312,39 @@ public struct PDRow<Details: View>: View {
             Text(verbatim: content.age).font(PDType.pill).foregroundStyle(theme.secondaryInk)
                 .monospacedDigit().opacity(hovering && open != nil ? 0 : 1)
             if hovering, let open {
-                Button(action: open.run) { Image(systemName: open.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent) }
-                    .buttonStyle(.plain).pdTip(open.tip)
+                HStack(spacing: 8) {
+                    if size == .slim, let dismiss, !dismiss.back { PDDismissButton(dismiss: dismiss) }
+                    Button(action: open.run) { Image(systemName: open.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent) }
+                        .buttonStyle(.plain).pdTip(open.tip)
+                }
             }
         }
         .fixedSize()
         .accessibilityHidden(true)  // the row's label and actions have both
     }
 
-    /// "Print shop #1042 · Work · sam wrote twice": the news goes first, then the place's middle.
+    /// "Print shop #1042 · Work · sam wrote twice": the news goes first, then the place's middle, last a very long owner's end.
     private var place: some View {
         ViewThatFits(in: .horizontal) {
             if content.news != nil { placeLine(content.under) }
-            placeLine(Array([content.tag, content.owner ?? ""].filter { !$0.isEmpty }))
+            placeLine([content.tag, content.owner ?? ""].filter { !$0.isEmpty })
+            placeLine([content.tag, content.owner ?? ""].filter { !$0.isEmpty }, whole: false)
         }
         .font(PDType.meta).foregroundStyle(theme.secondaryInk).lineLimit(1)
     }
 
-    private func placeLine(_ under: [String]) -> some View {
+    private func placeLine(_ under: [String], whole: Bool = true) -> some View {
         let joined = under.joined(separator: " · "), space = content.place.isEmpty || joined.isEmpty ? "" : content.tag.isEmpty ? " · " : " "
         return HStack(spacing: 0) {
+            kindWord
             Text(verbatim: content.place).truncationMode(.middle)
-            Text(verbatim: space + joined).fixedSize()
+            Text(verbatim: space + joined).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
         }
     }
 
     /// One element with its words and actions; open, its details are inside it.
     private struct Spoken: ViewModifier {
-        let content: PDRowContent, step: String?, action: PDAction?, open: PDOpen?, isOpen: Bool, click: (() -> Void)?
+        let content: PDRowContent, step: String?, action: PDAction?, open: PDOpen?, dismiss: PDDismiss?, isOpen: Bool, click: (() -> Void)?
 
         func body(content view: Content) -> some View {
             view.accessibilityElement(children: isOpen ? .contain : .ignore)
@@ -280,6 +353,7 @@ public struct PDRow<Details: View>: View {
                 .accessibilityActions {
                     if let open { Button(open.title, action: open.run) }
                     if let action, let run = action.run { Button(action.title, action: run) }
+                    if let dismiss { Button(dismiss.title, action: dismiss.run) }
                 }
         }
     }
@@ -303,8 +377,9 @@ public let pdDenseAbove = 12
 
 extension PDRow where Details == EmptyView {
     /// A closed row.
-    public init(_ content: PDRowContent, size: PDRowSize = .roomy, step: String? = nil, stepFilled: Bool = true, action: PDAction? = nil, open: PDOpen? = nil, click: (() -> Void)? = nil) {
-        self.init(content, size: size, step: step, stepFilled: stepFilled, action: action, open: open, details: nil, click: click)
+    public init(_ content: PDRowContent, size: PDRowSize = .roomy, step: String? = nil, stepFilled: Bool = true, action: PDAction? = nil, open: PDOpen? = nil,
+                dismiss: PDDismiss? = nil, click: (() -> Void)? = nil) {
+        self.init(content, size: size, step: step, stepFilled: stepFilled, action: action, open: open, dismiss: dismiss, details: nil, click: click)
     }
 }
 

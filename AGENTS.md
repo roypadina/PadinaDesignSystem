@@ -5,7 +5,7 @@ Read [docs/guide.md](docs/guide.md) first: it is one page and it decides most qu
 ## Apply it to an app
 
 1. **Look first.** Render or screenshot the app's panel and notifications as they are, light and dark, with made-up data. Keep these pictures.
-2. **Map, before any code.** For each kind of item write one line: role, icon, what the row says, its one action. If the app has no "needs you", say so and stop: a restyle will not help.
+2. **Map, before any code.** For each kind of item write one line: role, icon and mark, what the row says, its one action, whether it can be dismissed. If the app has no "needs you", say so and stop: a restyle will not help.
 3. **Add the package** at an exact version (README, "Add it"). Commit `Package.resolved`. Run the app's release script once in a copy: it must still work.
 4. **Accent.** Keep the app's own colour as `PDAccent`, or leave the default. Add the one-line contrast test.
 5. **Replace view by view**: header, list, details, states, notifications. Data, storage, network and settings stay as they are. Give each window its `PDFloatPanels` (README, "Windows"), or there are no tooltips and menus.
@@ -25,10 +25,10 @@ Read [docs/guide.md](docs/guide.md) first: it is one page and it decides most qu
 ```bash
 swift build && swift test
 swift run Gallery build/gallery    # then look at the pictures you changed
-swift run Gallery docs/pictures panel header chips rows row-open fold pills buttons error notice-island notice-capsule notice-group    # the README's
+swift run Gallery docs/pictures panel header chips kinds undo rows row-open fold pills buttons error notice-island notice-capsule notice-group    # the README's
 ```
 
-- Where things are: `Tokens.swift` (colours, type, sizes, motion), `Basics.swift` (circle, pill, buttons, ring), `Panel.swift` (header, chips, states), `Row.swift` (rows, details, fold), `Tips.swift` (tooltips, menus), `Notices/` (notifications), `Sources/Gallery/Samples.swift` (every part in use).
+- Where things are: `Tokens.swift` (colours, type, sizes, motion), `Basics.swift` (circle, kind tile, pill, buttons, ring), `Panel.swift` (header, chips, states), `Row.swift` (rows, details, Dismiss, Undo, fold), `Tips.swift` (tooltips, menus), `Notices/` (notifications), `Sources/Gallery/Samples.swift` (every part in use).
 - A new or changed part needs a sample in the gallery and a line in `CHANGELOG.md`. A changed look is breaking (README, "Versions").
 - No dependencies, no resource files, nothing newer than macOS 14 without `#available`: apps built with plain `swiftc` use it too.
 - Tests that read what VoiceOver gets are in `VoiceOverTests.swift`; hover cannot be tested offscreen.

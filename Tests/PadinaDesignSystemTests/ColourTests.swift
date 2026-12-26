@@ -23,6 +23,7 @@ import XCTest
                 check("ink on \(place)", theme.ink, behind)
                 check("secondaryInk on \(place)", theme.secondaryInk, behind)
                 check("accent on \(place)", theme.accent, behind)
+                for mark in PDMark.allCases { XCTAssertGreaterThanOrEqual(PDContrast.ratio(theme.mark(mark).ink, behind, look), 4.5, "\(look.rawValue): \(mark)'s word on \(place)") }
             }
             check("the filled button", theme.onAccent, theme.accent)
             check("the tinted button", theme.accent, theme.accentPale)
@@ -31,7 +32,11 @@ import XCTest
                 check("\(role) on its pill", tone.ink, tone.pill)
                 check("\(role) on a card", tone.ink, theme.surface)
                 check("words on \(role)", theme.onTone, tone.ink)
-                XCTAssertGreaterThanOrEqual(PDContrast.ratio(theme.circleInk, tone.circle, look), 3, "\(look.rawValue): the icon in the \(role) circle")
+                XCTAssertGreaterThanOrEqual(PDContrast.ratio(theme.circleInk, tone.circle, look), 4.5, "\(look.rawValue): the icon in the \(role) circle, the words on its filled pill")
+            }
+            for mark in PDMark.allCases {
+                XCTAssertGreaterThanOrEqual(PDContrast.ratio(theme.mark(mark).icon, theme.mark(mark).tile, look), 4.5, "\(look.rawValue): the icon on the \(mark) tile")
+                XCTAssertGreaterThanOrEqual(PDContrast.ratio(theme.mark(mark).tile, theme.surface, look), 3, "\(look.rawValue): the \(mark) tile on a card")
             }
             for (place, behind) in [("top", theme.heroTop), ("bottom", theme.heroBottom)] { check("the offline line on the header's \(place)", theme.tone(.fix).ink, behind) }
         }

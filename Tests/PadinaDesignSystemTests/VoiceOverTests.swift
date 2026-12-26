@@ -58,9 +58,9 @@ import XCTest
     func test_aRowIsOneElement() throws {
         let rows = try elements("rows")
         let invoice = try XCTUnwrap(rows.first { $0.label.contains("Invoice from the print shop") && $0.role == "AXButton" })
-        XCTAssertEqual(invoice.label, "New, Invoice from the print shop is overdue, Invoice, Print shop #1042, Work, Overdue since Monday, 2d. First: Pay it, or ask for a new date")
+        XCTAssertEqual(invoice.label, "Invoice, New, Invoice from the print shop is overdue, Print shop #1042, Work, Overdue since Monday, 2d. First: Pay it, or ask for a new date")
         XCTAssertEqual(invoice.value, "Collapsed")
-        XCTAssertEqual(Set(invoice.actions), ["Open", "Pay Invoice"])
+        XCTAssertEqual(Set(invoice.actions), ["Open", "Pay Invoice", "Dismiss"])
         let state = try elements("rows-dense")
         XCTAssertTrue(state.contains { $0.label.hasSuffix("3h. Starts at 02:00") }, "what goes on is said")
     }
@@ -71,7 +71,7 @@ import XCTest
         XCTAssertTrue(chips.contains { $0.label == "Messages, 5, something new" }, "\(chips.map(\.label))")
         XCTAssertEqual(chips.filter(\.selected).map(\.label), ["Need Me, 3"])
         let plain = try elements(Sample("plain", 400, 90) { PDRow(Sample.backup) })
-        let row = try XCTUnwrap(plain.first { $0.label.hasPrefix("Back up the photo library") })
+        let row = try XCTUnwrap(plain.first { $0.label.hasPrefix("Job, Back up the photo library") })
         XCTAssertNotEqual(row.role, "AXButton")
         XCTAssertEqual(row.value, "")
     }
@@ -89,11 +89,11 @@ import XCTest
         for name in ["notice-island", "notice-hairline", "notice-capsule", "notice-capsule-open"] {
             let found = try elements(name)
             XCTAssertTrue(found.contains { $0.role == "AXButton" && $0.label == "Reply" && $0.help == "Write an answer to Sam" }, name)
-            XCTAssertTrue(found.contains { $0.label == "Dismiss" }, name)
+            XCTAssertTrue(found.contains { $0.label == "Close" }, name)
         }
         let group = try elements("notice-group")
         XCTAssertTrue(group.contains { $0.label == "Send Mail" }, "a closed row's step")
-        XCTAssertTrue(group.contains { $0.label == "Dismiss Parcel with the new lamp" })
+        XCTAssertTrue(group.contains { $0.label == "Close Parcel with the new lamp" })
     }
 
     /// Every picture has something on it, light and dark, and the two differ.

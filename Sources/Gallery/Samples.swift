@@ -34,22 +34,24 @@ import SwiftUI
             Sample("banner", 430, 60) { PDBanner("Work: signed out") { Button("Sign In…") {}.pdButton(tip: "Sign in again, in Settings") }.padding(13) },
             Sample("pills", 560, 150) { Pills() },
             Sample("buttons", 560, 70) { Buttons() },
-            Sample("rows", 430, 292) {
+            Sample("kinds", 560, 160) { Kinds() },
+            Sample("undo", 430, 42) { PDUndo("Dismissed: Invoice from the print shop is overdue", tip: "Back when something new happens on it") {}.padding(.horizontal, PDSpace.edge).padding(.vertical, 8) },
+            Sample("rows", 430, 300) {
                 VStack(alignment: .leading, spacing: PDSpace.gap) {
                     PDHeading("Your turn", count: 2)
-                    PDRow(invoice, step: "Pay it, or ask for a new date", action: pay, open: open) {}.pdCard()
-                    PDRow(message, action: reply, open: open) {}.pdCard().pdSelected(true)
+                    PDRow(invoice, step: "Pay it, or ask for a new date", action: pay, open: open, dismiss: dismiss) {}.pdCard()
+                    PDRow(message, open: open, dismiss: noAnswer) {}.pdCard().pdSelected(true)
                 }
                 .padding(PDSpace.card)
             },
             Sample("rows-dense", 430, 152) {
                 VStack(spacing: PDSpace.gap) {
-                    PDRow(message, size: .dense, action: reply, open: open) {}.pdCard()
+                    PDRow(message, size: .dense, action: reply, open: open, dismiss: dismiss) {}.pdCard()
                     PDRow(backup, size: .dense, action: waits, open: open) {}.pdCard()
                 }
                 .padding(PDSpace.card)
             },
-            Sample("row-open", 430, 300) { PDRow(message, action: reply, open: open, details: details("Answer Sam before tomorrow morning", reply)) {}.pdCard().padding(PDSpace.card) },
+            Sample("row-open", 430, 300) { PDRow(message, action: reply, open: open, dismiss: dismiss, details: details("Answer Sam before tomorrow morning", reply)) {}.pdCard().padding(PDSpace.card) },
             Sample("row-state", 430, 330) { PDRow(backup, action: waits, open: open, details: details("Nothing to do: it starts by itself", waits)) {}.pdCard().padding(PDSpace.card) },
             Sample("fold", 430, 162) {
                 VStack(spacing: PDSpace.gap) {
@@ -114,22 +116,28 @@ import SwiftUI
                                 state: .init("Starts at 02:00", line: "Starts at 02:00 · Nightly backup", symbol: "clock"), runTip: "Start it now instead of waiting",
                                 extra: .init("Cancel", tip: "Do not start it tonight") {}) {}
 
+    /// Three kinds in one list, so each has its mark.
+    static let invoiceKind = PDKind("Invoice", icon: "doc.text.fill", mark: .square), messageKind = PDKind("Message", icon: "quote.opening", mark: .bubble)
+    static let jobKind = PDKind("Job", icon: "externaldrive.fill", mark: .circle)
+    static let dismiss = PDDismiss(tip: "Dismiss: off the list until something new happens on it (D)") {}
+    static let noAnswer = PDDismiss("No Answer Needed", tip: "Off the list until Sam writes again (D)") {}
+
     static var invoice: PDRowContent {
-        var row = PDRowContent("Invoice from the print shop is overdue", role: .fix, icon: "doc.text", kind: "Invoice")
+        var row = PDRowContent("Invoice from the print shop is overdue", role: .fix, kind: invoiceKind)
         (row.unread, row.strong, row.age) = (true, true, "2d")
         row.pills = [PDPill("Overdue since Monday", symbol: "exclamationmark.triangle", role: .fix, shorter: ["Overdue"])]
         (row.place, row.tag, row.owner) = ("Print shop", "#1042", "Work")
         return row
     }
     static var message: PDRowContent {
-        var row = PDRowContent("Can you bring the blue folder tomorrow?", role: .turn, icon: "bubble.left", kind: "Message")
+        var row = PDRowContent("Can you bring the blue folder tomorrow?", role: .turn, kind: messageKind)
         (row.unread, row.strong, row.age) = (true, true, "5m")
-        row.pills = [PDPill("Waiting for your answer", symbol: "arrowshape.turn.up.left", role: .turn, shorter: ["Your answer"]), PDPill("Delivered", symbol: "checkmark", role: .quiet, iconOnly: true)]
+        row.pills = [PDPill("Waiting for your answer", symbol: "arrowshape.turn.up.left", role: .turn, shorter: ["Your answer", "Answer"]), PDPill("Delivered", symbol: "checkmark", role: .quiet, iconOnly: true)]
         (row.place, row.owner, row.news) = ("Sam Rivers", "Personal", "sam wrote twice")
         return row
     }
     static var backup: PDRowContent {
-        var row = PDRowContent("Back up the photo library", role: .waiting, icon: "externaldrive", kind: "Job")
+        var row = PDRowContent("Back up the photo library", role: .waiting, kind: jobKind)
         row.age = "3h"
         row.pills = [PDPill("Waits for the night", symbol: "clock", role: .waiting)]
         (row.place, row.tag) = ("Home server", "#7")
@@ -147,7 +155,7 @@ import SwiftUI
 
     static var call: PDNotice {
         var n = PDNotice("Question", role: .turn, symbol: "questionmark.bubble")
-        n.icon = "bubble.left"
+        n.kind = messageKind
         n.headline = "Sam asked you a question"
         (n.title, n.place, n.who) = ("Can you bring the blue folder tomorrow?", "Messages", "Sam · 4 min")
         (n.quote, n.highlight, n.next) = ("@alex it is on the shelf next to the door. I need it for the meeting at nine.", "@alex", "Answer before tomorrow morning")
@@ -168,7 +176,7 @@ import SwiftUI
     static var group: PDNotice {
         func row(_ base: PDNotice, _ id: String, _ edit: (inout PDNotice) -> Void = { _ in }) -> PDNotice {
             var n = base
-            (n.id, n.close) = (id, PDNoticeAction("Dismiss", symbol: "xmark", tip: "Remove it from the group", run: {}))
+            (n.id, n.close) = (id, PDNoticeAction("Close", symbol: "xmark", tip: "Close this notification only", run: {}))
             edit(&n)
             return n
         }
@@ -178,12 +186,12 @@ import SwiftUI
         g.rows = [
             row(call, "1") { ($0.urgent, $0.context, $0.pills) = (true, "Sam wrote in Messages", [.init("Seen on your phone", symbol: "iphone")]) },
             row(call, "2") { n in
-                (n.role, n.state, n.symbol, n.icon) = (.ready, "Ready to send", "checkmark.circle", "envelope")
+                (n.role, n.state, n.symbol, n.kind) = (.ready, "Ready to send", "checkmark.circle", PDKind("Draft", icon: "envelope", mark: .square))
                 (n.title, n.place, n.who) = ("Draft: agenda for the spring meeting", "Mail", "12 min")
                 n.primary = PDNoticeAction("Send Mail", symbol: "paperplane.fill", prominent: true, tip: "Send the draft as it is", short: "Send", run: {})
             },
             row(call, "3") { n in
-                (n.role, n.state, n.symbol, n.icon, n.primary) = (.done, "Delivered", "shippingbox", "shippingbox", nil)
+                (n.role, n.state, n.symbol, n.kind, n.primary) = (.done, "Delivered", "checkmark", PDKind("Parcel", icon: "shippingbox", mark: .circle), nil)
                 (n.title, n.place, n.who) = ("Parcel with the new lamp", "Front desk", "1 h")
             },
         ]
@@ -240,9 +248,9 @@ private struct Panel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PDSpace.gap) {
                     PDHeading("Your turn", count: 3)
-                    PDRow(Sample.invoice, step: "Pay it, or ask for a new date", action: Sample.pay, open: Sample.open).pdCard()
-                    PDRow(Sample.message, action: Sample.reply, open: Sample.open).pdCard()
-                    PDRow(draft, action: PDAction("Send", symbol: "paperplane.fill", tip: "Send the draft as it is") {}, open: Sample.open).pdCard()
+                    PDRow(Sample.invoice, step: "Pay it, or ask for a new date", action: Sample.pay, open: Sample.open, dismiss: Sample.dismiss).pdCard()
+                    PDRow(Sample.message, action: Sample.reply, open: Sample.open, dismiss: Sample.dismiss).pdCard()
+                    PDRow(draft, action: PDAction("Send", symbol: "paperplane.fill", tip: "Send the draft as it is") {}, open: Sample.open, dismiss: Sample.dismiss).pdCard()
                     Sample.fold.pdCard().padding(.top, 2)
                     PDFold("2 quiet", role: .quiet, icon: "moon", open: false) {}.pdCard()
                 }
@@ -259,7 +267,7 @@ private struct Panel: View {
     }
 
     private var draft: PDRowContent {
-        var row = PDRowContent("Agenda for the spring meeting", role: .ready, icon: "envelope", kind: "Draft")
+        var row = PDRowContent("Agenda for the spring meeting", role: .ready, kind: PDKind("Draft", icon: "envelope", mark: .square))
         (row.strong, row.age, row.pills) = (true, "1h", [PDPill("Ready to send", symbol: "checkmark.circle", role: .ready)])
         (row.place, row.owner) = ("Mail", "Work")
         return row
@@ -318,6 +326,31 @@ private struct Pills: View {
             HStack(spacing: 5) { ForEach(PDRole.allCases, id: \.self) { PDPill($0.words, symbol: Self.symbols[$0]!, role: $0, iconOnly: true) } }
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The three marks, and the reason filled beside plain pills.
+private struct Kinds: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            row(Sample.jobKind, "Home server #7", PDPill("Ready to start", symbol: "checkmark.circle", role: .ready), PDPill("Took 3 h last time", symbol: "clock", role: .waiting))
+            row(Sample.invoiceKind, "Print shop #1042", PDPill("Overdue since Monday", symbol: "exclamationmark.triangle", role: .fix), PDPill("Paid by card", symbol: "creditcard", role: .quiet))
+            row(Sample.messageKind, "Sam Rivers", PDPill("Waiting for your answer", symbol: "arrowshape.turn.up.left", role: .turn), PDPill("Delivered", symbol: "checkmark", role: .quiet))
+        }
+        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @Environment(\.pdTheme) private var theme
+
+    private func row(_ kind: PDKind, _ place: String, _ reason: PDPill, _ other: PDPill) -> some View {
+        var reason = reason
+        reason.filled = true
+        return HStack(spacing: 8) {
+            PDTile(kind.mark!, icon: kind.icon)
+            HStack(spacing: 0) { PDKindWord(kind.word, mark: kind.mark!); Text(verbatim: " · " + place).font(PDType.meta).foregroundStyle(theme.secondaryInk) }.frame(width: 190, alignment: .leading)
+            reason
+            other
+        }
     }
 }
 

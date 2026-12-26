@@ -7,7 +7,7 @@ The shared look of a family of small macOS menu-bar apps: a panel that opens wit
   <img src="docs/pictures/panel-dark.png" width="380" alt="The same panel in dark mode">
 </p>
 
-It is small on purpose. A part is here only when more than one app uses it; what an app says (titles, icons, buttons) comes from the app. The parts add a few words of their own, such as "First:", "Dismiss All" and "Refresh". They are in English and cannot be changed yet.
+It is small on purpose. A part is here only when more than one app uses it; what an app says (titles, icons, buttons) comes from the app. The parts add a few words of their own, such as "First:", "Close All" and "Refresh". They are in English and cannot be changed yet.
 
 - [Guide](docs/guide.md): which part when, what the colours mean, how to word things, do and don't. One page.
 - [AGENTS.md](AGENTS.md): steps for a coding agent that applies it to an app.
@@ -43,7 +43,7 @@ swiftc … -I build/pds -L build/pds -lPadinaDesignSystem
 ```swift
 import PadinaDesignSystem
 
-var row = PDRowContent("Can you bring the blue folder tomorrow?", role: .turn, icon: "bubble.left", kind: "Message")
+var row = PDRowContent("Can you bring the blue folder tomorrow?", role: .turn, kind: PDKind("Message", icon: "bubble.left"))
 row.place = "Sam Rivers"
 row.age = "5m"
 row.pills = [PDPill("Waiting for your answer", symbol: "arrowshape.turn.up.left", role: .turn)]
@@ -106,6 +106,8 @@ Hide it by a timer that waits while `overCard` or `overMenu` is true, then `floa
 | **Header** `PDHeader`, `PDRing`, `PDStatus` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/header-dark.png"><img src="docs/pictures/header-light.png" width="380" alt="Header"></picture> |
 | **Chips** `PDChip` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/chips-dark.png"><img src="docs/pictures/chips-light.png" width="380" alt="Filter chips"></picture> |
 | **Rows** `PDRow`, `PDAction`, `PDOpen`, `.pdCard()` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/rows-dark.png"><img src="docs/pictures/rows-light.png" width="380" alt="Two rows, the first with its next step"></picture> |
+| **Kinds** `PDKind`, `PDMark`, `PDTile` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/kinds-dark.png"><img src="docs/pictures/kinds-light.png" width="380" alt="A job, an invoice and a message, each with its own tile and coloured word, the reason in a filled pill"></picture> |
+| **Dismiss** `PDDismiss`, `PDUndo` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/undo-dark.png"><img src="docs/pictures/undo-light.png" width="380" alt="Dismissed: Invoice from the print shop is overdue, with an Undo button"></picture> |
 | **Open row** `PDDetails`, `PDFact` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/row-open-dark.png"><img src="docs/pictures/row-open-light.png" width="380" alt="An open row with its buttons and facts"></picture> |
 | **Folded line** `PDFold`, `PDHairline` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/fold-dark.png"><img src="docs/pictures/fold-light.png" width="380" alt="A folded and an open group"></picture> |
 | **Pills and circles** `PDPill`, `PDCircle` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/pills-dark.png"><img src="docs/pictures/pills-light.png" width="380" alt="Pills and circles in every role"></picture> |

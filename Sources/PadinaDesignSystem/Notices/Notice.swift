@@ -86,8 +86,9 @@ public struct PDNotice {
     }
 
     public var role: PDRole, symbol: String
-    /// The circle's icon, what kind of thing it is; default: `symbol`.
-    public var icon: PDIcon?
+    /// What kind of thing it is: its sign, and with a mark the first word of the `place` line; default: `symbol` in the role's circle.
+    public var kind: PDKind?
+    var sign: PDKind { kind ?? PDKind("", icon: PDIcon(symbol)) }
     /// What it is about, in a word or two: "Question".
     public var state: String
     /// Added to `state` where there is room: "3 updates".
@@ -133,7 +134,7 @@ public struct PDNotice {
     public var id = ""
     /// A group row that starts open: it needs reading or an answer.
     public var urgent = false
-    /// A group row's ✕; "Dismiss All" runs every row's.
+    /// A group row's ✕; "Close All" runs every row's.
     public var close: PDNoticeAction?
 
     public init(_ state: String, role: PDRole, symbol: String) { (self.state, self.role, self.symbol) = (state, role, symbol) }
@@ -203,7 +204,7 @@ public struct PDNoticeView: View {
             }
             .frame(height: 20)
             HStack(alignment: .top, spacing: 12) {
-                PDCircle(content.role, icon: content.icon ?? PDIcon(content.symbol), size: 44)
+                PDSign(kind: content.sign, role: content.role, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     headline(lines: 2)
                     itemLines(content, titleFont: PDType.rowTitle, titleLines: 2)
@@ -243,7 +244,7 @@ public struct PDNoticeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             // The top part stays put when the pill opens: the primary action never moves under the pointer.
             HStack(spacing: 12) {
-                PDCircle(content.role, icon: content.icon ?? PDIcon(content.symbol), size: 44)
+                PDSign(kind: content.sign, role: content.role, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         SourceTag()
@@ -257,7 +258,7 @@ public struct PDNoticeView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: content.headline ?? content.state).font(PDType.title).foregroundStyle(theme.ink)
                             if let line = content.title ?? content.quote {
-                                Text(verbatim: line).font(PDType.meta).foregroundStyle(theme.secondaryInk)
+                                (open ? Text(verbatim: line) : kindWord(content) + Text(verbatim: line)).font(PDType.meta).foregroundStyle(theme.secondaryInk)
                                     .pdTip(PDNoticeLayout.cut(line, shown: 1, width: width - 96 - (content.primary.map { PDNoticeLayout.width([$0]) } ?? 0), font: PDType.nsFont(12, .medium)))
                             }
                         }
@@ -305,7 +306,7 @@ public struct PDNoticeView: View {
                 Text(verbatim: content.state).font(PDType.rowTitle).foregroundStyle(theme.ink)
                 if let detail = content.stateDetail { Text(verbatim: "· " + detail).foregroundStyle(theme.secondaryInk) }
                 Spacer(minLength: 4)
-                button(PDNoticeAction("Dismiss All", tip: "Dismiss every update") { Self.dismissAll(rows); onDismiss() }, plain: false)
+                button(PDNoticeAction("Close All", tip: "Close every notification; nothing else changes") { Self.closeAll(rows); onDismiss() }, plain: false)
             }
             .font(PDType.meta).lineLimit(1)
             .frame(height: PDNoticeLayout.header)
@@ -341,8 +342,8 @@ public struct PDNoticeView: View {
         }
     }
 
-    /// "Dismiss All": every row's ✕ (the hidden "+N more" rows too); a row without one is left alone. The last row's closes the pop-up.
-    static func dismissAll(_ rows: [PDNotice]) {
+    /// "Close All": every row's ✕ (the hidden "+N more" rows too); a row without one is left alone. The last row's closes the pop-up.
+    static func closeAll(_ rows: [PDNotice]) {
         for row in rows { row.close?.run?() }
     }
 
@@ -354,10 +355,10 @@ public struct PDNoticeView: View {
         let step = open || row.progress != nil ? nil : row.primary.flatMap { $0.short == nil ? nil : $0 }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                PDCircle(row.role, icon: row.icon ?? PDIcon(row.symbol), size: 28)
+                PDSign(kind: row.sign, role: row.role, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        PDPill([row.state, row.stateDetail].compactMap { $0 }.joined(separator: " · "), symbol: row.symbol, role: row.role)
+                        PDPill([row.state, row.stateDetail].compactMap { $0 }.joined(separator: " · "), symbol: row.symbol, role: row.role).strong
                             .layoutPriority(1)
                         if let who = row.who { whoText(who) }
                     }
@@ -374,7 +375,7 @@ public struct PDNoticeView: View {
                     Color.clear.frame(width: 22, height: 22).accessibilityHidden(true)
                 }
                 if let close = row.close, let run = close.run {
-                    iconButton(close.symbol ?? "xmark", label: "Dismiss \(row.title ?? row.state)", help: close.tip, action: run)
+                    iconButton(close.symbol ?? "xmark", label: "Close \(row.title ?? row.state)", help: close.tip, action: run)
                 }
             }
             .padding(.vertical, 10)
@@ -442,8 +443,14 @@ public struct PDNoticeView: View {
         if content.headline != content.state {
             SourceTag.dot(12)
             PDPill(withDetail ? [content.state, content.stateDetail].compactMap { $0 }.joined(separator: " · ") : content.state,
-                     symbol: content.symbol, role: content.role)
+                     symbol: content.symbol, role: content.role).strong
         }
+    }
+
+    /// "Invoice · " in its mark's colour; nothing for a kind without a mark.
+    func kindWord(_ c: PDNotice) -> Text {
+        guard let kind = c.kind, let mark = kind.mark else { return Text(verbatim: "") }
+        return Text(verbatim: kind.word).fontWeight(.bold).foregroundStyle(theme.mark(mark).ink) + Text(verbatim: " · ")
     }
 
     func whoText(_ who: String) -> some View {
@@ -460,12 +467,12 @@ public struct PDNoticeView: View {
                     .pdTip(PDNoticeLayout.cut(title, shown: titleLines, width: titleWidth))
             }
             Group {
-                if let meta = c.place { Text(verbatim: meta).font(PDType.meta).foregroundStyle(theme.secondaryInk).padding(.trailing, metaRoom) }
+                if let meta = c.place { (kindWord(c) + Text(verbatim: meta)).font(PDType.meta).foregroundStyle(theme.secondaryInk).padding(.trailing, metaRoom) }
                 if !showsCode {
                     EmptyView()
                 } else if let code = c.code {
                     (Text(Image(systemName: code.symbol)) + Text(verbatim: " " + code.text))
-                        .font(PDType.code).foregroundStyle(theme.tone(.done).ink)
+                        .font(PDType.code).foregroundStyle(theme.secondaryInk)
                         .pdNoticeTip(code.text, floats: floats, pointer: false).accessibilityLabel("\(c.codeLabel) \(code.text)")
                 } else if let sub = c.subtitle {
                     Text(verbatim: sub).font(PDType.meta).foregroundStyle(theme.secondaryInk)
@@ -575,7 +582,7 @@ public struct PDNoticeView: View {
         .accessibilityHint(help)
     }
 
-    var closeButton: some View { iconButton("xmark", label: "Dismiss", help: "Close", action: onDismiss) }
+    var closeButton: some View { iconButton("xmark", label: "Close", help: "Close", action: onDismiss) }
 
     var pinButton: some View {
         iconButton(pinned ? "pin.fill" : "pin", label: pinned ? "Collapse" : "Keep Open",

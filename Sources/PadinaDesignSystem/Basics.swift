@@ -32,23 +32,104 @@ public struct PDCircle: View {
     public var body: some View {
         Circle().fill(theme.tone(role).circle)
             .frame(width: size, height: size)
-            .overlay {
-                switch icon.kind {
-                case .drawn(let path):
-                    PDIcon.Drawing(make: path).stroke(theme.circleInk, style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round, lineJoin: .round))
-                        .frame(width: size * 0.46, height: size * 0.5)
-                case .symbol(let name):
-                    Image(systemName: name).font(.system(size: size * 0.46, weight: .bold)).foregroundStyle(theme.circleInk)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if unread {
-                    Circle().fill(theme.accent).frame(width: 9, height: 9)
-                        .padding(2).background(Circle().fill(theme.surface))
-                        .offset(x: 4, y: -4)
-                }
-            }
+            .overlay { PDGlyph(icon: icon, size: size, share: 0.46, weight: .bold, color: theme.circleInk) }
+            .overlay(alignment: .topTrailing) { if unread { PDNewDot() } }
             .accessibilityHidden(true)
+    }
+}
+
+/// The icon in a circle or on a tile.
+private struct PDGlyph: View {
+    let icon: PDIcon, size: CGFloat, share: CGFloat, weight: Font.Weight, color: Color
+
+    var body: some View {
+        switch icon.kind {
+        case .drawn(let path):
+            PDIcon.Drawing(make: path).stroke(color, style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round, lineJoin: .round))
+                .frame(width: size * 0.46, height: size * 0.5)
+        case .symbol(let name):
+            Image(systemName: name).font(.system(size: size * share, weight: weight)).foregroundStyle(color)
+        }
+    }
+}
+
+private struct PDNewDot: View {
+    @Environment(\.pdTheme) private var theme
+
+    var body: some View {
+        Circle().fill(theme.accent).frame(width: 9, height: 9)
+            .padding(2).background(Circle().fill(theme.surface))
+            .offset(x: 4, y: -4)
+    }
+}
+
+/// What kind of thing an item is, in the app's own word and icon. With a `mark` it has its own tile and its word comes first in the line under
+/// the title: for a list that mixes kinds. Without one the item keeps its role's circle.
+public struct PDKind: Sendable {
+    public var word: String, icon: PDIcon, mark: PDMark?
+    /// The word in a dense list, when `word` is long: "Doc" for "Document".
+    public var short: String
+    public init(_ word: String, short: String? = nil, icon: PDIcon, mark: PDMark? = nil) { (self.word, self.short, self.icon, self.mark) = (word, short ?? word, icon, mark) }
+}
+
+/// An item's tile: what kind of thing it is, by shape, colour and icon, and a dot while it is new. Whose turn it is stays with the pills and
+/// the ring. VoiceOver skips it: the row says the kind first.
+public struct PDTile: View {
+    let mark: PDMark, icon: PDIcon, size: CGFloat, unread: Bool
+    @Environment(\.pdTheme) private var theme
+
+    /// The sizes of `PDCircle`.
+    public init(_ mark: PDMark, icon: PDIcon, size: CGFloat = 28, unread: Bool = false) { (self.mark, self.icon, self.size, self.unread) = (mark, icon, size, unread) }
+
+    public var body: some View {
+        Outline(mark: mark).fill(theme.mark(mark).tile)
+            .frame(width: size, height: size)
+            .overlay { PDGlyph(icon: icon, size: size, share: 0.5, weight: .heavy, color: theme.mark(mark).icon).offset(y: mark == .bubble ? -size * 0.07 : 0) }
+            .overlay(alignment: .topTrailing) { if unread { PDNewDot() } }
+            .accessibilityHidden(true)
+    }
+
+    private struct Outline: Shape {
+        let mark: PDMark
+
+        func path(in r: CGRect) -> Path {
+            switch mark {
+            case .circle: return Path(ellipseIn: r)
+            case .square: return Path(roundedRect: r.insetBy(dx: r.width * 0.035, dy: r.width * 0.035), cornerRadius: r.width * 0.26, style: .continuous)
+            case .bubble:
+                // A wide rounded bubble with its tail at the lower left.
+                let body = CGRect(x: r.minX, y: r.minY + r.height * 0.04, width: r.width, height: r.height * 0.78)
+                var tail = Path()
+                tail.move(to: CGPoint(x: r.minX + r.width * 0.16, y: body.maxY - r.height * 0.16))
+                tail.addLine(to: CGPoint(x: r.minX + r.width * 0.14, y: r.maxY))
+                tail.addLine(to: CGPoint(x: r.minX + r.width * 0.52, y: body.maxY - 1))
+                tail.closeSubpath()
+                return Path(roundedRect: body, cornerRadius: r.width * 0.3, style: .continuous).union(tail)
+            }
+        }
+    }
+}
+
+/// A kind's word in its mark's colour: the first word of the line under a title.
+public struct PDKindWord: View {
+    let word: String, mark: PDMark
+    @Environment(\.pdTheme) private var theme
+    @Environment(\.backgroundProminence) private var prominence
+
+    public init(_ word: String, mark: PDMark) { (self.word, self.mark) = (word, mark) }
+
+    public var body: some View {  // white on a window list's emphasized selection
+        Text(verbatim: word).font(PDType.font(12, .bold)).foregroundStyle(prominence == .increased ? .white : theme.mark(mark).ink).fixedSize()
+    }
+}
+
+/// A row's or a notification's sign: its kind's tile, or its role's circle.
+struct PDSign: View {
+    let kind: PDKind, role: PDRole, size: CGFloat
+    var unread = false
+
+    var body: some View {
+        if let mark = kind.mark { PDTile(mark, icon: kind.icon, size: size, unread: unread) } else { PDCircle(role, icon: kind.icon, size: size, unread: unread) }
     }
 }
 
@@ -59,6 +140,8 @@ public struct PDPill: View, Equatable {
     public var shorter: [String]
     /// Its icon says enough beside other pills ("Delivered"); the words stay in its tooltip.
     public var iconOnly: Bool
+    /// Why the item needs the user: filled in the role's own colour, so it is read first. A row does it by itself for its first status.
+    public var filled = false
     var full: String?
     @Environment(\.pdTheme) private var theme
 
@@ -66,7 +149,7 @@ public struct PDPill: View, Equatable {
         (self.text, self.symbol, self.role, self.shorter, self.iconOnly) = (text, symbol, role, shorter, iconOnly)
     }
 
-    nonisolated public static func == (a: PDPill, b: PDPill) -> Bool { a.text == b.text && a.symbol == b.symbol && a.role == b.role && a.shorter == b.shorter && a.iconOnly == b.iconOnly }
+    nonisolated public static func == (a: PDPill, b: PDPill) -> Bool { a.text == b.text && a.symbol == b.symbol && a.role == b.role && a.shorter == b.shorter && a.iconOnly == b.iconOnly && a.filled == b.filled }
 
     /// The form with the `index`th fewer words (0: all of them); the full words go to its tooltip.
     func form(_ index: Int) -> PDPill {
@@ -84,6 +167,12 @@ public struct PDPill: View, Equatable {
         return out
     }
 
+    var strong: PDPill {
+        var out = self
+        out.filled = true
+        return out
+    }
+
     func icon(_ only: Bool = true) -> PDPill {
         var out = self
         out.iconOnly = iconOnly || only
@@ -95,10 +184,10 @@ public struct PDPill: View, Equatable {
             Image(systemName: symbol).font(.system(size: 10, weight: .bold)).accessibilityHidden(!iconOnly).accessibilityLabel(text)
             if !iconOnly { Text(verbatim: text).font(PDType.pill).lineLimit(1) }
         }
-        .foregroundStyle(theme.tone(role).ink)
+        .foregroundStyle(filled ? theme.circleInk : theme.tone(role).ink)
         .padding(.horizontal, iconOnly ? 5 : 8)
         .frame(height: 19)
-        .background(Capsule().fill(theme.tone(role).pill))
+        .background(Capsule().fill(filled ? theme.tone(role).circle : theme.tone(role).pill))
         .pdTip(iconOnly || full != nil ? full ?? text : nil)
     }
 }

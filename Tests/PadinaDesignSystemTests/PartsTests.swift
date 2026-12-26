@@ -70,8 +70,11 @@ import XCTest
 
     func test_aRowInWords() {
         var row = Sample.message
-        XCTAssertEqual(row.words, "New, Can you bring the blue folder tomorrow?, Message, Sam Rivers, Personal, Waiting for your answer, Delivered, sam wrote twice, 5m")
+        XCTAssertEqual(row.words, "Message, New, Can you bring the blue folder tomorrow?, Sam Rivers, Personal, Waiting for your answer, Delivered, sam wrote twice, 5m")
         XCTAssertEqual(row.circleTip, "Message: your turn. Dot: something new")
+        XCTAssertEqual(row.shown.map(\.filled), [true, false], "why it needs you is filled")
+        row.role = .waiting
+        XCTAssertFalse(row.shown[0].filled)
         row.spoken = "Said otherwise"
         XCTAssertEqual(row.words, "Said otherwise")
         XCTAssertEqual(row.lead, 0, "the pill that is not quiet")
@@ -161,12 +164,12 @@ import XCTest
     }
 
     /// "Dismiss All" runs every row's ✕ and leaves a row without one alone.
-    func test_dismissAll() {
+    func test_closeAll() {
         var gone: [String] = []
         var rows = Sample.group.rows
         for i in rows.indices { let id = rows[i].id; rows[i].close = PDNoticeAction("Dismiss", tip: "x", run: { gone.append(id) }) }
         rows[1].close = nil
-        PDNoticeView.dismissAll(rows)
+        PDNoticeView.closeAll(rows)
         XCTAssertEqual(gone, ["1", "3"])
     }
 
@@ -199,7 +202,7 @@ import XCTest
         var row = Sample.message
         (row.place, row.shortPlace, row.owner) = (String(repeating: "A place with a very long name ", count: 4), nil, "Alexandra Constantinopoulou-Montgomery Smith")
         for size in [PDRowSize.roomy, .dense, .slim] {
-            XCTAssertLessThanOrEqual(leastWidth(PDRow(row, size: size, action: Sample.reply, open: Sample.open)), 400, "\(size)")
+            XCTAssertLessThanOrEqual(leastWidth(PDRow(row, size: size, action: Sample.reply, open: Sample.open, dismiss: Sample.dismiss)), 400, "\(size)")
         }
         var notice = Sample.call
         notice.who = "Alexandra Constantinopoulou-Montgomery Smith · 12 min"

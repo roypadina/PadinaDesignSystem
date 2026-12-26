@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Whose turn something is. The one meaning colour has in every app: warm = it needs you, cool = it doesn't. Always shown with an icon
+/// Whose turn something is, the first of the two things colour says in every app (the other: `PDMark`, what it is): warm = it needs you, cool = it doesn't. Always shown with an icon
 /// or a word too.
 public enum PDRole: String, CaseIterable, Sendable, Hashable {
     /// Broken or sent back: only you can fix it.
@@ -48,6 +48,17 @@ public enum PDRole: String, CaseIterable, Sendable, Hashable {
     }
 }
 
+/// What an item is, where a list mixes kinds ("Invoice", "Message", "Job"): each mark is one shape and one colour, never a role's.
+/// Give the most common kind the circle. Always with the kind's icon and word, so nobody needs the colour.
+public enum PDMark: String, CaseIterable, Sendable, Hashable {
+    /// Navy.
+    case circle
+    /// Pink.
+    case square
+    /// Teal, a speech bubble: something people talk in.
+    case bubble
+}
+
 /// The one colour an app may choose: the filled button, links, the selection and the "new" dot. Give a deep one for light and a pale
 /// one for dark; the text on it follows by itself. Put `XCTAssertEqual(PDTheme(accent: …).contrastProblems(), [])` in a test.
 public struct PDAccent: Sendable, Equatable {
@@ -79,6 +90,11 @@ public struct PDTheme: Sendable {
     /// A role's three colours: words and symbols, the pill behind them, and the circle.
     public struct Tone: Sendable {
         public let ink: Color, pill: Color, circle: Color
+    }
+
+    /// A mark's three colours: the kind's word, the tile, and the icon on it.
+    public struct MarkTone: Sendable {
+        public let ink: Color, tile: Color, icon: Color
     }
 
     public let accent: Color, onAccent: Color, accentPale: Color
@@ -116,6 +132,18 @@ public struct PDTheme: Sendable {
         case .news: Self.news
         }
     }
+
+    public func mark(_ mark: PDMark) -> MarkTone {
+        switch mark {
+        case .circle: Self.navy
+        case .square: Self.pink
+        case .bubble: Self.teal
+        }
+    }
+
+    private static let navy = MarkTone(ink: pdColor(0x2B3857, 0xEDF2FB), tile: pdColor(0x2B3857, 0xF2F5FC), icon: pdColor(0xFFFFFF, 0x2B3857))
+    private static let pink = MarkTone(ink: pdColor(0x96286C, 0xF7B6DB), tile: pdColor(0xC23B87, 0xD9569A), icon: pdColor(0xFFFFFF, 0x14060F))
+    private static let teal = MarkTone(ink: pdColor(0x0B6270, 0x8FDDE6), tile: pdColor(0x0F7A8A, 0x63D2DC), icon: pdColor(0xFFFFFF, 0x0E1F2A))
 
     // Coral, amber, mint, periwinkle, slate, lavender, blue. What a ring shows at once is told apart by every eye, colour-blind ones too (see the tests).
     private static let fix = tone(0x99452D, 0xFCC9BA, high: (0x763523, 0xFCCBBC), pill: (0xFFECE6, 0x503430), circle: 0xF4856F)
