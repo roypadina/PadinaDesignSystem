@@ -71,7 +71,7 @@ let floats = PDFloatPanels()   // with your own accent: PDFloatPanels(theme: myT
 let host = NSHostingView(rootView: MyPanel().environment(\.pdFloats, floats.floats))
 panel.contentView = host
 floats.attach(panel)
-// when it hides: floats.hideAll()
+// each time before it closes: floats.detach(panel)
 ```
 
 A notification sits in a window that never takes the keyboard:

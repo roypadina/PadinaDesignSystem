@@ -44,6 +44,13 @@ import SwiftUI
                 }
                 .padding(PDSpace.card)
             },
+            Sample("rows-ended", 430, 252) {
+                VStack(spacing: PDSpace.gap) {
+                    PDRow(message, step: "See if Sam needs more", action: sent, open: open) {}.pdCard()
+                    PDRow(message, action: sent, open: open, dismiss: dismiss) {}.pdCard()
+                }
+                .padding(PDSpace.card)
+            },
             Sample("rows-dense", 430, 152) {
                 VStack(spacing: PDSpace.gap) {
                     PDRow(message, size: .dense, action: reply, open: open, dismiss: dismiss) {}.pdCard()
@@ -112,6 +119,7 @@ import SwiftUI
     static let open = PDOpen(tip: "Open in the browser (↩)") {}
     static let reply = PDAction("Reply", symbol: "arrowshape.turn.up.left.fill", tip: "Write an answer to Sam", menu: .init("More answers", tip: "More: yes, no, call me later") { NSMenu() }) {}
     static let pay = PDAction("Pay Invoice", short: "Pay", symbol: "creditcard.fill", tip: "Pay it from your main account") {}
+    static let sent = PDAction("Reply", symbol: "arrowshape.turn.up.left.fill", tip: "Write another answer to Sam", ended: .init("Answer sent 13:53", line: "Answer sent 13:53 · read by Sam", brief: "Sent 13:53", symbol: "checkmark.circle")) {}
     static let waits = PDAction("Start Now", symbol: "play.fill", tip: "Starts at 02:00. Open the card to start it now or cancel it",
                                 state: .init("Starts at 02:00", line: "Starts at 02:00 · Nightly backup", symbol: "clock"), runTip: "Start it now instead of waiting",
                                 extra: .init("Cancel", tip: "Do not start it tonight") {}) {}

@@ -190,6 +190,21 @@ import XCTest
         }
     }
 
+    /// A child window brings its parent on screen: a tooltip whose wait ended after its window closed must not show that window again.
+    func test_aLateTooltipNeverBringsAClosedWindowBack() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        (window.alphaValue, window.ignoresMouseEvents) = (0, true)
+        let floats = PDFloatPanels(), tip = floats.floats.tip
+        window.orderBack(nil)
+        floats.attach(window)
+        window.orderOut(nil)
+        tip("Late", CGRect(x: 1, y: 1, width: 5, height: 5))
+        XCTAssertFalse(window.isVisible)
+        XCTAssertEqual(window.childWindows?.count ?? 0, 0)
+        window.close()
+    }
+
     /// Rows without ids, or with the same one, are still told apart; a row's own id stays.
     func test_rowsAreToldApart() {
         var rows = [Sample.call, Sample.note, Sample.note, Sample.call]

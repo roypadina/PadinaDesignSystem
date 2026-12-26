@@ -7,7 +7,9 @@ public struct PDAction {
     /// What goes on: `words` on a closed card, `line` in full on an open one.
     public struct State {
         public var words: String, line: String?, symbol: String
-        public init(_ words: String, line: String? = nil, symbol: String) { (self.words, self.line, self.symbol) = (words, line, symbol) }
+        /// Fewer words, for an `ended` beside its button on a closed card: "Done 13:53".
+        public var brief: String?
+        public init(_ words: String, line: String? = nil, brief: String? = nil, symbol: String) { (self.words, self.line, self.brief, self.symbol) = (words, line, brief, symbol) }
     }
 
     public struct Extra {
@@ -25,16 +27,21 @@ public struct PDAction {
     /// nil: nothing to click, only `state`.
     public var run: (@MainActor () -> Void)?
     public var state: State?
+    /// How the last click on it ended ("Sent 13:53"), beside the button for a while.
+    public var ended: State?
     /// The button's tooltip while `state` is shown beside it (`tip` is then the state's).
     public var runTip: String?
     /// On an open card only: a second button for the same thing (Cancel), and every other choice behind a chevron.
     public var extra: Extra?
     public var menu: Menu?
 
-    public init(_ title: String, short: String? = nil, symbol: String, tip: String, state: State? = nil, runTip: String? = nil, extra: Extra? = nil, menu: Menu? = nil,
+    public init(_ title: String, short: String? = nil, symbol: String, tip: String, state: State? = nil, ended: State? = nil, runTip: String? = nil, extra: Extra? = nil, menu: Menu? = nil,
                 run: (@MainActor () -> Void)?) {
-        (self.title, self.short, self.symbol, self.tip, self.state, self.runTip, self.extra, self.menu, self.run) = (title, short ?? title, symbol, tip, state, runTip, extra, menu, run)
+        (self.title, self.short, self.symbol, self.tip, self.state, self.ended, self.runTip, self.extra, self.menu, self.run) = (title, short ?? title, symbol, tip, state, ended, runTip, extra, menu, run)
     }
+
+    /// `ended` in a pill; `form` picks its words.
+    func endedPill(_ form: (State) -> String?) -> PDPill? { state == nil ? ended.map { PDPill(form($0) ?? $0.words, symbol: $0.symbol, role: .quiet) } : nil }
 }
 
 /// Where a card's item opens (a browser, a window): the filled button when the card has no `PDAction` to click, else a quiet one beside it.
@@ -51,7 +58,14 @@ struct PDActionChip: View {
 
     var body: some View {
         if action.state == nil, let run = action.run {
-            Button(action.short, systemImage: action.symbol, action: run).pdButton(.tinted, small: true, tip: action.tip).accessibilityLabel(action.title)
+            HStack(spacing: 5) {
+                if let ended = action.endedPill(\.brief) {  // no room for both words
+                    ended.fixedSize().pdTip(action.ended?.line ?? "")
+                    Button(action: run) { Image(systemName: action.symbol) }.pdButton(.tinted, small: true, tip: action.tip).accessibilityLabel(action.title)
+                } else {
+                    Button(action.short, systemImage: action.symbol, action: run).pdButton(.tinted, small: true, tip: action.tip).accessibilityLabel(action.title)
+                }
+            }
         } else if let state = action.state {
             PDPill(state.words, symbol: state.symbol, role: .waiting).fixedSize().pdTip(action.tip)
         }
@@ -350,7 +364,7 @@ public struct PDRow<Details: View>: View {
 
         func body(content view: Content) -> some View {
             view.accessibilityElement(children: isOpen ? .contain : .ignore)
-                .accessibilityLabel(content.words + [action?.state?.words, step.map { "First: \($0)" }].compactMap { $0 }.map { ". " + $0 }.joined())
+                .accessibilityLabel(content.words + [action?.state?.words ?? action?.ended?.words, step.map { "First: \($0)" }].compactMap { $0 }.map { ". " + $0 }.joined())
                 .modifier(Clickable(isOpen: isOpen, click: click))
                 .accessibilityActions {
                     if let open { Button(open.title, action: open.run) }
@@ -406,6 +420,7 @@ struct PDStep: View {
             } else {  // two buttons with their full words: under the sentence
                 VStack(alignment: .leading, spacing: 7) {
                     sentence
+                    action?.endedPill(\.words)?.fixedSize().pdTip(action?.ended?.line ?? "")
                     HStack(spacing: PDSpace.gap) { PDActionButtons(action: action, open: open, filled: filled) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -441,6 +456,7 @@ public struct PDDetails<Buttons: View>: View {
             if let action, let state = action.state {
                 PDPill(state.line ?? state.words, symbol: state.symbol, role: .waiting).pdTip(action.tip)
             }
+            if let action { action.endedPill(\.line)?.pdTip(action.ended?.line ?? "") }
             PDFlow(spacing: PDSpace.gap) {
                 PDActionButtons(action: action, open: open, more: true)
                 buttons

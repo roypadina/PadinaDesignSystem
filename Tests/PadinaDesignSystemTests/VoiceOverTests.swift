@@ -63,6 +63,8 @@ import XCTest
         XCTAssertEqual(Set(invoice.actions), ["Open", "Pay Invoice", "Dismiss"])
         let state = try elements("rows-dense")
         XCTAssertTrue(state.contains { $0.label.hasSuffix("3h. Starts at 02:00") }, "what goes on is said")
+        let ended = try elements("rows-ended")
+        XCTAssertTrue(ended.contains { $0.label.hasSuffix("5m. Answer sent 13:53") && $0.actions.contains("Reply") }, "and how it ended")
     }
 
     /// A chip says it is chosen, and that something in it is new. A row that does nothing on a click is no button.
