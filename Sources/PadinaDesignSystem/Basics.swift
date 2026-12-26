@@ -141,12 +141,12 @@ public struct PDPill: View, Equatable {
     /// Its icon says enough beside other pills ("Delivered"); the words stay in its tooltip.
     public var iconOnly: Bool
     /// Why the item needs the user: filled in the role's own colour, so it is read first. A row does it by itself for its first status.
-    public var filled = false
+    public var filled: Bool
     var full: String?
     @Environment(\.pdTheme) private var theme
 
-    public init(_ text: String, symbol: String, role: PDRole, shorter: [String] = [], iconOnly: Bool = false) {
-        (self.text, self.symbol, self.role, self.shorter, self.iconOnly) = (text, symbol, role, shorter, iconOnly)
+    public init(_ text: String, symbol: String, role: PDRole, shorter: [String] = [], iconOnly: Bool = false, filled: Bool = false) {
+        (self.text, self.symbol, self.role, self.shorter, self.iconOnly, self.filled) = (text, symbol, role, shorter, iconOnly, filled)
     }
 
     nonisolated public static func == (a: PDPill, b: PDPill) -> Bool { a.text == b.text && a.symbol == b.symbol && a.role == b.role && a.shorter == b.shorter && a.iconOnly == b.iconOnly && a.filled == b.filled }

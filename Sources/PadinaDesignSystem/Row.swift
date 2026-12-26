@@ -139,13 +139,15 @@ public struct PDDismiss {
     var symbol: String { back ? "arrow.uturn.backward" : "checkmark" }
 }
 
-/// `dismiss` on a card: a check mark, with its words where there is room.
-struct PDDismissButton: View {
-    let dismiss: PDDismiss
-    var words = false, size: CGFloat = 22
+/// `dismiss` on a card: a check mark, with its words where there is room. A row has it by itself; for a window's own list.
+public struct PDDismissButton: View {
+    let dismiss: PDDismiss, words: Bool, size: CGFloat
     @Environment(\.pdTheme) private var theme
 
-    var body: some View {
+    public init(_ dismiss: PDDismiss, words: Bool = false) { self.init(dismiss, words: words, size: 22) }
+    init(_ dismiss: PDDismiss, words: Bool = false, size: CGFloat) { (self.dismiss, self.words, self.size) = (dismiss, words, size) }
+
+    public var body: some View {
         if words {
             Button(dismiss.title, systemImage: dismiss.symbol, action: dismiss.run).pdButton(small: true, tip: dismiss.tip).fixedSize()
         } else {
@@ -209,7 +211,7 @@ public struct PDRow<Details: View>: View {
                             .pdTip(content.title, spoken: false)
                         Spacer(minLength: 0)
                         trailing
-                        if size == .dense, let dismiss { PDDismissButton(dismiss: dismiss, size: 18).frame(height: 0) }  // the line under it is for words
+                        if size == .dense, let dismiss { PDDismissButton(dismiss, size: 18).frame(height: 0) }  // the line under it is for words
                     }
                     if size == .roomy {
                         if content.kind.mark != nil || !(content.place + content.under.joined()).isEmpty { place }
@@ -217,7 +219,7 @@ public struct PDRow<Details: View>: View {
                             HStack(spacing: PDSpace.gap) {
                                 pillLine.frame(maxWidth: .infinity, alignment: .leading)
                                 if let chip { chip }
-                                if let dismiss { PDDismissButton(dismiss: dismiss, words: true) }
+                                if let dismiss { PDDismissButton(dismiss, words: true) }
                             }
                             .padding(.top, 1)
                         }
@@ -269,7 +271,7 @@ public struct PDRow<Details: View>: View {
             let pills = content.shown, first = content.lead
             HStack(spacing: 0) {
                 kindWord
-                Text(verbatim: [content.shortPlace ?? content.place, content.tag].filter { !$0.isEmpty }.joined(separator: " ")).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: after([content.shortPlace ?? content.place, content.tag].filter { !$0.isEmpty }.joined(separator: " "))).lineLimit(1).truncationMode(.middle)
             }
             .layoutPriority(2)
             if let first {
@@ -289,7 +291,7 @@ public struct PDRow<Details: View>: View {
             if chip != nil || lineDismiss != nil {
                 Spacer(minLength: 0)
                 if let chip { chip.fixedSize().layoutPriority(3) }
-                if let lineDismiss { PDDismissButton(dismiss: lineDismiss, words: true).layoutPriority(3) }
+                if let lineDismiss { PDDismissButton(lineDismiss, words: true).layoutPriority(3) }
             }
         }
         .font(PDType.meta).foregroundStyle(theme.secondaryInk)
@@ -298,13 +300,13 @@ public struct PDRow<Details: View>: View {
     /// The way back, in words. Else a dense row's button is beside the age, and a slim one's waits for the pointer (`trailing`): it needs nothing.
     private var lineDismiss: PDDismiss? { size == .slim && dismiss?.back == true ? dismiss : nil }
 
-    /// "Invoice · " in its mark's colour.
+    /// "Invoice" in its mark's colour, first on the line.
     @ViewBuilder private var kindWord: some View {
-        if let mark = content.kind.mark {
-            PDKindWord(size == .dense ? content.kind.short : content.kind.word, mark: mark)
-            if !(content.place + content.tag).isEmpty { Text(verbatim: " · ") }
-        }
+        if let mark = content.kind.mark { PDKindWord(size == .dense ? content.kind.short : content.kind.word, mark: mark) }
     }
+
+    /// What follows the kind's word: " · Print shop".
+    private func after(_ words: String) -> String { content.kind.mark == nil || words.isEmpty ? words : " · " + words }
 
     /// The age; under the pointer, a button that opens the item.
     private var trailing: some View {
@@ -313,7 +315,7 @@ public struct PDRow<Details: View>: View {
                 .monospacedDigit().opacity(hovering && open != nil ? 0 : 1)
             if hovering, let open {
                 HStack(spacing: 8) {
-                    if size == .slim, let dismiss, !dismiss.back { PDDismissButton(dismiss: dismiss) }
+                    if size == .slim, let dismiss, !dismiss.back { PDDismissButton(dismiss) }
                     Button(action: open.run) { Image(systemName: open.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(theme.accent) }
                         .buttonStyle(.plain).pdTip(open.tip)
                 }
@@ -334,11 +336,11 @@ public struct PDRow<Details: View>: View {
     }
 
     private func placeLine(_ under: [String], whole: Bool = true) -> some View {
-        let joined = under.joined(separator: " · "), space = content.place.isEmpty || joined.isEmpty ? "" : content.tag.isEmpty ? " · " : " "
+        let joined = under.joined(separator: " · "), space = joined.isEmpty ? "" : content.tag.isEmpty ? " · " : " "
         return HStack(spacing: 0) {
             kindWord
-            Text(verbatim: content.place).truncationMode(.middle)
-            Text(verbatim: space + joined).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
+            Text(verbatim: after(content.place)).truncationMode(.middle)
+            Text(verbatim: content.place.isEmpty ? after(joined) : space + joined).fixedSize(horizontal: whole, vertical: false).layoutPriority(1)
         }
     }
 
