@@ -110,6 +110,20 @@ import XCTest
     }
 
     /// Every picture has something on it, light and dark, and the two differ.
+    /// Where closing does more than close, the ✕ and "Close All" say what.
+    func test_theCloseButtonsOwnWords() throws {
+        let lone = try elements("notice-own-close")
+        XCTAssertTrue(lone.contains { $0.label == "Decline Question" && $0.help == "Decline: Sam is told you will not answer" }, "\(lone.map(\.label))")
+        XCTAssertFalse(lone.contains { $0.label == "Close" })
+        var group = Sample.group
+        group.close = PDNoticeAction("Decline All", tip: "Decline every question", run: {})
+        group.rows[1].close = PDNoticeAction("Decline", symbol: "xmark", tip: "Decline this one", run: {})
+        let block = try elements(Sample("group", 480, 500) { PDNoticeView(group, style: .group, onDismiss: {}) })
+        XCTAssertTrue(block.contains { $0.label == "Decline All" && $0.help == "Decline every question" })
+        XCTAssertTrue(block.contains { $0.label == "Decline Draft: agenda for the spring meeting" })
+        XCTAssertTrue(block.contains { $0.label == "Close Parcel with the new lamp" }, "the others keep theirs")
+    }
+
     func test_everyPartDraws() throws {
         for sample in Sample.all {
             let pictures = try [NSAppearance.Name.aqua, .darkAqua].map { try XCTUnwrap(Render.picture(sample, $0)) }

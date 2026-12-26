@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
+### Added
+- `PDNoticeAction.disabled`: a notification's button that cannot be used right now, dimmed.
+- `PDNotice.close` on a lone notification and on the group block: its own words and tooltip for the ✕ and "Close All", for an app where closing does more than close ("Dismiss Reminder"). A group row's ✕ says its own title to VoiceOver too.
+
+Nothing that was there looks different.
+
 ## [0.1.1] - 2026-12-26
 
 ### Added
@@ -27,6 +35,7 @@ The first version.
 - **Gallery**: `swift run Gallery <folder>` draws every part in light and dark with made-up data.
 - `Scripts/build-module.sh` for apps built with plain `swiftc`.
 
-[Unreleased]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.1...HEAD
+[Unreleased]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.2...HEAD
+[0.1.2]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.1...0.1.2
 [0.1.1]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/roypadina/PadinaDesignSystem/releases/tag/0.1.0

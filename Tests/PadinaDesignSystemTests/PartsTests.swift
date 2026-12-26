@@ -192,6 +192,9 @@ import XCTest
         rows[1].close = nil
         PDNoticeView.closeAll(rows)
         XCTAssertEqual(gone, ["1", "3"])
+        rows[0].close?.disabled = true
+        PDNoticeView.closeAll(rows)
+        XCTAssertEqual(gone, ["1", "3", "3"], "one that cannot be closed now stays")
     }
 
     /// Only the card takes clicks: the window around it is transparent.

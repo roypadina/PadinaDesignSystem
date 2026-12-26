@@ -168,6 +168,7 @@ import SwiftUI
             notice("notice-running", running, .island, height: 250),
             notice("notice-failed", failed, .island, height: 260),
             notice("notice-group", group, .group, height: 500),
+            notice("notice-own-close", ownClose, .island, height: 250),
         ]
     }
 
@@ -239,6 +240,13 @@ import SwiftUI
         (n.headline, n.quote, n.behavior) = (n.state, "The server asks for your password again. Nothing new comes in until you sign in.", .alwaysOpen)
         n.actions = [PDNoticeAction("Sign In…", symbol: "gearshape", prominent: true, tip: "Sign in again, in Settings", run: {})]
         n.id = "note"
+        return n
+    }
+    /// Its ✕ does more than close, so it says so; its main step cannot be done right now.
+    static var ownClose: PDNotice {
+        var n = call
+        n.close = PDNoticeAction("Decline Question", symbol: "xmark", tip: "Decline: Sam is told you will not answer", run: {})
+        n.primary?.disabled = true
         return n
     }
     static var group: PDNotice {

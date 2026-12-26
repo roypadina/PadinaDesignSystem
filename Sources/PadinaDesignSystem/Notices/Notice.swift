@@ -50,6 +50,8 @@ public struct PDNoticeAction {
     public var short: String?
     /// A menu beside it has it too, so it goes first when the row has no room.
     public var inMenu: Bool
+    /// Dimmed, and a click does nothing: it cannot be done right now.
+    public var disabled = false
     var padding: CGFloat
 
     public init(_ title: String, symbol: String? = nil, display: Display = .titleAndIcon, prominent: Bool = false, tip: String, short: String? = nil, inMenu: Bool = false,
@@ -134,7 +136,8 @@ public struct PDNotice {
     public var id = ""
     /// A group row that starts open: it needs reading or an answer.
     public var urgent = false
-    /// A group row's ✕; "Close All" runs every row's.
+    /// A group row's ✕; "Close All" runs every row's. On a lone notification and on the group itself: the words, tooltip and `disabled` of its ✕ or "Close All",
+    /// for an app where closing does more than close ("Dismiss Reminder"); `run` is not used there, `onDismiss` is.
     public var close: PDNoticeAction?
 
     public init(_ state: String, role: PDRole, symbol: String) { (self.state, self.role, self.symbol) = (state, role, symbol) }
@@ -306,7 +309,7 @@ public struct PDNoticeView: View {
                 Text(verbatim: content.state).font(PDType.rowTitle).foregroundStyle(theme.ink)
                 if let detail = content.stateDetail { Text(verbatim: "· " + detail).foregroundStyle(theme.secondaryInk) }
                 Spacer(minLength: 4)
-                button(PDNoticeAction("Close All", tip: "Close every notification; nothing else changes") { Self.closeAll(rows); onDismiss() }, plain: false)
+                button(closeAllAction(rows), plain: false)
             }
             .font(PDType.meta).lineLimit(1)
             .frame(height: PDNoticeLayout.header)
@@ -344,7 +347,14 @@ public struct PDNoticeView: View {
 
     /// "Close All": every row's ✕ (the hidden "+N more" rows too); a row without one is left alone. The last row's closes the pop-up.
     static func closeAll(_ rows: [PDNotice]) {
-        for row in rows { row.close?.run?() }
+        for row in rows where row.close?.disabled != true { row.close?.run?() }
+    }
+
+    /// "Close All", or the group's own words for it.
+    func closeAllAction(_ rows: [PDNotice]) -> PDNoticeAction {
+        var action = PDNoticeAction(content.close?.title ?? "Close All", tip: content.close?.tip ?? "Close every notification; nothing else changes") { Self.closeAll(rows); onDismiss() }
+        action.disabled = content.close?.disabled ?? false
+        return action
     }
 
     /// One row. Its top never moves: state and who, title, place, the chevron. Open, the title takes two lines and it adds the code, who said it where,
@@ -375,7 +385,7 @@ public struct PDNoticeView: View {
                     Color.clear.frame(width: 22, height: 22).accessibilityHidden(true)
                 }
                 if let close = row.close, let run = close.run {
-                    iconButton(close.symbol ?? "xmark", label: "Close \(row.title ?? row.state)", help: close.tip, action: run)
+                    iconButton(close.symbol ?? "xmark", label: "\(close.title) \(row.title ?? row.state)", help: close.tip, disabled: close.disabled, action: run)
                 }
             }
             .padding(.vertical, 10)
@@ -385,7 +395,7 @@ public struct PDNoticeView: View {
             .pointingHand(toggle != nil)
             .overlay(alignment: .bottomTrailing) {
                 if let step, let run = step.run {
-                    Button(step.short ?? step.title, systemImage: step.symbol ?? "play.fill", action: run).pdButton(.tinted, small: true, tip: step.tip)
+                    Button(step.short ?? step.title, systemImage: step.symbol ?? "play.fill", action: run).pdButton(.tinted, small: true, tip: step.tip).disabled(step.disabled)
                         .accessibilityLabel(step.title).pointingHand().padding(.bottom, 8)
                 }
             }
@@ -558,6 +568,7 @@ public struct PDNoticeView: View {
                 if action.menu != nil { Text(Image(systemName: "chevron.down")).font(.system(size: 8, weight: .bold)).fixedSize() }
             }
             .buttonStyle(NoticeButtonStyle(theme: theme, prominent: action.prominent, plain: plain, padding: action.padding))
+            .disabled(action.disabled)
             .pdNoticeTip(action.tip, floats: floats)
             .accessibilityLabel(action.title)
             .accessibilityHint(action.tip)
@@ -568,7 +579,7 @@ public struct PDNoticeView: View {
         }
     }
 
-    func iconButton(_ symbol: String, label: String, help: String, action: @escaping () -> Void) -> some View {
+    func iconButton(_ symbol: String, label: String, help: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             floats.tip(nil, .zero)  // the row may move: its tooltip goes now
             action()
@@ -577,12 +588,15 @@ public struct PDNoticeView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(theme.secondaryInk)
+        .disabled(disabled)
         .pdNoticeTip(help, floats: floats)
         .accessibilityLabel(label)
         .accessibilityHint(help)
     }
 
-    var closeButton: some View { iconButton("xmark", label: "Close", help: "Close", action: onDismiss) }
+    var closeButton: some View {
+        iconButton("xmark", label: content.close?.title ?? "Close", help: content.close?.tip ?? "Close", disabled: content.close?.disabled ?? false, action: onDismiss)
+    }
 
     var pinButton: some View {
         iconButton(pinned ? "pin.fill" : "pin", label: pinned ? "Collapse" : "Keep Open",
@@ -769,6 +783,7 @@ struct NoticeButtonStyle: ButtonStyle {
         let style: NoticeButtonStyle
         @State private var hover = false
         @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.isEnabled) private var enabled
 
         var body: some View {
             let theme = style.theme
@@ -779,7 +794,7 @@ struct NoticeButtonStyle: ButtonStyle {
                 .foregroundStyle(style.prominent ? theme.onAccent : theme.ink)
                 .background(Capsule().fill(style.prominent ? theme.accent : hover ? theme.stroke : style.plain ? .clear : theme.soft))
                 .overlay(Capsule().strokeBorder(contrast == .increased && !style.prominent ? theme.ink : .clear, lineWidth: 1.5))
-                .opacity(style.prominent && hover ? 0.92 : 1)  // never brighten the fill: the text would lose contrast
+                .opacity(!enabled ? 0.6 : style.prominent && hover ? 0.92 : 1)  // never brighten the fill: the text would lose contrast
                 .scaleEffect(cfg.isPressed ? 0.97 : 1)
                 .contentShape(Capsule())
                 .onHover { hover = $0 }
