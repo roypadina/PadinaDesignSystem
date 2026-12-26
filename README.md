@@ -19,7 +19,7 @@ It is small on purpose. A part is here only when more than one app uses it; what
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/roypadina/PadinaDesignSystem", exact: "0.1.0")
+    .package(url: "https://github.com/roypadina/PadinaDesignSystem", exact: "0.1.1")
 ],
 targets: [
     .executableTarget(name: "MyApp", dependencies: ["PadinaDesignSystem"])
@@ -32,7 +32,7 @@ targets: [
 
 ```bash
 PDS=build/PadinaDesignSystem PDS_COMMIT=<full commit id of the tag>
-[ -d "$PDS" ] || git clone -q --depth 1 --branch 0.1.0 https://github.com/roypadina/PadinaDesignSystem "$PDS"
+[ -d "$PDS" ] || git clone -q --depth 1 --branch 0.1.1 https://github.com/roypadina/PadinaDesignSystem "$PDS"
 [ "$(git -C "$PDS" rev-parse HEAD)" = "$PDS_COMMIT" ] || { echo "PadinaDesignSystem is not the pinned commit" >&2; exit 1; }
 "$PDS/Scripts/build-module.sh" build/pds arm64-apple-macos14
 swiftc … -I build/pds -L build/pds -lPadinaDesignSystem

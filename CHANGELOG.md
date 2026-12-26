@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Added
 - **Parts for an app's window**: `PDListRow` (an item in a window's list or on a card, with buttons that are always there), `.pdListSelection()` (the selected row of a `List`), `PDSection` (a titled card), `PDSheet` (a sheet's layout) and `PDDone` (one line that says something worked).
 - `PDIcon.letters("S")`: initials in a circle or a tile, for people and agents.
@@ -25,5 +27,6 @@ The first version.
 - **Gallery**: `swift run Gallery <folder>` draws every part in light and dark with made-up data.
 - `Scripts/build-module.sh` for apps built with plain `swiftc`.
 
-[Unreleased]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.1...HEAD
+[0.1.1]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/roypadina/PadinaDesignSystem/releases/tag/0.1.0

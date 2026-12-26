@@ -34,8 +34,8 @@ import XCTest
         XCTAssertLessThanOrEqual(leastWidth(PDListRow(long) { Button("Remove…") {}.pdButton(tip: "Remove it") }), 300)
         let words = String(repeating: "This warning is long and says all of it. ", count: 6)
         XCTAssertGreaterThan(size(PDBanner(words, lines: nil) { EmptyView() }, width: 400).height, size(PDBanner(words) { EmptyView() }, width: 400).height)
-        XCTAssertEqual(size(PDCircle(.turn, icon: .letters("Shira"))), CGSize(width: 28, height: 28))
-        guard case .letters("SH") = PDIcon.letters("Shira").kind else { return XCTFail("two capital letters at most") }
+        XCTAssertEqual(size(PDCircle(.turn, icon: .letters("Harbor"))), CGSize(width: 28, height: 28))
+        guard case .letters("HA") = PDIcon.letters("Harbor").kind else { return XCTFail("two capital letters at most") }
     }
 
     /// A notification's menu, in a window with the system's own.
