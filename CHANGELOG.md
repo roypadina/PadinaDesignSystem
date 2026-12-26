@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-26
+
+### Fixed
+- Settings sidebar: a long group name under the open page shrinks a little instead of ending in "…".
+
+Nothing else looks different.
+
 ## [0.1.7] - 2026-12-26
 
 ### Added
