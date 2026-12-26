@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-26
+
+### Added
+- `PDNotice.copy`: set it and a click on a notification's code or quote copies that text.
+
+Nothing that was there looks different.
+
 ## [0.1.4] - 2026-12-26
 
 ### Fixed

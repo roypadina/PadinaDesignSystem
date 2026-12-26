@@ -125,6 +125,8 @@ public struct PDNotice {
     public var pills: [Mark] = []
     /// At the end of the buttons: an account.
     public var badge: Mark?
+    /// Set: a click on the code or the quote hands its text over (to the pasteboard). Nothing in a notification can be selected.
+    public var copy: ((String) -> Void)?
     /// The main step. A Capsule keeps it in its top row, so it never moves under the pointer.
     public var primary: PDNoticeAction?
     public var actions: [PDNoticeAction] = []
@@ -575,7 +577,8 @@ public struct PDNoticeView: View {
                 } else if let code = c.code {
                     (Text(Image(systemName: code.symbol)) + Text(verbatim: " " + code.text))
                         .font(PDType.code).foregroundStyle(theme.secondaryInk)
-                        .pdNoticeTip(code.text, floats: floats, pointer: false).accessibilityLabel("\(c.codeLabel) \(code.text)")
+                        .pdNoticeTip(c.copy == nil ? code.text : "\(code.text), click to copy", floats: floats, pointer: false).accessibilityLabel("\(c.codeLabel) \(code.text)")
+                        .pdCopy(code.text, c.copy, hint: "Copy")
                 } else if let sub = c.subtitle {
                     Text(verbatim: sub).font(PDType.meta).foregroundStyle(theme.secondaryInk)
                 }

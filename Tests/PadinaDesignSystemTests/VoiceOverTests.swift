@@ -87,6 +87,18 @@ import XCTest
         XCTAssertFalse(note.contains { $0.label == "Warning" }, "only a problem is a warning")
     }
 
+    /// A notification's code and quote are buttons only when the app says how to copy them.
+    func test_aNoticesCodeAndQuoteCanBeCopied() throws {
+        func buttons(copy: Bool) throws -> [String] {
+            var n = PDNotice("Question", role: .turn, symbol: "questionmark")
+            (n.title, n.code, n.codeLabel, n.quote) = ("Seeds", .init("A1B2", symbol: "number"), "Order", "Which one?")
+            if copy { n.copy = { _ in } }
+            return try elements(Sample("copy", 468, 260) { PDNoticeView(n, style: .island, onDismiss: {}) }).filter { $0.role == "AXButton" && $0.help.hasPrefix("Copy") }.map(\.help)
+        }
+        XCTAssertEqual(Set(try buttons(copy: true)), ["Copy", "Copy this text"])
+        XCTAssertEqual(try buttons(copy: false), [])
+    }
+
     /// A window's row is one element for its words, its buttons follow; a row that opens a window is not "collapsed".
     func test_aWindowsRow() throws {
         let cards = try elements("list-card")

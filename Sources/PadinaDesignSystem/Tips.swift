@@ -71,6 +71,11 @@ extension EnvironmentValues {
 }
 
 extension View {
+    /// With `copy`, it is a button that hands `text` over, and looks as before.
+    @ViewBuilder func pdCopy(_ text: String, _ copy: ((String) -> Void)?, hint: String) -> some View {
+        if let copy { Button { copy(text) } label: { self }.buttonStyle(.plain).accessibilityHint(hint).pointingHand() } else { self }
+    }
+
     /// The pointing hand while the pointer is on it (macOS 14 has no `.pointerStyle`).
     func pointingHand(_ on: Bool = true) -> some View { modifier(PointingHand(on: on)) }
     /// What this does or means, in a few words and with its shortcut: a tooltip in a panel or a notification, and VoiceOver's hint. Not `.help`: the
@@ -189,6 +194,7 @@ struct NoticeQuote: View {
                     .padding(.horizontal, PDNoticeLayout.quotePadding.width).padding(.vertical, PDNoticeLayout.quotePadding.height)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: PDRadius.quote, style: .continuous).fill(theme.soft))
+                    .pdCopy(detail, content.copy, hint: "Copy this text")
             }
             if let next = content.next {
                 (Text("Next: ").fontWeight(.semibold) + Text(verbatim: next)).font(PDType.meta).foregroundStyle(theme.ink)
