@@ -197,6 +197,19 @@ import XCTest
         XCTAssertEqual(gone, ["1", "3", "3"], "one that cannot be closed now stays")
     }
 
+    /// A compact group: lower rows, and the footer comes with "+N more".
+    func test_compactGroup() {
+        let rows = Array(Sample.group.rows.dropFirst()), regular = PDNoticeBlock(), compact = PDNoticeBlock(compact: true)
+        XCTAssertEqual(regular.height(rows) - compact.height(rows), 2 * (PDNoticeLayout.row - PDNoticeLayout.compactRow) + PDNoticeLayout.footer - PDNoticeLayout.footer(more: 0, compact: true))
+        let seven = (0..<7).map { i in var row = rows[0]; row.id = "\(i)"; return row }
+        XCTAssertEqual(compact.height(seven), PDNoticeLayout.header + 5 * PDNoticeLayout.compactRow + PDNoticeLayout.footer(more: 2, compact: true))
+        for (i, row) in rows.enumerated() {  // open, the row grows downward and its buttons are inside it
+            compact.expanded = row.id
+            XCTAssertGreaterThan(compact.rowHeight(row), PDNoticeLayout.compactRow + PDNoticeLayout.buttons(row), "\(i)")
+        }
+        XCTAssertLessThan(PDNoticeLayout.openHeight(Sample.group.rows[0], compact: true), PDNoticeLayout.openHeight(Sample.group.rows[0]))
+    }
+
     /// Only the card takes clicks: the window around it is transparent.
     func test_theWindowIsEmptyAroundTheCard() throws {
         for (style, below) in [(PDNoticeStyle.capsule, CGFloat(140)), (.group, PDNoticeBlock().height(Sample.group.rows) + 40)] {

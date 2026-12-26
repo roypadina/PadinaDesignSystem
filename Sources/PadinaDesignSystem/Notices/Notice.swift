@@ -24,6 +24,8 @@ public enum PDNoticeStyle: String, Codable, Sendable, CaseIterable {
 
     /// Closed; nil: it never closes.
     public var collapsedHeight: CGFloat? { self == .capsule ? 82 : nil }
+    /// A closed Capsule that is `compact`.
+    public static let compactCapsuleHeight: CGFloat = 56
     var hasGradient: Bool { self == .island || self == .group }
 
     /// Transparent, around the card, for its shadow (sides and bottom).
@@ -155,14 +157,18 @@ public struct PDNotice {
 public struct PDNoticeView: View {
     let shape: PDNoticeStyle, content: PDNotice, pinned: Bool, forceExpanded: Bool, block: PDNoticeBlock?
     let onTap: (() -> Void)?, onDismiss: () -> Void, onPin: () -> Void, onHover: (Bool) -> Void
+    let compact: Bool
     var width: CGFloat { PDNoticeStyle.width }
 
     /// `forceExpanded`: drawn open without the pointer, for pictures. `block`: a group's open rows and room. `onTap`: a click on the card (nil:
-    /// none). `onHover`: the pointer came, or left 0.3 s ago: a hide timer waits meanwhile.
-    public init(_ content: PDNotice, style: PDNoticeStyle, pinned: Bool = false, forceExpanded: Bool = false, block: PDNoticeBlock? = nil,
+    /// none). `onHover`: the pointer came, or left 0.3 s ago: a hide timer waits meanwhile. `compact`: a lower card for an app that shows many: a smaller
+    /// sign and headline, a closed Capsule of one line and its state, the rest once it is open. A group with a `block` takes it from there. The same window fits both.
+    public init(_ content: PDNotice, style: PDNoticeStyle, compact: Bool = false, pinned: Bool = false, forceExpanded: Bool = false, block: PDNoticeBlock? = nil,
                 onTap: (() -> Void)? = nil, onDismiss: @escaping () -> Void, onPin: @escaping () -> Void = {}, onHover: @escaping (Bool) -> Void = { _ in }) {
         (self.content, shape, self.pinned, self.forceExpanded, self.block) = (content, style, pinned, forceExpanded, block)
         (self.onTap, self.onDismiss, self.onPin, self.onHover) = (onTap, onDismiss, onPin, onHover)
+        self.compact = compact
+        _ownBlock = State(initialValue: PDNoticeBlock(compact: compact))
     }
 
     @Environment(\.pdTheme) var theme
@@ -172,7 +178,7 @@ public struct PDNoticeView: View {
     @State var hovering = false
     @State var hoverGeneration = 0
     /// The block's state when the app passes none, kept across updates.
-    @State var ownBlock = PDNoticeBlock()
+    @State var ownBlock: PDNoticeBlock
 
     public var body: some View {
         Group {
@@ -206,25 +212,25 @@ public struct PDNoticeView: View {
                 closeButton
             }
             .frame(height: 20)
-            HStack(alignment: .top, spacing: 12) {
-                PDSign(kind: content.sign, role: content.role, size: 44)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: compact ? 10 : 12) {
+                PDSign(kind: content.sign, role: content.role, size: compact ? 28 : 44)
+                VStack(alignment: .leading, spacing: compact ? 1 : 2) {
                     headline(lines: 2)
                     itemLines(content, titleFont: PDType.rowTitle, titleLines: 2)
-                    quoteBlock(content, lines: content.quoteLines, context: false).padding(.top, 6)
+                    quoteBlock(content, lines: content.quoteLines, context: false).padding(.top, compact ? 4 : 6)
                 }
             }
-            .padding(.top, 9)
+            .padding(.top, compact ? 5 : 9)
             ViewThatFits(in: .horizontal) {  // level with the text while the buttons have room there, else from the card's edge
-                actionRow(includePrimary: true, plain: plain).padding(.leading, 56)
+                actionRow(includePrimary: true, plain: plain).padding(.leading, compact ? 38 : 56)
                 actionRow(includePrimary: true, plain: plain)
-                actionRow(includePrimary: true, plain: plain, fit: .fewer).padding(.leading, 56)
+                actionRow(includePrimary: true, plain: plain, fit: .fewer).padding(.leading, compact ? 38 : 56)
                 actionRow(includePrimary: true, plain: plain, fit: .fewer)
                 actionRow(includePrimary: true, plain: plain, fit: .lines)
             }
-            .padding(.top, 11)
+            .padding(.top, compact ? 7 : 11)
         }
-        .padding(.leading, 14).padding(.trailing, 12).padding(.top, 10).padding(.bottom, 13)
+        .padding(.leading, 14).padding(.trailing, 12).padding(.top, compact ? 8 : 10).padding(.bottom, compact ? 9 : 13)
         .frame(width: width, alignment: .topLeading)
         .modifier(card(shapeView))
     }
@@ -236,13 +242,56 @@ public struct PDNoticeView: View {
 
     /// The sentence that says what happened.
     func headline(lines: Int) -> some View {
-        Text(verbatim: content.headline ?? content.state).font(PDType.headline).foregroundStyle(theme.ink).lineLimit(lines)
+        Text(verbatim: content.headline ?? content.state).font(compact ? PDType.font(15, .bold) : PDType.headline).foregroundStyle(theme.ink).lineLimit(lines)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Capsule
 
-    var capsuleCard: some View {
+    @ViewBuilder var capsuleCard: some View { if compact { compactCapsule } else { regularCapsule } }
+
+    /// One line and its state, 56 pt high; open, what a regular one says at once comes under it.
+    var compactCapsule: some View {
+        let open = isOpen
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                PDSign(kind: content.sign, role: content.role, size: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        SourceTag()
+                        statePill(withDetail: false)
+                        Spacer(minLength: 4)
+                        if pinnable { pinButton }
+                        closeButton
+                    }
+                    .frame(height: 21)
+                    HStack(spacing: 10) {
+                        Text(verbatim: content.headline ?? content.state).font(PDType.title).foregroundStyle(theme.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                            .pdTip(PDNoticeLayout.cut(content.headline ?? "", shown: 1, width: width - 84 - (content.primary.map { PDNoticeLayout.width([$0]) } ?? 0), font: PDType.nsFont(14, .bold)))
+                        if let primary = content.primary { button(primary, plain: false, short: true, height: 22).layoutPriority(1) }
+                    }
+                    .frame(height: 22)
+                }
+            }
+            .frame(height: PDNoticeStyle.compactCapsuleHeight)
+            .accessibilityElement(children: .contain)
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title = content.title { Text(verbatim: title).font(PDType.meta).foregroundStyle(theme.secondaryInk).lineLimit(1).truncationMode(.middle) }
+                    itemLines(content, titleFont: PDType.rowTitle, titleLines: 0)
+                    quoteBlock(content, lines: min(content.quoteLines, 2), context: false).padding(.top, 4)
+                    ViewThatFits(in: .horizontal) { ForEach(Fit.allCases, id: \.self) { actionRow(includePrimary: false, plain: false, fit: $0) } }.padding(.top, 7)
+                }
+                .padding(.leading, 42).padding(.bottom, 10)
+            }
+        }
+        .padding(.leading, 13).padding(.trailing, 14)
+        .frame(width: width, height: open ? nil : PDNoticeStyle.compactCapsuleHeight, alignment: .topLeading)
+        .modifier(card(RoundedRectangle(cornerRadius: PDRadius.capsule - 2, style: .continuous)))  // a full half circle draws stray ticks at its ends
+        .animation(openAnimation, value: open)
+    }
+
+    var regularCapsule: some View {
         let open = isOpen
         return VStack(alignment: .leading, spacing: 0) {
             // The top part stays put when the pill opens: the primary action never moves under the pointer.
@@ -322,9 +371,9 @@ public struct PDNoticeView: View {
             HStack(spacing: 8) {
                 if more > 0 { Text(verbatim: "+\(more) more").font(PDType.meta).foregroundStyle(theme.secondaryInk).lineLimit(1) }
                 Spacer(minLength: 4)
-                if let main { button(main, plain: false) }
+                if let main, more > 0 || !state.compact { button(main, plain: false) }
             }
-            .frame(height: PDNoticeLayout.footer)
+            .frame(height: PDNoticeLayout.footer(more: more, compact: state.compact))
         }
         .padding(.leading, 14).padding(.trailing, 11)
         .frame(width: width, height: state.height(rows), alignment: .topLeading)
@@ -363,7 +412,9 @@ public struct PDNoticeView: View {
     func groupRow(_ row: PDNotice, open: Bool, toggle: (() -> Void)?) -> some View {
         let buttons = PDNoticeLayout.rowButtons(row)
         let step = open || row.progress != nil ? nil : row.primary.flatMap { $0.short == nil ? nil : $0 }
+        let compact = blockState.compact && !PDNoticeLayout.isMessage(row)
         return VStack(alignment: .leading, spacing: 0) {
+            if compact { compactTop(row, open: open, step: step, toggle: toggle) } else {
             HStack(alignment: .top, spacing: 10) {
                 PDSign(kind: row.sign, role: row.role, size: 28)
                 VStack(alignment: .leading, spacing: 1) {
@@ -399,6 +450,7 @@ public struct PDNoticeView: View {
                         .accessibilityLabel(step.title).pointingHand().padding(.bottom, 8)
                 }
             }
+            }
             if open {
                 VStack(alignment: .leading, spacing: 0) {
                     quoteBlock(row, lines: PDNoticeLayout.quoteLines(row), context: true)
@@ -417,7 +469,7 @@ public struct PDNoticeView: View {
                     .frame(height: PDNoticeLayout.buttons(row), alignment: .top).padding(.top, 8)
                 }
                 .padding(.leading, PDNoticeLayout.indent)
-                .frame(height: PDNoticeLayout.openHeight(row) - PDNoticeLayout.top(row, open: true), alignment: .top)
+                .frame(height: PDNoticeLayout.openHeight(row, compact: compact) - PDNoticeLayout.top(row, open: true, compact: compact), alignment: .top)
                 .transition(.opacity)
             }
         }
@@ -428,6 +480,46 @@ public struct PDNoticeView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.spoken + (toggle == nil ? "" : open ? ", open" : ", closed"))
+    }
+
+    /// A compact row's top: its state and who, then the title with the main step beside it; the place once it is open.
+    private func compactTop(_ row: PDNotice, open: Bool, step: PDNoticeAction?, toggle: (() -> Void)?) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            PDSign(kind: row.sign, role: row.role, size: 28).padding(.top, 7)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        PDPill([row.state, row.stateDetail].compactMap { $0 }.joined(separator: " · "), symbol: row.symbol, role: row.role).strong.layoutPriority(1)
+                        if let who = row.who { whoText(who) }
+                    }
+                    .lineLimit(1).accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    if let toggle {
+                        iconButton(open ? "chevron.up" : "chevron.down", label: open ? "Hide Details" : "Show Details",
+                                   help: open ? "Hide the details and buttons" : "Show the details and buttons", action: toggle)
+                    }
+                    if let close = row.close, let run = close.run {
+                        iconButton(close.symbol ?? "xmark", label: "\(close.title) \(row.title ?? row.state)", help: close.tip, disabled: close.disabled, action: run)
+                    }
+                }
+                .frame(height: 22)
+                HStack(alignment: .top, spacing: 8) {
+                    itemLines(row, titleFont: PDType.rowTitle, titleLines: open ? PDNoticeLayout.titleLines(row, compact: true) : 1, code: open, place: open,
+                              titleWidth: PDNoticeLayout.textWidth - (step.map { PDNoticeLayout.width([$0]) } ?? 0))
+                        .padding(.top, 2).accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    if let step, let run = step.run {
+                        Button(step.short ?? step.title, systemImage: step.symbol ?? "play.fill", action: run).pdButton(.tinted, small: true, tip: step.tip).disabled(step.disabled)
+                            .accessibilityLabel(step.title).pointingHand().fixedSize()
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 7)
+        .frame(height: PDNoticeLayout.top(row, open: open, compact: true), alignment: .top)
+        .contentShape(Rectangle())
+        .onTapGesture { toggle?() }
+        .pointingHand(toggle != nil)
     }
 
     /// A group row's buttons, on one line or two.
@@ -469,7 +561,7 @@ public struct PDNoticeView: View {
 
     /// The title (`titleLines`; 0: none, the Capsule has it in its top row), the place and, with `code`, the code (or `subtitle`).
     /// `titleWidth`: what the title wraps in (default: a lone card's).
-    func itemLines(_ c: PDNotice, titleFont: Font, titleLines: Int, code showsCode: Bool = true, metaRoom: CGFloat = 0, titleWidth: CGFloat = 338) -> some View {
+    func itemLines(_ c: PDNotice, titleFont: Font, titleLines: Int, code showsCode: Bool = true, place showsPlace: Bool = true, metaRoom: CGFloat = 0, titleWidth: CGFloat = 338) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if titleLines > 0, let title = c.title {
                 Text(verbatim: title).font(titleFont).foregroundStyle(theme.ink).lineLimit(titleLines)
@@ -477,7 +569,7 @@ public struct PDNoticeView: View {
                     .pdTip(PDNoticeLayout.cut(title, shown: titleLines, width: titleWidth))
             }
             Group {
-                if let meta = c.place { (kindWord(c) + Text(verbatim: meta)).font(PDType.meta).foregroundStyle(theme.secondaryInk).padding(.trailing, metaRoom) }
+                if showsPlace, let meta = c.place { (kindWord(c) + Text(verbatim: meta)).font(PDType.meta).foregroundStyle(theme.secondaryInk).padding(.trailing, metaRoom) }
                 if !showsCode {
                     EmptyView()
                 } else if let code = c.code {
@@ -556,7 +648,7 @@ public struct PDNoticeView: View {
     }
 
     /// `short`: with its short word (a closed pop-up).
-    @ViewBuilder func button(_ action: PDNoticeAction, plain: Bool, short: Bool = false) -> some View {
+    @ViewBuilder func button(_ action: PDNoticeAction, plain: Bool, short: Bool = false, height: CGFloat = 26) -> some View {
         let title = short ? action.short ?? action.title : action.title
         if action.run != nil || action.menu != nil {
             NoticeButton(action: action, floats: floats) {
@@ -567,7 +659,7 @@ public struct PDNoticeView: View {
                 }
                 if action.menu != nil { Text(Image(systemName: "chevron.down")).font(.system(size: 8, weight: .bold)).fixedSize() }
             }
-            .buttonStyle(NoticeButtonStyle(theme: theme, prominent: action.prominent, plain: plain, padding: action.padding))
+            .buttonStyle(NoticeButtonStyle(theme: theme, prominent: action.prominent, plain: plain, padding: action.padding, height: height))
             .disabled(action.disabled)
             .pdNoticeTip(action.tip, floats: floats)
             .accessibilityLabel(action.title)
@@ -638,10 +730,13 @@ struct NoticeCard: ViewModifier {
     /// The card's most: on a screen lower than `windowSize`, the window's own height minus `inset`. Rows that don't fit fold into "+N more".
     public var room: CGFloat = .greatestFiniteMagnitude
 
+    /// Lower rows: a closed one has no place line, and there is a footer only for "+N more" (its button comes with it).
+    public let compact: Bool
+
     /// The most rows a block shows; the rest are "+N more".
     nonisolated public static let maxRows = 5
 
-    public init(always: Bool = false) { self.always = always }
+    public init(always: Bool = false, compact: Bool = false) { (self.compact, self.always) = (compact, always) }
 
     public func isOpen(_ row: PDNotice) -> Bool { always || expanded == row.id || (row.urgent && !closed.contains(row.id)) }
 
@@ -656,9 +751,9 @@ struct NoticeCard: ViewModifier {
         }
     }
 
-    func rowHeight(_ row: PDNotice) -> CGFloat { isOpen(row) ? PDNoticeLayout.openHeight(row) : PDNoticeLayout.top(row, open: false) }
-    public func shown(_ rows: [PDNotice]) -> Int { PDNoticeLayout.shown(rows.map(rowHeight), room: room) }
-    public func height(_ rows: [PDNotice]) -> CGFloat { PDNoticeLayout.height(rows.map(rowHeight), shown: shown(rows)) }
+    func rowHeight(_ row: PDNotice) -> CGFloat { isOpen(row) ? PDNoticeLayout.openHeight(row, compact: compact) : PDNoticeLayout.top(row, open: false, compact: compact) }
+    public func shown(_ rows: [PDNotice]) -> Int { PDNoticeLayout.shown(rows.map(rowHeight), room: room, compact: compact) }
+    public func height(_ rows: [PDNotice]) -> CGFloat { PDNoticeLayout.height(rows.map(rowHeight), shown: shown(rows), compact: compact) }
 }
 
 /// The group block's geometry, pure: header, rows (each its own card), footer ("+N more", the button). A row's
@@ -676,6 +771,11 @@ enum PDNoticeLayout {
     static let line: CGFloat = 15
     static let maxQuoteLines = 5
     static let footer: CGFloat = 44
+    /// A compact closed row: state line and title.
+    static let compactRow: CGFloat = 58
+    /// The place, open compact rows only.
+    static let placeLine: CGFloat = 10
+    static func footer(more: Int, compact: Bool) -> CGFloat { !compact ? footer : more > 0 ? 38 : 7 }
     static var width: CGFloat { PDNoticeStyle.width }
     /// Five open rows with every part at its most: the block's panel never needs more.
     static var maxHeight: CGFloat {
@@ -688,8 +788,8 @@ enum PDNoticeLayout {
     static let quotePadding = NSSize(width: 9, height: 6)
 
     /// An open row's title takes up to two lines.
-    static func titleLines(_ row: PDNotice) -> Int {
-        lines(row.title, font: PDType.nsFont(13, .semibold), width: titleWidth, max: 2)
+    static func titleLines(_ row: PDNotice, compact: Bool = false) -> Int {
+        lines(row.title, font: PDType.nsFont(13, .semibold), width: compact ? textWidth - 8 : titleWidth, max: 2)
     }
     /// Beside the chevron and the ✕, with the gaps around them.
     static var titleWidth: CGFloat { textWidth - 10 - 4 - 10 - 22 - 10 - 22 }
@@ -701,15 +801,16 @@ enum PDNoticeLayout {
     }
 
     /// The row's top part: closed, or open with the title's second line and the code. A message has only its state line.
-    static func top(_ r: PDNotice, open: Bool) -> CGFloat {
-        r.title == nil && r.place == nil ? message : row + (open ? CGFloat(titleLines(r) - 1) * titleLine + (r.code?.text ?? r.subtitle == nil ? 0 : codeLine) : 0)
+    static func top(_ r: PDNotice, open: Bool, compact: Bool = false) -> CGFloat {
+        isMessage(r) ? message : (compact ? compactRow + (open && r.place != nil ? placeLine : 0) : row) + (open ? CGFloat(titleLines(r, compact: compact) - 1) * titleLine + (r.code?.text ?? r.subtitle == nil ? 0 : codeLine) : 0)
     }
     static let message: CGFloat = 40
+    static func isMessage(_ r: PDNotice) -> Bool { r.title == nil && r.place == nil }
 
     /// Open: the top, who said it where, the quote, "+N more" and the buttons.
-    static func openHeight(_ r: PDNotice) -> CGFloat {
+    static func openHeight(_ r: PDNotice, compact: Bool = false) -> CGFloat {
         let quote = quoteLines(r)
-        return top(r, open: true) + (r.context == nil ? 0 : 18) + (quote == 0 ? 0 : CGFloat(quote) * line + 2 * quotePadding.height) + (r.next == nil ? 0 : 18) + (r.others.isEmpty ? 0 : 19)
+        return top(r, open: true, compact: compact) + (r.context == nil ? 0 : 18) + (quote == 0 ? 0 : CGFloat(quote) * line + 2 * quotePadding.height) + (r.next == nil ? 0 : 18) + (r.others.isEmpty ? 0 : 19)
             + (r.pills.isEmpty ? 0 : pillsLine) + 8 + buttons(r) + 10
     }
 
@@ -756,13 +857,15 @@ enum PDNoticeLayout {
     }
 
     /// Rows shown (each at its height): at most `maxRows`, and only as many as fit `room` (at least one).
-    static func shown(_ heights: [CGFloat], room: CGFloat) -> Int {
+    static func shown(_ heights: [CGFloat], room: CGFloat, compact: Bool = false) -> Int {
         var count = min(heights.count, maxRows)
-        while count > 1, height(heights, shown: count) > room { count -= 1 }
+        while count > 1, height(heights, shown: count, compact: compact) > room { count -= 1 }
         return count
     }
 
-    static func height(_ heights: [CGFloat], shown: Int) -> CGFloat { header + heights.prefix(shown).reduce(0, +) + footer }
+    static func height(_ heights: [CGFloat], shown: Int, compact: Bool = false) -> CGFloat {
+        header + heights.prefix(shown).reduce(0, +) + footer(more: heights.count - shown, compact: compact)
+    }
 }
 
 /// The pop-up's buttons. Custom on purpose: the panel is never key, so system `.borderedProminent` buttons would draw in their
@@ -773,6 +876,7 @@ struct NoticeButtonStyle: ButtonStyle {
     var prominent = false
     var plain = false
     var padding: CGFloat = 10
+    var height: CGFloat = 26
 
     func makeBody(configuration: Configuration) -> some View {
         Face(cfg: configuration, style: self)
@@ -790,7 +894,7 @@ struct NoticeButtonStyle: ButtonStyle {
             cfg.label
                 .font(PDType.button)
                 .padding(.horizontal, style.padding)
-                .frame(height: 26)
+                .frame(height: style.height)
                 .foregroundStyle(style.prominent ? theme.onAccent : theme.ink)
                 .background(Capsule().fill(style.prominent ? theme.accent : hover ? theme.stroke : style.plain ? .clear : theme.soft))
                 .overlay(Capsule().strokeBorder(contrast == .increased && !style.prominent ? theme.ink : .clear, lineWidth: 1.5))

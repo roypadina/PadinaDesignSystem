@@ -146,9 +146,9 @@ import SwiftUI
     // MARK: Notifications
 
     static var notices: [Sample] {
-        func notice(_ name: String, _ content: PDNotice, _ style: PDNoticeStyle, height: CGFloat, open: Bool = true, block: PDNoticeBlock? = nil) -> Sample {
+        func notice(_ name: String, _ content: PDNotice, _ style: PDNoticeStyle, height: CGFloat, open: Bool = true, compact: Bool = false, block: PDNoticeBlock? = nil) -> Sample {
             Sample(name, PDNoticeStyle.width + 48, height, desktop: true) {
-                PDNoticeView(content, style: style, forceExpanded: open, block: block, onDismiss: {}).padding(.top, 20)
+                PDNoticeView(content, style: style, compact: compact, forceExpanded: open, block: block, onDismiss: {}).padding(.top, 20)
             }
         }
         var waiting = call
@@ -169,6 +169,11 @@ import SwiftUI
             notice("notice-failed", failed, .island, height: 260),
             notice("notice-group", group, .group, height: 500),
             notice("notice-own-close", ownClose, .island, height: 250),
+            notice("notice-compact-island", call, .island, height: 230, compact: true),
+            notice("notice-compact-hairline", call, .hairline, height: 230, compact: true),
+            notice("notice-compact-capsule", call, .capsule, height: 110, open: false, compact: true),
+            notice("notice-compact-capsule-open", call, .capsule, height: 250, compact: true),
+            notice("notice-compact-group", group, .group, height: 430, compact: true),
         ]
     }
 

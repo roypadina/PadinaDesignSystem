@@ -22,6 +22,7 @@ One idea: **the user sees at a glance whether something needs them, and what to 
 | Nothing to show | `PDEmpty`; `PDLoading` only for the very first load |
 | News while the user works elsewhere | `PDNoticeView` in `.island`. `.hairline` and `.capsule` are the user's choice in Settings |
 | Two or more notifications at once | one `.group` block, never a stack |
+| Notifications that come often, or an app whose own were small | the same styles with `compact: true` |
 
 Not for: a plain menu of commands (keep the system menu), Settings (keep the system's own controls), dense keyboard-first lists.
 

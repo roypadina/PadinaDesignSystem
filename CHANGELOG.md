@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-26
+
+### Added
+- `PDNoticeView(compact: true)` and `PDNoticeBlock(compact: true)`: lower notifications in all four styles, for an app that shows many. A closed Capsule is 56 points high instead of 82, a group row 58 instead of 72, and a group has a footer only for "+N more". Off unless an app asks for it.
+
+Nothing that was there looks different.
+
 ## [0.1.2] - 2026-12-26
 
 ### Added
@@ -35,7 +42,8 @@ The first version.
 - **Gallery**: `swift run Gallery <folder>` draws every part in light and dark with made-up data.
 - `Scripts/build-module.sh` for apps built with plain `swiftc`.
 
-[Unreleased]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.2...HEAD
+[Unreleased]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.3...HEAD
+[0.1.3]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.2...0.1.3
 [0.1.2]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.1...0.1.2
 [0.1.1]: https://github.com/roypadina/PadinaDesignSystem/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/roypadina/PadinaDesignSystem/releases/tag/0.1.0
