@@ -1,0 +1,111 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import Gallery
+@testable import PadinaDesignSystem
+
+/// What VoiceOver gets from every part of the gallery, read from windows that are never shown.
+@MainActor final class VoiceOverTests: XCTestCase {
+    private struct Element { let role: String, label: String, help: String, value: String, actions: [String], selected: Bool }
+
+    /// SwiftUI builds its accessibility tree only for a client; this is how one asks.
+    private func elements(_ name: String) throws -> [Element] { try elements(XCTUnwrap(Sample.all.first { $0.name == name }, name)) }
+
+    private func elements(_ sample: Sample) throws -> [Element] {
+        let view = Render.host(sample, .aqua), ask = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        if NSApplication.shared.responds(to: ask) { NSApplication.shared.perform(ask, with: true as NSNumber, with: "AXEnhancedUserInterface") }
+        _ = view.accessibilityHitTest(NSPoint(x: 100, y: 100))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        var out: [Element] = []
+        func walk(_ any: Any, _ depth: Int) {
+            guard depth < 60, let object = any as? NSObject else { return }
+            func value(_ name: String) -> Any? {
+                let get = NSSelectorFromString(name)
+                return object.responds(to: get) ? object.perform(get)?.takeUnretainedValue() : nil
+            }
+            func text(_ names: String...) -> String { names.lazy.compactMap { value($0) as? String }.first { !$0.isEmpty } ?? "" }
+            let isSelected = NSSelectorFromString("isAccessibilitySelected")
+            let selected = object.responds(to: isSelected) && unsafeBitCast(object.method(for: isSelected), to: (@convention(c) (NSObject, Selector) -> Bool).self)(object, isSelected)
+            out.append(Element(role: text("accessibilityRole"), label: text("accessibilityLabel", "accessibilityTitle", "accessibilityValue"), help: text("accessibilityHelp"), value: text("accessibilityValue"),
+                               actions: (value("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []).map(\.name), selected: selected))
+            for child in value("accessibilityChildren") as? [Any] ?? [] { walk(child, depth + 1) }
+        }
+        walk(view, 0)
+        return out
+    }
+
+    /// Every button of every part has words, and a hint that says what it does (its tooltip).
+    func test_everyButtonSaysWhatItDoes() throws {
+        var buttons = 0
+        for sample in Sample.all {
+            for e in try elements(sample.name) where e.role.hasSuffix("Button") && e.actions.isEmpty && !(e.label.isEmpty && e.help.isEmpty) {  // a card has its actions; a scroll bar's parts have nothing
+                buttons += 1
+                XCTAssertFalse(e.label.isEmpty && e.role != "AXMenuButton", "\(sample.name): \(e)")
+                XCTAssertFalse(e.help.isEmpty, "\(sample.name): \(e)")
+            }
+        }
+        XCTAssertGreaterThan(buttons, 60)
+    }
+
+    func test_theHeaderIsSpoken() throws {
+        let header = try elements("header")
+        XCTAssertTrue(header.contains { $0.label == "3 of 9 need you" })
+        XCTAssertTrue(header.contains { $0.label == "1 to fix, 2 your turn, 4 waiting, 2 quiet. 1 to pay · 2 to answer" }, "what the ring shows, in words")
+        XCTAssertTrue(header.contains { $0.label == "Refresh" && $0.value == "2 min ago · 3 new" && $0.help == "Refresh now (⌘R)" })
+    }
+
+    /// A closed row is one element: its words, its state, and its buttons as actions.
+    func test_aRowIsOneElement() throws {
+        let rows = try elements("rows")
+        let invoice = try XCTUnwrap(rows.first { $0.label.contains("Invoice from the print shop") && $0.role == "AXButton" })
+        XCTAssertEqual(invoice.label, "New, Invoice from the print shop is overdue, Invoice, Print shop #1042, Work, Overdue since Monday, 2d. First: Pay it, or ask for a new date")
+        XCTAssertEqual(invoice.value, "Collapsed")
+        XCTAssertEqual(Set(invoice.actions), ["Open", "Pay Invoice"])
+        let state = try elements("rows-dense")
+        XCTAssertTrue(state.contains { $0.label.hasSuffix("3h. Starts at 02:00") }, "what goes on is said")
+    }
+
+    /// A chip says it is chosen, and that something in it is new. A row that does nothing on a click is no button.
+    func test_chipsAndPlainRows() throws {
+        let chips = try elements("chips")
+        XCTAssertTrue(chips.contains { $0.label == "Messages, 5, something new" }, "\(chips.map(\.label))")
+        XCTAssertEqual(chips.filter(\.selected).map(\.label), ["Need Me, 3"])
+        let plain = try elements(Sample("plain", 400, 90) { PDRow(Sample.backup) })
+        let row = try XCTUnwrap(plain.first { $0.label.hasPrefix("Back up the photo library") })
+        XCTAssertNotEqual(row.role, "AXButton")
+        XCTAssertEqual(row.value, "")
+    }
+
+    /// An open row holds its details: the main button first.
+    func test_anOpenRow() throws {
+        let open = try elements("row-open")
+        XCTAssertEqual(open.filter { $0.role == "AXButton" || $0.role == "AXMenuButton" }.map(\.label).filter { ["Reply", "More answers", "Open", "Mark as Read", "Remind…"].contains($0) },
+                       ["Reply", "More answers", "Open", "Mark as Read", "Remind…"])
+        XCTAssertTrue(open.contains { $0.label == "Sam asked for the blue folder, 5 min ago." })
+    }
+
+    /// The main step is there on a closed notification too, in every style.
+    func test_noticesKeepTheMainStep() throws {
+        for name in ["notice-island", "notice-hairline", "notice-capsule", "notice-capsule-open"] {
+            let found = try elements(name)
+            XCTAssertTrue(found.contains { $0.role == "AXButton" && $0.label == "Reply" && $0.help == "Write an answer to Sam" }, name)
+            XCTAssertTrue(found.contains { $0.label == "Dismiss" }, name)
+        }
+        let group = try elements("notice-group")
+        XCTAssertTrue(group.contains { $0.label == "Send Mail" }, "a closed row's step")
+        XCTAssertTrue(group.contains { $0.label == "Dismiss Parcel with the new lamp" })
+    }
+
+    /// Every picture has something on it, light and dark, and the two differ.
+    func test_everyPartDraws() throws {
+        for sample in Sample.all {
+            let pictures = try [NSAppearance.Name.aqua, .darkAqua].map { try XCTUnwrap(Render.picture(sample, $0)) }
+            for picture in pictures {
+                var seen = Set<[Int]>()
+                for y in stride(from: 0, to: picture.pixelsHigh, by: 6) { for x in stride(from: 0, to: picture.pixelsWide, by: 6) { var p = [0, 0, 0, 0]; picture.getPixel(&p, atX: x, y: y); seen.insert(p) } }
+                XCTAssertGreaterThan(seen.count, 6, sample.name)
+            }
+            XCTAssertNotEqual(pictures[0].representation(using: .png, properties: [:]), pictures[1].representation(using: .png, properties: [:]), sample.name)
+        }
+    }
+}

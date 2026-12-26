@@ -1,0 +1,258 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import Gallery
+@testable import PadinaDesignSystem
+
+/// Sizes, words and the pure parts behind the views.
+@MainActor final class PartsTests: XCTestCase {
+    private func size(_ view: some View, width: CGFloat? = nil) -> CGSize {
+        NSHostingView(rootView: view.frame(width: width).fixedSize(horizontal: width == nil, vertical: true)).fittingSize
+    }
+
+    func test_sizes() {
+        XCTAssertEqual(size(Button("Go") {}.pdButton(.filled, tip: "Go")).height, 26)
+        XCTAssertEqual(size(Button("Go") {}.pdButton(.tinted, small: true, tip: "Go")).height, 22)
+        XCTAssertEqual(size(PDPill("Overdue", symbol: "clock", role: .fix)).height, 19)
+        XCTAssertEqual(size(PDChip("Mine", count: 3)).height, 27)
+        XCTAssertEqual(size(PDCircle(.turn, icon: "bell")), CGSize(width: 28, height: 28))
+        XCTAssertEqual(size(Sample.header(), width: 430).height, PDHeaderHeight.full)
+        XCTAssertEqual(size(Sample.header(PDScroll(offset: 9999)), width: 430).height, PDHeaderHeight.compact)
+        for style in PDNoticeStyle.allCases {
+            let whole = size(PDNoticeView(Sample.group, style: style, onDismiss: {}))
+            XCTAssertEqual(whole, style.windowSize, "\(style): the window never changes its size")
+        }
+        let slim = size(PDRow(Sample.backup, size: .slim), width: 400).height, dense = size(PDRow(Sample.backup, size: .dense), width: 400).height, roomy = size(PDRow(Sample.backup), width: 400).height
+        XCTAssertTrue(slim < dense && dense < roomy, "\(slim) \(dense) \(roomy)")
+    }
+
+    /// Nothing under 11 pt is text (symbols may be smaller).
+    func test_noSmallText() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/PadinaDesignSystem").standardized
+        let size = try Regex(#"[ .]font\((?:small \? )?([0-9][0-9.]*)"#, as: (Substring, Substring).self)
+        var found = 0
+        for case let file as URL in try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)) where file.pathExtension == "swift" {
+            for match in try String(contentsOf: file, encoding: .utf8).matches(of: size) {
+                found += 1
+                XCTAssertGreaterThanOrEqual(try XCTUnwrap(Double(match.1)), 11, "\(file.lastPathComponent): \(match.0)")
+            }
+        }
+        XCTAssertGreaterThan(found, 15)
+    }
+
+    func test_theSentence() {
+        XCTAssertEqual(PDSentence.needsYou(3, of: 9), "3 of 9 need you")
+        XCTAssertEqual(PDSentence.needsYou(1, of: 9), "1 of 9 needs you")
+        XCTAssertEqual(PDSentence.needsYou(0, of: 9), "Nothing needs you")
+        XCTAssertEqual(PDSentence.needsYou(0, of: 0), "Nothing open")
+    }
+
+    // MARK: Ring
+
+    /// With something to do, only that is coloured; the calm roles close the ring when nothing is.
+    func test_ringShowsWhatNeedsYou() {
+        XCTAssertEqual(PDRing.colored([PDCount(.fix, 1), PDCount(.turn, 8), PDCount(.waiting, 5), PDCount(.quiet, 2)]).map(\.role), [.fix, .turn])
+        XCTAssertEqual(PDRing.colored([PDCount(.waiting, 5), PDCount(.quiet, 2)]).map(\.role), [.waiting, .quiet])
+    }
+
+    /// The arcs fill the circle in order, and a small share still shows.
+    func test_ringArcs() {
+        let arcs = PDRing.arcs([1, 200, 3])
+        XCTAssertEqual(arcs.count, 3)
+        XCTAssertTrue(arcs.allSatisfy { $0.to - $0.from > 0.01 })
+        XCTAssertTrue(zip(arcs, arcs.dropFirst()).allSatisfy { $0.to < $1.from })
+        XCTAssertLessThanOrEqual(arcs.last!.to, 1)
+        XCTAssertTrue(PDRing.arcs([]).isEmpty)
+        XCTAssertEqual(PDRing.arcs([4]).first?.to, 1, "one role: a closed ring")
+    }
+
+    // MARK: Row
+
+    func test_aRowInWords() {
+        var row = Sample.message
+        XCTAssertEqual(row.words, "New, Can you bring the blue folder tomorrow?, Message, Sam Rivers, Personal, Waiting for your answer, Delivered, sam wrote twice, 5m")
+        XCTAssertEqual(row.circleTip, "Message: your turn. Dot: something new")
+        row.spoken = "Said otherwise"
+        XCTAssertEqual(row.words, "Said otherwise")
+        XCTAssertEqual(row.lead, 0, "the pill that is not quiet")
+        row.pills.reverse()
+        XCTAssertEqual(row.lead, 1)
+        row.pills = []
+        XCTAssertNil(row.lead)
+    }
+
+    func test_aPillGetsShorter() {
+        let pill = PDPill("Overdue since Monday", symbol: "clock", role: .fix, shorter: ["Overdue"])
+        XCTAssertEqual([0, 1, 5].map { pill.form($0).text }, ["Overdue since Monday", "Overdue", "Overdue"])
+        XCTAssertNil(pill.form(0).full)
+        XCTAssertEqual(pill.form(1).full, "Overdue since Monday", "the words it lost are its tooltip")
+        XCTAssertFalse(PDPill("Delivered", symbol: "checkmark", role: .quiet, iconOnly: true).worded.iconOnly)
+    }
+
+    // MARK: Notifications
+
+    func test_aNoticeInWords() {
+        XCTAssertEqual(Sample.call.spoken, "Question, Sam asked you a question, Sam · 4 min, Can you bring the blue folder tomorrow?, Messages, Next: Answer before tomorrow morning")
+        XCTAssertEqual(Sample.note.spoken, "Work was signed out", "said once")
+    }
+
+    /// At most five rows, the rest under "+N more"; the block grows a row at a time.
+    func test_blockRowsAndOverflow() {
+        typealias L = PDNoticeLayout
+        XCTAssertEqual(L.shown(Array(repeating: L.row, count: 6), room: .greatestFiniteMagnitude), 5)
+        XCTAssertEqual(L.shown(Array(repeating: L.row, count: 2), room: .greatestFiniteMagnitude), 2)
+        XCTAssertEqual(L.height([L.row, L.row], shown: 2), 36 + 2 * 72 + 44)
+        XCTAssertEqual(L.shown([200, 200, 200], room: 36 + 2 * 200 + 44), 2, "only what fits")
+        XCTAssertEqual(L.shown([200, 200], room: 10), 1, "at least one row")
+        XCTAssertEqual(PDNoticeStyle.group.expandedHeight, L.maxHeight)
+        // Open: the title's lines, who said it where, the quote's lines (≤ 5), "+N more", the buttons.
+        var row = PDNotice("Question", role: .turn, symbol: "questionmark.bubble")
+        (row.title, row.quote) = ("Short", "One line")
+        XCTAssertEqual(L.openHeight(row), 143, "72 + 15 + 12 around the quote + 8 + 26 + 10")
+        row.context = "Sam wrote in Messages"
+        row.others = ["Delivered"]
+        row.title = String(repeating: "A long title of a message ", count: 4)
+        row.quote = String(repeating: "word ", count: 300)
+        XCTAssertEqual(L.titleLines(row), 2)
+        XCTAssertEqual(L.quoteLines(row), 5, "the quote stops at 5 lines")
+        XCTAssertEqual(L.openHeight(row), 257, "72 + 17 + 18 + 5 × 15 + 12 + 19 + 8 + 26 + 10")
+        row.code = .init("QB-204417", symbol: "number")
+        XCTAssertEqual(L.openHeight(row), 273, "and the code, open rows only")
+        XCTAssertEqual(L.top(row, open: false), L.row)
+        XCTAssertEqual(L.lines(nil, font: .systemFont(ofSize: 12), width: 300, max: 5), 0)
+        XCTAssertNil(L.cut("Short", shown: 1, width: L.titleWidth))
+        XCTAssertEqual(L.cut(row.title!, shown: 1, width: L.titleWidth), row.title, "a cut title says itself in a tooltip")
+    }
+
+    /// Buttons that a menu beside them has too go first; then the rest takes a second line. The main one stays whole.
+    func test_crowdedButtons() {
+        var row = Sample.call
+        row.primary = PDNoticeAction("Answer with the usual words", symbol: "play.fill", prominent: true, tip: "x", short: "Answer", run: {})
+        let extra = PDNoticeAction("Another way", symbol: "eye", display: .icon, tip: "x", inMenu: true, run: {})
+        row.actions += [extra, extra, extra, extra]
+        let buttons = PDNoticeLayout.rowButtons(row)
+        XCTAssertEqual(buttons.first?.title, "Answer with the usual words")
+        XCTAssertFalse(buttons.contains { $0.inMenu })
+        XCTAssertEqual(PDNoticeLayout.buttons(row), 26)
+        row.primary?.title = "Answer with a very long name that somebody gave to this rule"
+        XCTAssertEqual(PDNoticeLayout.buttons(row), 58, "two lines")
+        XCTAssertTrue(PDNoticeLayout.rowButtons(Sample.call).dropFirst().allSatisfy { $0.display == .icon }, "the others are icons in a group row")
+    }
+
+    /// A click opens a row and closes the one a click opened before. An urgent row starts open and a click closes it. `always`: every row is open.
+    func test_accordion() {
+        let rows = Sample.group.rows, state = PDNoticeBlock()
+        func opened() -> [Bool] { rows.map { state.isOpen($0) } }
+        let start = state.height(rows)
+        XCTAssertEqual(opened(), [true, false, false])
+        state.toggle(rows[1])
+        XCTAssertEqual(opened(), [true, true, false])
+        XCTAssertEqual(state.height(rows), start + PDNoticeLayout.openHeight(rows[1]) - PDNoticeLayout.row)
+        state.toggle(rows[2])
+        XCTAssertEqual(opened(), [true, false, true], "the open one closes")
+        state.toggle(rows[2])
+        XCTAssertEqual(state.height(rows), start)
+        state.toggle(rows[0])
+        XCTAssertEqual(opened(), [false, false, false])
+        state.toggle(rows[0])
+        XCTAssertEqual(opened(), [true, false, false])
+        state.always = true
+        XCTAssertEqual(opened(), [true, true, true])
+    }
+
+    /// "Dismiss All" runs every row's ✕ and leaves a row without one alone.
+    func test_dismissAll() {
+        var gone: [String] = []
+        var rows = Sample.group.rows
+        for i in rows.indices { let id = rows[i].id; rows[i].close = PDNoticeAction("Dismiss", tip: "x", run: { gone.append(id) }) }
+        rows[1].close = nil
+        PDNoticeView.dismissAll(rows)
+        XCTAssertEqual(gone, ["1", "3"])
+    }
+
+    /// Only the card takes clicks: the window around it is transparent.
+    func test_theWindowIsEmptyAroundTheCard() throws {
+        for (style, below) in [(PDNoticeStyle.capsule, CGFloat(140)), (.group, PDNoticeBlock().height(Sample.group.rows) + 40)] {
+            let host = NSHostingView(rootView: PDNoticeView(style == .group ? Sample.group : Sample.call, style: style, onDismiss: {}))
+            host.frame = NSRect(origin: .zero, size: style.windowSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / host.bounds.width, middle = Int(host.bounds.width / 2 * scale)
+            XCTAssertEqual(rep.colorAt(x: middle, y: Int(below * scale))?.alphaComponent, 0, "\(style): empty below the card")
+            XCTAssertGreaterThan(rep.colorAt(x: middle, y: Int(5 * scale))?.alphaComponent ?? 0, 0.9, "\(style): the card")
+        }
+    }
+
+    /// Rows without ids, or with the same one, are still told apart; a row's own id stays.
+    func test_rowsAreToldApart() {
+        var rows = [Sample.call, Sample.note, Sample.note, Sample.call]
+        (rows[0].id, rows[1].id, rows[2].id, rows[3].id) = ("a", "", "", "a")
+        XCTAssertEqual(PDNoticeView.told(rows).map(\.id), ["a", "row 1", "row 2", "row 3"])
+    }
+
+    /// Long names never push a button out: what is drawn stays inside the width it was given.
+    func test_longNamesStayInside() throws {
+        var row = Sample.message
+        (row.place, row.shortPlace, row.owner) = (String(repeating: "A place with a very long name ", count: 4), nil, "Alexandra Constantinopoulou-Montgomery Smith")
+        for size in [PDRowSize.roomy, .dense, .slim] {
+            XCTAssertLessThanOrEqual(leastWidth(PDRow(row, size: size, action: Sample.reply, open: Sample.open)), 400, "\(size)")
+        }
+        var notice = Sample.call
+        notice.who = "Alexandra Constantinopoulou-Montgomery Smith · 12 min"
+        for style in [PDNoticeStyle.island, .hairline] { XCTAssertTrue(try drawsAt(notice, style, x: 420 + 24 - 23, y: 20), "\(style): the ✕ is there") }
+    }
+
+    /// The narrowest a view can be.
+    private func leastWidth(_ view: some View) -> CGFloat { NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: 1, height: 1000)).width }
+
+    /// Something other than the card's own colour within 6 pt of the point.
+    private func drawsAt(_ notice: PDNotice, _ style: PDNoticeStyle, x: CGFloat, y: CGFloat) throws -> Bool {
+        let sample = Sample("probe", style.windowSize.width, style.windowSize.height, desktop: true) { PDNoticeView(notice, style: style, onDismiss: {}) }
+        let picture = try XCTUnwrap(Render.picture(sample, .aqua))
+        var seen = Set<[Int]>()
+        for dx in -12...12 { for dy in -12...12 { var p = [0, 0, 0, 0]; picture.getPixel(&p, atX: Int(x * 2) + dx, y: Int(y * 2) + dy); seen.insert(p.map { $0 / 40 }) } }
+        return seen.count > 2
+    }
+
+    /// On a low screen the window is lower: the card stays at its top.
+    func test_aLowWindowKeepsTheCardAtItsTop() throws {
+        let block = PDNoticeBlock(), style = PDNoticeStyle.group
+        block.room = 300
+        let host = NSHostingView(rootView: PDNoticeView(Sample.group, style: style, block: block, onDismiss: {}))
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: style.windowSize.width, height: 324)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(host.frame.height, 324)
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+        XCTAssertGreaterThan(rep.colorAt(x: Int(host.bounds.width / 2 * scale), y: Int(2 * scale))?.alphaComponent ?? 0, 0.9, "the card starts at the top")
+        XCTAssertLessThanOrEqual(block.height(Sample.group.rows), 300, "and fits")
+    }
+
+    /// Tooltips and menus open only beside a window that is on screen.
+    func test_floatsNeedAVisibleWindow() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let panels = PDFloatPanels()
+        panels.attach(window)
+        panels.floats.tip("Hidden window", CGRect(x: 1, y: 1, width: 20, height: 20))
+        XCTAssertTrue((window.childWindows ?? []).isEmpty)
+    }
+
+    /// A tooltip or menu sits under its button, above it when there is no room below, inside the screen.
+    func test_floatPlacement() {
+        let visible = NSRect(x: 0, y: 0, width: 1470, height: 919), button = NSRect(x: 1400, y: 620, width: 60, height: 26)
+        let tip = PDFloatPanels.below(CGSize(width: 200, height: 24), button, in: visible)
+        XCTAssertEqual(tip.maxY, button.minY - 6)
+        XCTAssertEqual(tip.maxX, visible.maxX - 8, "pulled in from the right edge")
+        XCTAssertEqual(PDFloatPanels.below(CGSize(width: 200, height: 24), NSRect(x: 100, y: 10, width: 60, height: 26), in: visible).minY, 36 + 6, "above when no room")
+    }
+}

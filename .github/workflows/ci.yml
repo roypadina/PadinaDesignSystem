@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Gallery
+        run: swift run Gallery "$RUNNER_TEMP/gallery"
+
+      # The way an app without a Package.swift uses it, for both kinds of Mac.
+      - name: Static library for swiftc apps
+        run: |
+          for arch in arm64 x86_64; do Scripts/build-module.sh "$RUNNER_TEMP/$arch" "$arch-apple-macos14"; done
+          printf 'import PadinaDesignSystem\nprint(PDSentence.needsYou(1, of: 2))\n' > "$RUNNER_TEMP/use.swift"
+          swiftc -target arm64-apple-macos14 -I "$RUNNER_TEMP/arm64" -L "$RUNNER_TEMP/arm64" -lPadinaDesignSystem "$RUNNER_TEMP/use.swift" -o "$RUNNER_TEMP/use"
+          test "$("$RUNNER_TEMP/use")" = "1 of 2 needs you"

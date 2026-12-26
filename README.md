@@ -1,0 +1,139 @@
+# PadinaDesignSystem
+
+The shared look of a family of small macOS menu-bar apps: a panel that opens with one sentence, cards coloured by whose turn it is, and notifications to match. SwiftUI, macOS 14 and later, light and dark, no dependencies.
+
+<p>
+  <img src="docs/pictures/panel-light.png" width="380" alt="A panel in light mode: a ring around the app's icon, the sentence 3 of 9 need you, filter chips, three cards and two folded lines">
+  <img src="docs/pictures/panel-dark.png" width="380" alt="The same panel in dark mode">
+</p>
+
+It is small on purpose. A part is here only when more than one app uses it; what an app says (titles, icons, buttons) comes from the app. The parts add a few words of their own, such as "First:", "Dismiss All" and "Refresh". They are in English and cannot be changed yet.
+
+- [Guide](docs/guide.md): which part when, what the colours mean, how to word things, do and don't. One page.
+- [AGENTS.md](AGENTS.md): steps for a coding agent that applies it to an app.
+- [Changelog](CHANGELOG.md)
+
+## Add it
+
+**Swift package.** Pin the exact version: a new version may change how your app looks, so you choose when.
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/roypadina/PadinaDesignSystem", exact: "0.1.0")
+],
+targets: [
+    .executableTarget(name: "MyApp", dependencies: ["PadinaDesignSystem"])
+]
+```
+
+**Xcode project.** File › Add Package Dependencies…, paste the address, choose Exact Version.
+
+**Plain `swiftc` build script.** It fetches once, checks the commit, and then needs no network:
+
+```bash
+PDS=build/PadinaDesignSystem PDS_COMMIT=<full commit id of the tag>
+[ -d "$PDS" ] || git clone -q --depth 1 --branch 0.1.0 https://github.com/roypadina/PadinaDesignSystem "$PDS"
+[ "$(git -C "$PDS" rev-parse HEAD)" = "$PDS_COMMIT" ] || { echo "PadinaDesignSystem is not the pinned commit" >&2; exit 1; }
+"$PDS/Scripts/build-module.sh" build/pds arm64-apple-macos14
+swiftc … -I build/pds -L build/pds -lPadinaDesignSystem
+```
+
+## Use it
+
+```swift
+import PadinaDesignSystem
+
+var row = PDRowContent("Can you bring the blue folder tomorrow?", role: .turn, icon: "bubble.left", kind: "Message")
+row.place = "Sam Rivers"
+row.age = "5m"
+row.pills = [PDPill("Waiting for your answer", symbol: "arrowshape.turn.up.left", role: .turn)]
+
+PDRow(row, action: PDAction("Reply", symbol: "arrowshape.turn.up.left.fill", tip: "Write an answer to Sam") { reply() })
+    .pdCard()
+```
+
+[`Sources/Gallery/Samples.swift`](Sources/Gallery/Samples.swift) uses every part with made-up data, a whole panel included. Copy from there.
+
+An app may set one accent colour, its icon and its name. Nothing else ([why](docs/guide.md#what-an-app-may-change)):
+
+```swift
+ContentView().environment(\.pdTheme, PDTheme(accent: PDAccent(light: 0x1F6B4F, dark: 0x9FE3C4)))
+```
+
+### Windows
+
+The parts draw views; the app owns the windows. Tooltips and menus need a `PDFloatPanels` for each window, or nothing appears. Keep it as long as the window:
+
+```swift
+let floats = PDFloatPanels()   // with your own accent: PDFloatPanels(theme: myTheme)
+
+// A panel under the menu-bar icon
+let host = NSHostingView(rootView: MyPanel().environment(\.pdFloats, floats.floats))
+panel.contentView = host
+floats.attach(panel)
+// when it hides: floats.hideAll()
+```
+
+A notification sits in a window that never takes the keyboard:
+
+```swift
+let style = PDNoticeStyle.island, screen = NSScreen.main!.visibleFrame
+let size = CGSize(width: style.windowSize.width, height: min(style.windowSize.height, screen.height - 24))
+let window = NSPanel(contentRect: NSRect(x: screen.maxX - size.width + 12, y: screen.maxY - size.height - 12, width: size.width, height: size.height),
+                     styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+window.isReleasedWhenClosed = false
+window.level = .statusBar
+window.hidesOnDeactivate = false
+window.backgroundColor = .clear
+window.isOpaque = false
+window.hasShadow = false       // the card draws its own
+
+let view = PDNoticeView(notice, style: style, onDismiss: { close() }, onHover: { overCard = $0 })
+let host = PDFirstMouseHostingView(rootView: view.environment(\.pdFloats, floats.floats))
+host.sizingOptions = []        // the window keeps its size, the card opens inside it
+window.contentView = host
+window.orderFrontRegardless()
+floats.attach(window) { overMenu = $0 }
+AccessibilityNotification.Announcement(notice.spoken).post()   // VoiceOver does not notice such a window by itself
+```
+
+Hide it by a timer that waits while `overCard` or `overMenu` is true, then `floats.detach(window)` and `window.close()`. For `.group`, pass a `PDNoticeBlock` and set its `room` to `size.height - style.inset`: on a low screen it then shows fewer rows. Which notifications come, when, and how long they stay is up to the app.
+
+## Parts
+
+| | |
+|---|---|
+| **Header** `PDHeader`, `PDRing`, `PDStatus` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/header-dark.png"><img src="docs/pictures/header-light.png" width="380" alt="Header"></picture> |
+| **Chips** `PDChip` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/chips-dark.png"><img src="docs/pictures/chips-light.png" width="380" alt="Filter chips"></picture> |
+| **Rows** `PDRow`, `PDAction`, `PDOpen`, `.pdCard()` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/rows-dark.png"><img src="docs/pictures/rows-light.png" width="380" alt="Two rows, the first with its next step"></picture> |
+| **Open row** `PDDetails`, `PDFact` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/row-open-dark.png"><img src="docs/pictures/row-open-light.png" width="380" alt="An open row with its buttons and facts"></picture> |
+| **Folded line** `PDFold`, `PDHairline` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/fold-dark.png"><img src="docs/pictures/fold-light.png" width="380" alt="A folded and an open group"></picture> |
+| **Pills and circles** `PDPill`, `PDCircle` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/pills-dark.png"><img src="docs/pictures/pills-light.png" width="380" alt="Pills and circles in every role"></picture> |
+| **Buttons** `.pdButton(_:tip:)` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/buttons-dark.png"><img src="docs/pictures/buttons-light.png" width="380" alt="Filled, tinted, quiet and small buttons"></picture> |
+| **Empty, loading, error** `PDEmpty`, `PDLoading`, `PDBanner` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/error-dark.png"><img src="docs/pictures/error-light.png" width="380" alt="A problem in words over an empty state"></picture> |
+| **Notifications** `PDNoticeView`: Island (the default), Hairline, Capsule | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-island-dark.png"><img src="docs/pictures/notice-island-light.png" width="400" alt="Island"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-capsule-dark.png"><img src="docs/pictures/notice-capsule-light.png" width="400" alt="Capsule, closed"></picture> |
+| **Several at once** `.group`, `PDNoticeBlock` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-group-dark.png"><img src="docs/pictures/notice-group-light.png" width="400" alt="Three updates in one block"></picture> |
+
+Also: colours `PDTheme`, `PDRole`; type `PDType`; spacing `PDSpace`; corners `PDRadius`; motion `PDMotion`; tooltips `.pdTip()` and `PDFloatPanels`; menus `PDMenuButton`; `PDContrast` to check a colour.
+
+The pictures here follow your light or dark mode. See every part in every state, light and dark, with one command; it draws offscreen, no window opens:
+
+```bash
+swift run Gallery build/gallery
+```
+
+## Versions
+
+Apps pin an exact version. A release counts as **breaking** when an app has to change its code, or when any part looks different: another colour, size, spacing or wording. Before 1.0 a breaking release raises the middle number (0.1 to 0.2) and any other release the last one (0.1.0 to 0.1.1). The changelog says what to look at.
+
+## Test
+
+```bash
+swift test
+```
+
+The tests check text contrast (4.5:1, and 7:1 with Increase Contrast), colours for colour-blind eyes, sizes, and that every button has words and a hint for VoiceOver.
+
+## License
+
+[MIT](LICENSE)
