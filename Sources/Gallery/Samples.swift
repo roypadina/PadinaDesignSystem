@@ -7,12 +7,14 @@ import SwiftUI
     let name: String, size: CGSize, view: AnyView
     /// The bare desktop behind a notification.
     var desktop = false
+    /// In the window that is in front: switches and pop-ups in their colours.
+    var front = false
 
-    init(_ name: String, _ width: CGFloat, _ height: CGFloat, desktop: Bool = false, @ViewBuilder _ view: () -> some View) {
-        (self.name, size, self.desktop, self.view) = (name, CGSize(width: width, height: height), desktop, AnyView(view()))
+    init(_ name: String, _ width: CGFloat, _ height: CGFloat, desktop: Bool = false, front: Bool = false, @ViewBuilder _ view: () -> some View) {
+        (self.name, size, self.desktop, self.front, self.view) = (name, CGSize(width: width, height: height), desktop, front, AnyView(view()))
     }
 
-    static var all: [Sample] { parts + window + notices }
+    static var all: [Sample] { parts + window + settings + notices }
 
     // MARK: Panel parts
 

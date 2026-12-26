@@ -26,7 +26,7 @@ import XCTest
             func text(_ names: String...) -> String { names.lazy.compactMap { value($0) as? String }.first { !$0.isEmpty } ?? "" }
             let isSelected = NSSelectorFromString("isAccessibilitySelected")
             let selected = object.responds(to: isSelected) && unsafeBitCast(object.method(for: isSelected), to: (@convention(c) (NSObject, Selector) -> Bool).self)(object, isSelected)
-            out.append(Element(role: text("accessibilityRole"), label: text("accessibilityLabel", "accessibilityTitle", "accessibilityValue"), help: text("accessibilityHelp"), value: text("accessibilityValue"),
+            out.append(Element(role: text("accessibilityRole"), label: text("accessibilityLabel", "accessibilityTitle", "accessibilityValue"), help: text("accessibilityHelp"), value: text("accessibilityValue", "accessibilityValueDescription"),
                                actions: (value("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []).map(\.name), selected: selected))
             for child in value("accessibilityChildren") as? [Any] ?? [] { walk(child, depth + 1) }
         }
@@ -38,7 +38,7 @@ import XCTest
     func test_everyButtonSaysWhatItDoes() throws {
         var buttons = 0
         for sample in Sample.all {
-            for e in try elements(sample.name) where e.role.hasSuffix("Button") && e.actions.isEmpty && !(e.label.isEmpty && e.help.isEmpty) {  // a card has its actions; a scroll bar's parts have nothing
+            for e in try elements(sample.name) where e.role.hasSuffix("Button") && !["AXPopUpButton", "AXRadioButton"].contains(e.role) && e.actions.isEmpty && !(e.label.isEmpty && e.help.isEmpty) {  // a card has its actions; a scroll bar's parts have nothing; a pop-up and a radio button say their value
                 buttons += 1
                 XCTAssertFalse(e.label.isEmpty && e.role != "AXMenuButton", "\(sample.name): \(e)")
                 XCTAssertFalse(e.help.isEmpty, "\(sample.name): \(e)")
@@ -128,6 +128,25 @@ import XCTest
         let group = try elements("notice-group")
         XCTAssertTrue(group.contains { $0.label == "Send Mail" }, "a closed row's step")
         XCTAssertTrue(group.contains { $0.label == "Close Parcel with the new lamp" })
+    }
+
+    /// A setting is said once, by its control, with its value and the words under it; pages, groups and steps are headings.
+    func test_aSettingIsSaidOnce() throws {
+        let page = try elements("settings")
+        for name in ["Open at Login", "Show in the Menu Bar", "Look for news", "First", "Address", "Key"] {
+            XCTAssertEqual(page.filter { $0.label == name && $0.role != "AXGroup" }.count, 1, "\(name): \(page.filter { $0.label == name })")
+        }
+        XCTAssertTrue(page.contains { $0.label == "Show in the Menu Bar" && $0.help == "Off: open Harbor from Applications" }, "\(page.filter { $0.label.hasPrefix("Show") })")
+        XCTAssertTrue(page.contains { $0.label == "First" && $0.value == "80%" }, "\(page.filter { $0.label == "First" })")
+        for name in ["General", "Checking", "Warnings", "Server"] { XCTAssertTrue(page.contains { $0.role == "AXHeading" && $0.label == name }, "\(name) is a heading") }
+        XCTAssertTrue(page.contains { $0.label.hasPrefix("The key is kept in the Keychain") && $0.label.hasSuffix("says so in the panel.") }, "a folded explanation is read whole")
+        XCTAssertTrue(try elements("settings-states").contains { $0.label == "Problem: The shop did not accept this key" })
+        let steps = try elements("setup-sheet")
+        XCTAssertTrue(steps.contains { $0.label == "Step 1, done: Install the tool" })
+        XCTAssertTrue(steps.contains { $0.label == "Step 2: Sign in once, in Terminal" })
+        let people = try elements("settings-list")
+        XCTAssertTrue(people.contains { $0.role == "AXMenuButton" && $0.help == "Add Person" })
+        XCTAssertTrue(people.contains { $0.label == "Remove Person" })
     }
 
     /// Every picture has something on it, light and dark, and the two differ.

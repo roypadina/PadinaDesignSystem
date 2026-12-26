@@ -4,6 +4,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-26
+
+### Added
+- Settings windows in the same look: `PDSettings` with a sidebar of pages and the open page's groups (none for a single page), `PDSettingsWindow.make`, `PDPane`, `PDGroup`.
+- A line for each kind of setting, with the system's own controls: `PDToggle`, `PDPicker`, `PDStepper`, `PDField`, `PDLine` and `PDBlock` for the rest; `PDCaption`, `PDProblem` and `PDNothing` for words, errors and empty lists; `.pdItems()`, `.pdItem()` and `PDAddRemove` for a list with + and −; `.pdField()`; `PDSaveBar`.
+- `PDSetupSheet` and `PDSetupStep`: a sheet that sets something up, with numbered steps.
+- The guide says how to move an app's Settings, and what macOS allows for larger text.
+
+Nothing that was there looks different.
+
 ## [0.1.5] - 2026-12-26
 
 ### Added

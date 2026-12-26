@@ -23,11 +23,20 @@ import SwiftUI
         }
     }
 
+    /// Looks like the window in front without being it: the system draws its controls grey anywhere else.
+    final class FrontWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+        override var isMainWindow: Bool { true }
+        @objc func _hasActiveAppearance() -> Bool { true }
+        @objc func _hasKeyAppearance() -> Bool { true }
+        @objc func hasKeyAppearance() -> Bool { true }
+    }
+
     /// The sample in a window that is never shown, laid out.
     static func host(_ sample: Sample, _ appearance: NSAppearance.Name) -> NSView {
         let host = NSHostingView(rootView: Stage(sample: sample).environment(\.controlActiveState, .key))
         host.frame = NSRect(origin: .zero, size: sample.size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = (sample.front ? FrontWindow.self : NSWindow.self).init(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: appearance)
         window.contentView = host

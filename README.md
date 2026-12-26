@@ -19,7 +19,7 @@ It is small on purpose. A part is here only when more than one app uses it; what
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/roypadina/PadinaDesignSystem", exact: "0.1.5")
+    .package(url: "https://github.com/roypadina/PadinaDesignSystem", exact: "0.1.6")
 ],
 targets: [
     .executableTarget(name: "MyApp", dependencies: ["PadinaDesignSystem"])
@@ -32,7 +32,7 @@ targets: [
 
 ```bash
 PDS=build/PadinaDesignSystem PDS_COMMIT=<full commit id of the tag>
-[ -d "$PDS" ] || git clone -q --depth 1 --branch 0.1.5 https://github.com/roypadina/PadinaDesignSystem "$PDS"
+[ -d "$PDS" ] || git clone -q --depth 1 --branch 0.1.6 https://github.com/roypadina/PadinaDesignSystem "$PDS"
 [ "$(git -C "$PDS" rev-parse HEAD)" = "$PDS_COMMIT" ] || { echo "PadinaDesignSystem is not the pinned commit" >&2; exit 1; }
 "$PDS/Scripts/build-module.sh" build/pds arm64-apple-macos14
 swiftc … -I build/pds -L build/pds -lPadinaDesignSystem
@@ -76,6 +76,8 @@ floats.attach(panel)
 
 An ordinary window, a sheet or a popover is key when it is used, so the system's own tooltips work: `.environment(\.pdFloats, .system)`, and no `PDFloatPanels`.
 
+A Settings window: `PDSettingsWindow.make(root)` around a `PDSettings` with your pages ([how to move an app's Settings](docs/guide.md#how-to-move-an-apps-settings)).
+
 A notification sits in a window that never takes the keyboard:
 
 ```swift
@@ -116,6 +118,10 @@ Hide it by a timer that waits while `overCard` or `overMenu` is true, then `floa
 | **Buttons** `.pdButton(_:tip:)` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/buttons-dark.png"><img src="docs/pictures/buttons-light.png" width="380" alt="Filled, tinted, quiet and small buttons"></picture> |
 | **A window's rows** `PDListRow`, `.pdListSelection()` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/list-card-dark.png"><img src="docs/pictures/list-card-light.png" width="380" alt="Two people on cards, each with its buttons"></picture> |
 | **Titled card, sheet** `PDSection`, `PDSheet`, `PDDone` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/sheet-dark.png"><img src="docs/pictures/sheet-light.png" width="380" alt="A sheet with a title, a field, a line that says Copied, and two buttons"></picture> |
+| **Settings window** `PDSettings`, `PDSettingsPage`, `PDSettingsWindow`, `PDPane`, `PDGroup` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-dark.png"><img src="docs/pictures/settings-light.png" width="380" alt="A Settings window: a sidebar with five pages, the open one's groups under it, and the page with switches, a pop-up, numbers and fields"></picture> |
+| **Settings, line by line** `PDToggle`, `PDPicker`, `PDStepper`, `PDField`, `PDLine`, `PDBlock`, `PDCaption`, `PDProblem`, `PDNothing` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-states-dark.png"><img src="docs/pictures/settings-states-light.png" width="380" alt="A key the shop did not accept, an empty list with a button, a disabled group, and Saved in the Keychain"></picture> |
+| **A list and an editor** `.pdItems()`, `.pdItem()`, `PDAddRemove`, `PDSaveBar` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/settings-three-columns-dark.png"><img src="docs/pictures/settings-three-columns-light.png" width="380" alt="Three columns: the pages, a list of topics with plus and minus, and the chosen topic's settings with Revert and Save"></picture> |
+| **Set something up** `PDSetupSheet`, `PDSetupStep` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/setup-sheet-dark.png"><img src="docs/pictures/setup-sheet-light.png" width="380" alt="A sheet with two numbered steps, the first done, a problem under the second"></picture> |
 | **Empty, loading, error** `PDEmpty`, `PDLoading`, `PDBanner` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/error-dark.png"><img src="docs/pictures/error-light.png" width="380" alt="A problem in words over an empty state"></picture> |
 | **Notifications** `PDNoticeView`: Island (the default), Hairline, Capsule | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-island-dark.png"><img src="docs/pictures/notice-island-light.png" width="400" alt="Island"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-capsule-dark.png"><img src="docs/pictures/notice-capsule-light.png" width="400" alt="Capsule, closed"></picture> |
 | **Several at once** `.group`, `PDNoticeBlock` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-group-dark.png"><img src="docs/pictures/notice-group-light.png" width="400" alt="Three updates in one block"></picture> |

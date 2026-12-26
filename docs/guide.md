@@ -8,7 +8,7 @@ One idea: **the user sees at a glance whether something needs them, and what to 
 |---|---|
 | A list in a menu-bar panel | `PDHeader`, chips if there is more than one list, `PDRow` on cards |
 | A list or detail pane in a window | `PDListRow` in a system `List` (or on cards), `PDSection` for each part of the detail; the title bar, sidebar and toolbar stay the system's |
-| A sheet, a small window with fields | `PDSheet` around the system's own fields; "Are you sure?" stays the system's dialog |
+| A sheet that asks one thing, a small window with a field | `PDSheet` around the system's own fields; "Are you sure?" stays the system's dialog |
 | Something worked ("Copied") | `PDDone`, one line that goes by itself |
 | Two or more kinds of item in one list | `PDKind` with a `mark`: its own tile, and its word first under the title |
 | Something that needs the user | `PDRow` `.roomy`; `.dense` in lists over 12 items (`pdDenseAbove`) |
@@ -23,8 +23,10 @@ One idea: **the user sees at a glance whether something needs them, and what to 
 | News while the user works elsewhere | `PDNoticeView` in `.island`. `.hairline` and `.capsule` are the user's choice in Settings |
 | Two or more notifications at once | one `.group` block, never a stack |
 | Notifications that come often, or an app whose own were small | the same styles with `compact: true` |
+| A Settings or configuration window | `PDSettings` in a window from `PDSettingsWindow.make`; see [Settings](#settings) |
+| A sheet that sets something up, or an editor with many settings | `PDSetupSheet`, with `PDSetupStep` when there is an order |
 
-Not for: a plain menu of commands (keep the system menu), Settings (keep the system's own controls), dense keyboard-first lists.
+Not for: a plain menu of commands (keep the system menu), dense keyboard-first lists.
 
 ## What the colours mean
 
@@ -89,6 +91,63 @@ Other words: plain and short, sentence case, full words. Say what happened and t
 - Put more than five counts in the ring.
 - Move things under the pointer. New rows wait until it leaves.
 - Use `.help` for tooltips in a panel or notification: the system shows none in a window that is not key. Use `.pdTip`. In a window set `.environment(\.pdFloats, .system)`, and `.pdTip` is the system's tooltip there.
+
+## Settings
+
+Settings windows belong to the same family as the panel: its colours, cards and type around **the system's own** switches, pop-ups, steppers and fields. Never draw a control yourself: the system's bring the keyboard, VoiceOver and the user's own settings with them.
+
+| Pages | What the window shows |
+|---|---|
+| Two or more | A sidebar with the pages. Under the open page its groups, when it has three or more with a title: a click or the arrow keys go there |
+| One | No sidebar: the page's name in the title bar, at the width it needs (about 520) |
+| With a list and an editor side by side | The sidebar, the list, the editor: three columns in a window about 940 wide, for all pages. The list is 200 wide, the editor ends in a `PDSaveBar`. Copy the `settings-three-columns` sample |
+
+A page is a `PDPane` with `PDGroup`s; a page whose table fills the height is a `PDPane(scrolls: false)`. All pages share one window size, so nothing jumps. Two pages do get the sidebar: the place to look is the same in every app.
+
+| The setting | The line |
+|---|---|
+| On or off | `PDToggle` |
+| One of several | `PDPicker`; `radio: true` for up to three short ones |
+| A number | `PDStepper`, with the value as people say it: "80%", "9 pt" |
+| Words, a key | `PDField`; `secret: true` for a key; its button ("Connect") goes in the field's `button` |
+| A value, a button, a slider, a colour, a shortcut, several controls | `PDLine` with the system's controls in it |
+| Checkboxes, a preview, a lone button | `PDBlock` |
+| A text editor | a `TextEditor` with `.pdField(height: 90)`, in a `PDBlock` |
+| An item in a list ("Rule", "Folder") with its buttons | `PDLine(…, strong: true)`; the button that adds one is the group's `trailing` |
+| A list to select in, with + and − | a system `List` with `.pdItems(count:)`, `.pdItem(selected:)` on its rows, `PDAddRemove` under it ("Edit…" and an Undo go in its `more`) |
+
+- **Words.** The group's `caption` explains; it stands above the settings and folds after two lines. A line's own `caption` is a few words. Say in the caption why a disabled group is disabled.
+- **Short settings** stand two in a row: `PDGroup(columns: 2)`.
+- **States.** Wrong: `problem:` on the line it is about. Working or not: a `PDPill` with a word. Nothing yet: `PDNothing`, with a symbol and a button when the user should add something. Saved: nothing, a change is saved at once; `PDDone` only where a button saved it.
+- **Buttons** in a line are `.pdButton(small: true, tip:)`. The one filled button of a sheet is its last.
+- **Sheets.** `PDSetupSheet` sets something up or edits many settings; give a long one a height and `scrolls: true`, so its title and buttons stay. `PDSheet` asks one thing. "Are you sure?" stays the system's dialog.
+
+### How to move an app's Settings
+
+Same settings, words, order and defaults: a new look, not a reorganisation.
+
+1. **List** every tab, sheet and small window (Welcome and About too), and render each one as it is. Dump all stored values.
+2. **The window.** Replace the tab controller by one view and keep the function the rest of the app calls to open it:
+   ```swift
+   struct SettingsRoot: View {
+       @AppStorage("settingsTab") private var page = "General"      // the key the app already uses
+       var body: some View {
+           PDSettings([PDSettingsPage("General", symbol: "gearshape") { GeneralPane() }, …], selection: $page)
+       }
+   }
+   window = PDSettingsWindow.make(SettingsRoot(), autosave: "SettingsWindow")
+   ```
+   To open a page from elsewhere, write its title to that key first. Your own accent: `.environment(\.pdTheme, …)` on the root.
+3. **Each tab:** `Form` becomes `PDPane`, `Section` becomes `PDGroup` (its footer is the `caption`), each row the line from the table. Keep every binding as it is. No `formStyle`, no `Divider`, no own background.
+4. **Code that waited for the window to close** (a key saved then) looked for the old tab controller: use `onDisappear` and `NSWindow.willCloseNotification` with your own window.
+5. **Sheets** become `PDSetupSheet` or stay `PDSheet`; keep each button's key (`.keyboardShortcut(.defaultAction)`, `.cancelAction`).
+6. **Selectable text, context menus, drag to reorder, double-click, tooltips:** check that each one is still there.
+7. **Compare:** pictures before and after, light and dark. Then use every control in both versions and compare the stored values: the same keys must change to the same values. That runs offscreen: host each page in a window that is never shown, and never use a menu of actions there, its items open dialogs on the screen.
+8. **Delete** the old tab controller, footer styles and heights.
+
+### Larger text
+
+macOS has no setting that makes other apps' text larger: Apple's Text Size setting is followed by some of Apple's own apps only, and `dynamicTypeSize` changes nothing on the Mac (tried with the macOS 27 SDK). So the sizes here are fixed, nothing under 11 pt. What the parts do when words need more room, a long name or another language: the control moves under the name, and nothing is cut off. If macOS gives apps a way, it goes into `PDType` and every app gets it.
 
 ## What an app may change
 
