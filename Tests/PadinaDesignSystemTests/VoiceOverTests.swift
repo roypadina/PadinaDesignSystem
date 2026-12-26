@@ -78,6 +78,17 @@ import XCTest
         XCTAssertEqual(row.value, "")
     }
 
+    /// A window's row is one element for its words, its buttons follow; a row that opens a window is not "collapsed".
+    func test_aWindowsRow() throws {
+        let cards = try elements("list-card")
+        XCTAssertTrue(cards.contains { $0.label == "Person, Sam Rivers, Two open chats" })
+        XCTAssertEqual(cards.filter { $0.role == "AXButton" }.map(\.label), ["Rename…", "Remove…", "Rename…"])
+        XCTAssertTrue(try elements("sheet").contains { $0.label == "Copied. Paste it into the chat." })
+        let opens = try XCTUnwrap(try elements(Sample("opens", 400, 90) { PDRow(Sample.backup, expands: false) {} }).first { $0.label.hasPrefix("Job, Back up the photo library") })
+        XCTAssertEqual(opens.role, "AXButton")
+        XCTAssertEqual(opens.value, "")
+    }
+
     /// An open row holds its details: the main button first.
     func test_anOpenRow() throws {
         let open = try elements("row-open")

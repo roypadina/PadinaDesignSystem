@@ -26,6 +26,27 @@ import XCTest
         XCTAssertTrue(slim < dense && dense < roomy, "\(slim) \(dense) \(roomy)")
     }
 
+    /// In a window: a row is as high as a panel's, a long name never pushes its buttons out, and a banner may say all of it.
+    func test_windowParts() {
+        XCTAssertEqual(size(PDListRow(Sample.backup), width: 400).height, size(PDRow(Sample.backup), width: 400).height)
+        var long = Sample.message
+        (long.title, long.place) = (String(repeating: "A very long title ", count: 9), String(repeating: "A long place ", count: 9))
+        XCTAssertLessThanOrEqual(leastWidth(PDListRow(long) { Button("Remove…") {}.pdButton(tip: "Remove it") }), 300)
+        let words = String(repeating: "This warning is long and says all of it. ", count: 6)
+        XCTAssertGreaterThan(size(PDBanner(words, lines: nil) { EmptyView() }, width: 400).height, size(PDBanner(words) { EmptyView() }, width: 400).height)
+        XCTAssertEqual(size(PDCircle(.turn, icon: .letters("Shira"))), CGSize(width: 28, height: 28))
+        guard case .letters("SH") = PDIcon.letters("Shira").kind else { return XCTFail("two capital letters at most") }
+    }
+
+    /// A notification's menu, in a window with the system's own.
+    func test_theSystemsMenu() {
+        var picked = ""
+        let menu = systemMenu([.header("Show it again:"), PDMenuItem("In 1 Hour") { picked = "hour" }, .divider, PDMenuItem("Tomorrow") { picked = "tomorrow" }])
+        XCTAssertEqual(menu.items.map(\.isSeparatorItem), [false, false, true, false])
+        menu.performActionForItem(at: 3)
+        XCTAssertEqual(picked, "tomorrow")
+    }
+
     /// Nothing under 11 pt is text (symbols may be smaller).
     func test_noSmallText() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/PadinaDesignSystem").standardized

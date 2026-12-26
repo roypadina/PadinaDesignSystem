@@ -178,17 +178,18 @@ public struct PDChip: View {
 
 /// A problem in words with its way out: a pale strip over the list.
 public struct PDBanner<Action: View>: View {
-    let text: String, symbol: String, role: PDRole, action: Action
+    let text: String, symbol: String, role: PDRole, lines: Int?, action: Action
     @Environment(\.pdTheme) private var theme
 
-    public init(_ text: String, symbol: String = "exclamationmark.triangle.fill", role: PDRole = .fix, @ViewBuilder action: () -> Action) {
-        (self.text, self.symbol, self.role, self.action) = (text, symbol, role, action())
+    /// `lines`: at most this many; nil in a window, where a longer text has room.
+    public init(_ text: String, symbol: String = "exclamationmark.triangle.fill", role: PDRole = .fix, lines: Int? = 2, @ViewBuilder action: () -> Action) {
+        (self.text, self.symbol, self.role, self.lines, self.action) = (text, symbol, role, lines, action())
     }
 
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 12, weight: .bold)).accessibilityHidden(true)
-            Text(verbatim: text).font(PDType.font(12.5, .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: text).font(PDType.font(12.5, .bold)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             action
         }

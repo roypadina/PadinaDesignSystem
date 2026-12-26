@@ -4,6 +4,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Parts for an app's window**: `PDListRow` (an item in a window's list or on a card, with buttons that are always there), `.pdListSelection()` (the selected row of a `List`), `PDSection` (a titled card), `PDSheet` (a sheet's layout) and `PDDone` (one line that says something worked).
+- `PDIcon.letters("S")`: initials in a circle or a tile, for people and agents.
+- `PDFloats.system`: the system's own tooltips and menus, for an ordinary window, a sheet or a popover.
+- `PDBanner(lines: nil)`: a long warning in full, where there is room.
+- `PDRow(expands: false)`: for a row whose click opens a window, so VoiceOver does not call it collapsed.
+
+Nothing that was there looks different.
+
 ## [0.1.0] - 2026-12-26
 
 The first version.

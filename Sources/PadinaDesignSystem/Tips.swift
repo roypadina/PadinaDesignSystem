@@ -22,6 +22,40 @@ public struct PDFloats {
     var tip: @MainActor (String?, CGRect) -> Void = { _, _ in }
     /// A button's menu opens below it.
     var menu: @MainActor ([PDMenuItem], CGRect) -> Void = { _, _ in }
+    /// The tooltips are the system's.
+    var isSystem = false
+
+    /// For an ordinary window, a sheet or a popover, which are key when they are used: the system's own tooltips and menus, no `PDFloatPanels`
+    /// needed. Not for a window that is never key: the system shows no tooltips there.
+    public static var system: PDFloats { PDFloats(menu: openSystemMenu, isSystem: true) }
+}
+
+/// `items` as a system menu.
+@MainActor func systemMenu(_ items: [PDMenuItem]) -> NSMenu {
+    final class Item: NSMenuItem {
+        var run: () -> Void = {}
+        @objc func fire() { run() }
+    }
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+    for item in items {
+        switch item.kind {
+        case .header: menu.addItem(.sectionHeader(title: item.title))
+        case .divider: menu.addItem(.separator())
+        case .item:
+            let entry = Item(title: item.title, action: #selector(Item.fire), keyEquivalent: "")
+            (entry.target, entry.run) = (entry, item.run ?? {})
+            menu.addItem(entry)
+        }
+    }
+    return menu
+}
+
+/// Below its button (`frame`, from the top left of the key window's content).
+@MainActor private func openSystemMenu(_ items: [PDMenuItem], _ frame: CGRect) {
+    guard let view = NSApp.keyWindow?.contentView else { return }
+    let y = frame.maxY + 4
+    systemMenu(items).popUp(positioning: nil, at: NSPoint(x: frame.minX, y: view.isFlipped ? y : view.bounds.maxY - y), in: view)
 }
 
 private struct PDFloatsKey: EnvironmentKey {
@@ -29,7 +63,7 @@ private struct PDFloatsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Set it on a panel's or a notification's root view, from a `PDFloatPanels` that is attached to its window. Without it there are no tooltips.
+    /// Set it on a panel's or a notification's root view, from a `PDFloatPanels` that is attached to its window. Without it there are no tooltips. `.system` in an ordinary window.
     public var pdFloats: PDFloats {
         get { self[PDFloatsKey.self] }
         set { self[PDFloatsKey.self] = newValue }
@@ -95,7 +129,9 @@ private struct Tip: ViewModifier {
     @State private var wait: Task<Void, Never>?
     @State private var inside = false
 
-    func body(content: Content) -> some View {
+    func body(content: Content) -> some View { if floats.isSystem { content.help(text) } else { floating(content) } }
+
+    private func floating(_ content: Content) -> some View {
         content
             .background(FrameReader(box: box))
             .onHover { inside in

@@ -25,10 +25,10 @@ Read [docs/guide.md](docs/guide.md) first: it is one page and it decides most qu
 ```bash
 swift build && swift test
 swift run Gallery build/gallery    # then look at the pictures you changed
-swift run Gallery docs/pictures panel header chips kinds undo rows row-open fold pills buttons error notice-island notice-capsule notice-group    # the README's
+swift run Gallery docs/pictures panel header chips kinds undo rows row-open fold pills buttons error list-card sheet notice-island notice-capsule notice-group    # the README's
 ```
 
-- Where things are: `Tokens.swift` (colours, type, sizes, motion), `Basics.swift` (circle, kind tile, pill, buttons, ring), `Panel.swift` (header, chips, states), `Row.swift` (rows, details, Dismiss, Undo, fold), `Tips.swift` (tooltips, menus), `Notices/` (notifications), `Sources/Gallery/Samples.swift` (every part in use).
+- Where things are: `Tokens.swift` (colours, type, sizes, motion), `Basics.swift` (circle, kind tile, pill, buttons, ring), `Panel.swift` (header, chips, states), `Row.swift` (rows, details, Dismiss, Undo, fold), `Window.swift` (parts for an app's window), `Tips.swift` (tooltips, menus), `Notices/` (notifications), `Sources/Gallery/Samples.swift` (every part in use).
 - A new or changed part needs a sample in the gallery and a line in `CHANGELOG.md`. A changed look is breaking (README, "Versions").
 - No dependencies, no resource files, nothing newer than macOS 14 without `#available`: apps built with plain `swiftc` use it too.
 - Tests that read what VoiceOver gets are in `VoiceOverTests.swift`; hover cannot be tested offscreen.

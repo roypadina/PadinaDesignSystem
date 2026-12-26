@@ -12,7 +12,7 @@ import SwiftUI
         (self.name, size, self.desktop, self.view) = (name, CGSize(width: width, height: height), desktop, AnyView(view()))
     }
 
-    static var all: [Sample] { parts + notices }
+    static var all: [Sample] { parts + window + notices }
 
     // MARK: Panel parts
 
@@ -81,6 +81,66 @@ import SwiftUI
                 }
             },
         ]
+    }
+
+    // MARK: Window parts
+
+    static var window: [Sample] {
+        [
+            Sample("list", 300, 250) {
+                List(selection: .constant(1)) {
+                    PDListRow(listed(message), titleLines: 2).tag(1).pdListSelection(true)
+                    PDListRow(listed(backup)).tag(2).pdListSelection(false)
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+            },
+            Sample("list-card", 560, 204) {
+                VStack(spacing: PDSpace.gap) {
+                    PDListRow(person("Sam Rivers", "Two open chats")) {
+                        Button("Rename…") {}.pdButton(tip: "Only you see this name")
+                        Button("Remove…") {}.pdButton(tip: "Remove Sam from your list")
+                    }
+                    .pdCard()
+                    PDListRow(person("Alex Moreno-Whitfield", "One open chat")) { Button("Rename…") {}.pdButton(tip: "Only you see this name") }.pdCard()
+                    PDListRow(person("שירה", "אין שיחות פתוחות")).pdCard()
+                }
+                .padding(PDSpace.card)
+            },
+            Sample("section", 560, 124) {
+                PDSection("Notes for Sam", symbol: "list.bullet.clipboard") {
+                    Text(verbatim: "Bring the blue folder and the two keys. The front door sticks, so pull it hard.")
+                } trailing: {
+                    Button("Edit…") {}.pdButton(small: true, tip: "Change the notes")
+                }
+                .padding(PDSpace.card)
+            },
+            Sample("sheet", 460, 190) {
+                PDSheet("Rename chat", text: "Sam sees the new name too.", icon: "pencil") {
+                    TextField("Name", text: .constant("Blue folder")).textFieldStyle(.roundedBorder)
+                    PDDone("Copied. Paste it into the chat.")
+                } buttons: {
+                    Button("Cancel") {}.pdButton(tip: "Keep the old name (Esc)")
+                    Button("Rename") {}.pdButton(.filled, tip: "Rename it for both of you (↩)")
+                }
+            },
+            Sample("banner-long", 560, 90) {
+                PDBanner("The invoice from the print shop was sent twice, and the second one has another account number. Ask them by phone which one is right before you pay either of them.", lines: nil) {
+                    Button("Dismiss") {}.pdButton(tip: "Take this warning away")
+                }
+                .padding(13)
+            },
+        ]
+    }
+
+    private static func listed(_ row: PDRowContent) -> PDRowContent {
+        var row = row
+        row.kind.mark = nil  // one kind of item in this list
+        return row
+    }
+    private static func person(_ name: String, _ place: String) -> PDRowContent {
+        var row = PDRowContent(name, role: .quiet, kind: PDKind("Person", icon: .letters(String(name.prefix(1))), mark: .circle))
+        (row.strong, row.place) = (true, place)
+        return row
     }
 
     // MARK: Notifications

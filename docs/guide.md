@@ -7,7 +7,9 @@ One idea: **the user sees at a glance whether something needs them, and what to 
 | You have | Use |
 |---|---|
 | A list in a menu-bar panel | `PDHeader`, chips if there is more than one list, `PDRow` on cards |
-| A list or detail pane in a window | the same rows, cards, pills and buttons; the sidebar, toolbar and sheets stay the system's |
+| A list or detail pane in a window | `PDListRow` in a system `List` (or on cards), `PDSection` for each part of the detail; the title bar, sidebar and toolbar stay the system's |
+| A sheet, a small window with fields | `PDSheet` around the system's own fields; "Are you sure?" stays the system's dialog |
+| Something worked ("Copied") | `PDDone`, one line that goes by itself |
 | Two or more kinds of item in one list | `PDKind` with a `mark`: its own tile, and its word first under the title |
 | Something that needs the user | `PDRow` `.roomy`; `.dense` in lists over 12 items (`pdDenseAbove`) |
 | The first of them | the same row with `step:` ("Review it"). It has the panel's one filled button |
@@ -85,7 +87,7 @@ Other words: plain and short, sentence case, full words. Say what happened and t
 - Add badges, borders or shadows to a part. Need something new? See below.
 - Put more than five counts in the ring.
 - Move things under the pointer. New rows wait until it leaves.
-- Use `.help` for tooltips in a panel or notification: the system shows none in a window that is not key. Use `.pdTip`.
+- Use `.help` for tooltips in a panel or notification: the system shows none in a window that is not key. Use `.pdTip`. In a window set `.environment(\.pdFloats, .system)`, and `.pdTip` is the system's tooltip there.
 
 ## What an app may change
 

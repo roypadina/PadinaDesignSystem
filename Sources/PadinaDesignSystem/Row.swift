@@ -177,17 +177,29 @@ public struct PDDismissButton: View {
 /// "Dismissed: Invoice from the print shop", with Undo: in the footer's place for some ten seconds.
 public struct PDUndo: View {
     let text: String, tip: String, undo: () -> Void
-    @Environment(\.pdTheme) private var theme
 
     /// `tip`: when the item comes back, and where it is until then.
     public init(_ text: String, tip: String, undo: @escaping () -> Void) { (self.text, self.tip, self.undo) = (text, tip, undo) }
 
     public var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk).accessibilityHidden(true)
-            Text(verbatim: text).font(PDType.meta).foregroundStyle(theme.ink).lineLimit(1).pdTip(tip)
+            PDCheckLine(text: text, tip: tip)
             Spacer(minLength: 4)
             Button("Undo", action: undo).pdButton(.tinted, tip: "Bring it back (⌘Z)")
+        }
+    }
+}
+
+/// A check mark and what is done, for `PDUndo` and `PDDone`.
+struct PDCheckLine: View {
+    let text: String
+    var tip: String?, lines: Int? = 1
+    @Environment(\.pdTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(theme.secondaryInk).accessibilityHidden(true)
+            Text(verbatim: text).font(PDType.meta).foregroundStyle(theme.ink).lineLimit(lines).fixedSize(horizontal: false, vertical: lines == nil).pdTip(tip)
         }
     }
 }
@@ -198,15 +210,16 @@ public enum PDRowSize: Sendable { case roomy, dense, slim }
 /// One item: its sign, title, where and when, pills, its action. Opened, its details below; a double click opens the item itself (`open`). Put it on a card (`pdCard`), or several divided by
 /// hairlines on one.
 public struct PDRow<Details: View>: View {
-    let content: PDRowContent, size: PDRowSize, step: String?, stepFilled: Bool, action: PDAction?, open: PDOpen?, dismiss: PDDismiss?, details: Details?, click: (() -> Void)?
+    let content: PDRowContent, size: PDRowSize, step: String?, stepFilled: Bool, action: PDAction?, open: PDOpen?, dismiss: PDDismiss?, details: Details?, expands: Bool, click: (() -> Void)?
     @State private var hovering = false
     @Environment(\.pdTheme) private var theme
 
     /// `step`: the list's first row says what to do ("Pay it"), with the panel's one filled button; `stepFilled` false while another row is
-    /// open and has it. `details` not nil: open. `click`: on the row, not on its details: text is selected and buttons are pressed there.
+    /// open and has it. `details` not nil: open. `click`: on the row, not on its details: text is selected and buttons are pressed there. `expands`
+    /// false: a click goes somewhere else, such as a window, so VoiceOver does not call the row collapsed.
     public init(_ content: PDRowContent, size: PDRowSize = .roomy, step: String? = nil, stepFilled: Bool = true, action: PDAction? = nil, open: PDOpen? = nil,
-                dismiss: PDDismiss? = nil, details: Details?, click: (() -> Void)? = nil) {
-        (self.content, self.size, self.step, self.stepFilled, self.action, self.open, self.dismiss, self.details, self.click) = (content, size, step, stepFilled, action, open, dismiss, details, click)
+                dismiss: PDDismiss? = nil, details: Details?, expands: Bool = true, click: (() -> Void)? = nil) {
+        (self.content, self.size, self.step, self.stepFilled, self.action, self.open, self.dismiss, self.details, self.expands, self.click) = (content, size, step, stepFilled, action, open, dismiss, details, expands, click)
     }
 
     /// Left of the words: details and hairlines start there.
@@ -254,7 +267,7 @@ public struct PDRow<Details: View>: View {
             }
         }
         .onHover { hovering = $0 }
-        .modifier(Spoken(content: content, step: step, action: action, open: open, dismiss: dismiss, isOpen: details != nil, click: click))
+        .modifier(Spoken(content: content, step: step, action: action, open: open, dismiss: dismiss, isOpen: details != nil, expands: expands, click: click))
     }
 
     /// The action on a closed card; an open one, and the row that says what to do, have the full buttons below.
@@ -360,12 +373,12 @@ public struct PDRow<Details: View>: View {
 
     /// One element with its words and actions; open, its details are inside it.
     private struct Spoken: ViewModifier {
-        let content: PDRowContent, step: String?, action: PDAction?, open: PDOpen?, dismiss: PDDismiss?, isOpen: Bool, click: (() -> Void)?
+        let content: PDRowContent, step: String?, action: PDAction?, open: PDOpen?, dismiss: PDDismiss?, isOpen: Bool, expands: Bool, click: (() -> Void)?
 
         func body(content view: Content) -> some View {
             view.accessibilityElement(children: isOpen ? .contain : .ignore)
                 .accessibilityLabel(content.words + [action?.state?.words ?? action?.ended?.words, step.map { "First: \($0)" }].compactMap { $0 }.map { ". " + $0 }.joined())
-                .modifier(Clickable(isOpen: isOpen, click: click))
+                .modifier(Clickable(isOpen: isOpen, expands: expands, click: click))
                 .accessibilityActions {
                     if let open { Button(open.title, action: open.run) }
                     if let action, let run = action.run { Button(action.title, action: run) }
@@ -377,11 +390,11 @@ public struct PDRow<Details: View>: View {
 
 /// A row that opens is a button that says so; one that does nothing on a click is not.
 private struct Clickable: ViewModifier {
-    let isOpen: Bool, click: (() -> Void)?
+    let isOpen: Bool, expands: Bool, click: (() -> Void)?
 
     func body(content: Content) -> some View {
         if let click {
-            content.accessibilityValue(isOpen ? "Expanded" : "Collapsed").accessibilityAddTraits(.isButton).accessibilityAction { click() }
+            content.accessibilityValue(!expands ? "" : isOpen ? "Expanded" : "Collapsed").accessibilityAddTraits(.isButton).accessibilityAction { click() }
         } else {
             content
         }
@@ -394,8 +407,8 @@ public let pdDenseAbove = 12
 extension PDRow where Details == EmptyView {
     /// A closed row.
     public init(_ content: PDRowContent, size: PDRowSize = .roomy, step: String? = nil, stepFilled: Bool = true, action: PDAction? = nil, open: PDOpen? = nil,
-                dismiss: PDDismiss? = nil, click: (() -> Void)? = nil) {
-        self.init(content, size: size, step: step, stepFilled: stepFilled, action: action, open: open, dismiss: dismiss, details: nil, click: click)
+                dismiss: PDDismiss? = nil, expands: Bool = true, click: (() -> Void)? = nil) {
+        self.init(content, size: size, step: step, stepFilled: stepFilled, action: action, open: open, dismiss: dismiss, details: nil, expands: expands, click: click)
     }
 }
 

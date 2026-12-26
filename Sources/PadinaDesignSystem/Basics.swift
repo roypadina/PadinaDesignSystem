@@ -3,13 +3,15 @@ import SwiftUI
 
 /// The icon in a circle: an SF Symbol, or a drawing of the app's own where no symbol reads at this size.
 public struct PDIcon: ExpressibleByStringLiteral, Sendable {
-    enum Kind: Sendable { case symbol(String), drawn(@Sendable (CGRect) -> Path) }
+    enum Kind: Sendable { case symbol(String), drawn(@Sendable (CGRect) -> Path), letters(String) }
     let kind: Kind
 
     public init(stringLiteral symbol: String) { kind = .symbol(symbol) }
     public init(_ symbol: String) { kind = .symbol(symbol) }
     /// Strokes `path`, drawn into a rectangle a little higher than wide.
     public static func drawn(_ path: @escaping @Sendable (CGRect) -> Path) -> PDIcon { PDIcon(kind: .drawn(path)) }
+    /// A person's or an agent's initials, one or two letters.
+    public static func letters(_ letters: String) -> PDIcon { PDIcon(kind: .letters(String(letters.prefix(2)).uppercased())) }
     private init(kind: Kind) { self.kind = kind }
 
     struct Drawing: Shape {
@@ -49,6 +51,8 @@ private struct PDGlyph: View {
                 .frame(width: size * 0.46, height: size * 0.5)
         case .symbol(let name):
             Image(systemName: name).font(.system(size: size * share, weight: weight)).foregroundStyle(color)
+        case .letters(let words):
+            Text(verbatim: words).font(.system(size: size * (words.count > 1 ? 0.42 : 0.5), weight: .bold, design: .rounded)).foregroundStyle(color).fixedSize()
         }
     }
 }

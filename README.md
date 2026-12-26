@@ -74,6 +74,8 @@ floats.attach(panel)
 // each time before it closes: floats.detach(panel)
 ```
 
+An ordinary window, a sheet or a popover is key when it is used, so the system's own tooltips work: `.environment(\.pdFloats, .system)`, and no `PDFloatPanels`.
+
 A notification sits in a window that never takes the keyboard:
 
 ```swift
@@ -112,6 +114,8 @@ Hide it by a timer that waits while `overCard` or `overMenu` is true, then `floa
 | **Folded line** `PDFold`, `PDHairline` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/fold-dark.png"><img src="docs/pictures/fold-light.png" width="380" alt="A folded and an open group"></picture> |
 | **Pills and circles** `PDPill`, `PDCircle` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/pills-dark.png"><img src="docs/pictures/pills-light.png" width="380" alt="Pills and circles in every role"></picture> |
 | **Buttons** `.pdButton(_:tip:)` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/buttons-dark.png"><img src="docs/pictures/buttons-light.png" width="380" alt="Filled, tinted, quiet and small buttons"></picture> |
+| **A window's rows** `PDListRow`, `.pdListSelection()` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/list-card-dark.png"><img src="docs/pictures/list-card-light.png" width="380" alt="Two people on cards, each with its buttons"></picture> |
+| **Titled card, sheet** `PDSection`, `PDSheet`, `PDDone` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/sheet-dark.png"><img src="docs/pictures/sheet-light.png" width="380" alt="A sheet with a title, a field, a line that says Copied, and two buttons"></picture> |
 | **Empty, loading, error** `PDEmpty`, `PDLoading`, `PDBanner` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/error-dark.png"><img src="docs/pictures/error-light.png" width="380" alt="A problem in words over an empty state"></picture> |
 | **Notifications** `PDNoticeView`: Island (the default), Hairline, Capsule | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-island-dark.png"><img src="docs/pictures/notice-island-light.png" width="400" alt="Island"></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-capsule-dark.png"><img src="docs/pictures/notice-capsule-light.png" width="400" alt="Capsule, closed"></picture> |
 | **Several at once** `.group`, `PDNoticeBlock` | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures/notice-group-dark.png"><img src="docs/pictures/notice-group-light.png" width="400" alt="Three updates in one block"></picture> |
