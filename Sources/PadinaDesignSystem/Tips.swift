@@ -290,6 +290,9 @@ public final class PDFloatPanels {
     private var menuPanel: NSPanel?
     private var monitors: [Any] = []
     private var tipEnd: Any?
+    /// The event that pressed the button, and how a system menu opens at a screen point. Tests replace both: nothing is shown there.
+    var event: () -> NSEvent? = { NSApp?.currentEvent }
+    var popUp: (NSMenu, NSPoint) -> Void = { $0.popUp(positioning: nil, at: $1, in: nil) }
 
     /// `onChildHover`: the pointer is on an open menu, or left it. Keep it apart from the notification's own `onHover`: a hide timer waits while either is true.
     public func attach(_ panel: NSWindow, onChildHover: @escaping (Bool) -> Void = { _ in }) {
@@ -338,6 +341,12 @@ public final class PDFloatPanels {
         guard menuPanel == nil else { return closeMenu() }  // a second click on the button closes it
         guard let anchor = screenRect(frame) else { return }
         hideAll()
+        // Pressed without the mouse: the drawn menu lives in a window that never takes the keyboard, the system's own has arrows, Return and Esc.
+        if Self.isKey(event()) {
+            onChildHover(true)  // the notification waits while the menu is open
+            popUp(systemMenu(items), NSPoint(x: anchor.minX, y: anchor.minY - 4))
+            return onChildHover(false)
+        }
         let view = FloatingMenu(items: items, pick: { [weak self] item in self?.closeMenu(); item.run?() },
                                  onHover: { [weak self] in self?.onChildHover($0) })
         menuPanel = show(view, mouse: true) { Self.below($0, anchor, in: $1, gap: 4) }
@@ -352,6 +361,8 @@ public final class PDFloatPanels {
                         return event
                     }].compactMap { $0 }
     }
+
+    static func isKey(_ event: NSEvent?) -> Bool { event?.type == .keyDown || event?.type == .keyUp }
 
     private func closeMenu() {
         guard menuPanel != nil else { return }

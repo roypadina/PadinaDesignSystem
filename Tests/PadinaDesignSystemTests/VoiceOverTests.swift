@@ -78,6 +78,15 @@ import XCTest
         XCTAssertEqual(row.value, "")
     }
 
+    /// A problem's strip says it is a warning; its button stays its own element.
+    func test_aBannerSaysWarning() throws {
+        let banner = try elements("banner")
+        XCTAssertTrue(banner.contains { $0.label == "Warning" }, "\(banner.map(\.label))")
+        XCTAssertTrue(banner.contains { $0.role == "AXButton" && $0.label == "Sign In…" })
+        let note = try elements(Sample("note", 430, 60) { PDBanner("Two new lists", role: .waiting) { EmptyView() } })
+        XCTAssertFalse(note.contains { $0.label == "Warning" }, "only a problem is a warning")
+    }
+
     /// A window's row is one element for its words, its buttons follow; a row that opens a window is not "collapsed".
     func test_aWindowsRow() throws {
         let cards = try elements("list-card")

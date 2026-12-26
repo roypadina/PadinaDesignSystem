@@ -188,7 +188,7 @@ public struct PDBanner<Action: View>: View {
 
     public var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .bold)).accessibilityHidden(true)
+            Image(systemName: symbol).font(.system(size: 12, weight: .bold)).accessibilityLabel("Warning").accessibilityHidden(role != .fix)
             Text(verbatim: text).font(PDType.font(12.5, .bold)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             action

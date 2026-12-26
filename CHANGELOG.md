@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-26
+
+### Fixed
+- VoiceOver says "Warning" before a problem's banner (`PDBanner` with the `.fix` role).
+- A notification button's menu pressed by keyboard is the system's menu, with arrows, Return and Esc. A click still opens the drawn one.
+
+Nothing that was there looks different.
+
 ## [0.1.3] - 2026-12-26
 
 ### Added

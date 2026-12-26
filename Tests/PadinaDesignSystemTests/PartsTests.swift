@@ -310,4 +310,30 @@ import XCTest
         XCTAssertEqual(tip.maxX, visible.maxX - 8, "pulled in from the right edge")
         XCTAssertEqual(PDFloatPanels.below(CGSize(width: 200, height: 24), NSRect(x: 100, y: 10, width: 60, height: 26), in: visible).minY, 36 + 6, "above when no room")
     }
+
+    /// A notification's button pressed by keyboard opens the system's menu (arrows, Return, Esc); the drawn one stays for the mouse.
+    func test_aMenuPressedByKeyboardIsTheSystems() throws {
+        final class Shown: NSWindow { override var isVisible: Bool { true } }  // never ordered in
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            type == .keyDown
+                ? NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)
+                : NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)
+        }
+        XCTAssertFalse(PDFloatPanels.isKey(event(.leftMouseUp)))
+        XCTAssertFalse(PDFloatPanels.isKey(nil))
+        let window = Shown(contentRect: NSRect(x: 100, y: 100, width: 300, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+        let panels = PDFloatPanels()
+        var hover: [Bool] = [], opened: [String] = [], ran = false
+        panels.attach(window) { hover.append($0) }
+        panels.event = { event(.keyDown) }
+        panels.popUp = { menu, _ in
+            opened = menu.items.map(\.title)
+            menu.performActionForItem(at: 0)
+        }
+        panels.floats.menu([PDMenuItem("In 1 Hour") { ran = true }, PDMenuItem("Tomorrow") {}], CGRect(x: 10, y: 10, width: 60, height: 22))
+        XCTAssertEqual(opened, ["In 1 Hour", "Tomorrow"])
+        XCTAssertTrue(ran)
+        XCTAssertEqual(hover, [true, false], "the notification waits while it is open")
+        XCTAssertNil(window.childWindows?.first, "no drawn menu")
+    }
 }
