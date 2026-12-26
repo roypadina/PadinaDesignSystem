@@ -316,7 +316,7 @@ public struct PDRow<Details: View>: View {
 
     /// "Invoice" in its mark's colour, first on the line.
     @ViewBuilder private var kindWord: some View {
-        if let mark = content.kind.mark { PDKindWord(size == .dense ? content.kind.short : content.kind.word, mark: mark) }
+        if let mark = content.kind.mark { PDKindWord(size == .dense || size == .slim && chip != nil ? content.kind.short : content.kind.word, mark: mark) }
     }
 
     /// What follows the kind's word: " · Print shop".
