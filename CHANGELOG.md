@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-26
+
+### Fixed
+- Settings sidebar: a long group name stays at 11 pt or more (0.1.8 let it go to about 10) and wraps to a second line when it still does not fit.
+
+Nothing else looks different.
+
 ## [0.1.8] - 2026-12-26
 
 ### Fixed

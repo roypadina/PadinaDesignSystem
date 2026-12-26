@@ -134,9 +134,9 @@ private struct PDSidebar: View {
                 .frame(height: 28).modifier(look(Row(page: page.title, group: nil), current))
                 if isOpen {
                     ForEach(groups, id: \.self) { name in
-                        Text(verbatim: name).font(PDType.font(12, name == current.group ? .bold : .medium)).foregroundStyle(name == current.group ? theme.ink : theme.secondaryInk).lineLimit(1)
-                            .minimumScaleFactor(0.85).allowsTightening(true)  // a long name is a little smaller, not cut off
-                            .frame(maxWidth: .infinity, alignment: .leading).frame(height: 21).contentShape(Rectangle())
+                        Text(verbatim: name).font(PDType.font(12, name == current.group ? .bold : .medium)).foregroundStyle(name == current.group ? theme.ink : theme.secondaryInk).lineLimit(2)
+                            .minimumScaleFactor(0.92).allowsTightening(true).fixedSize(horizontal: false, vertical: true)  // 11 pt at least, then a second line
+                            .frame(maxWidth: .infinity, minHeight: 21, alignment: .leading).contentShape(Rectangle())
                             .simultaneousGesture(TapGesture().onEnded { go(page.title, name) })  // a click on the one that is already chosen goes there again
                             .accessibilityHint("Goes to this part of \(page.title)")
                             .padding(.leading, 32).modifier(look(Row(page: page.title, group: name), current))
