@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-26
+
+### Added
+- `PDTheme.example(_:)`: the lighter example text `PDField` shows in an empty field, for the `prompt` of any other field (a multiline or monospaced one).
+
+Nothing that was there looks different.
+
 ## [0.1.6] - 2026-12-26
 
 ### Added

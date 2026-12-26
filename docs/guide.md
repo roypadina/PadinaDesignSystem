@@ -113,6 +113,7 @@ A page is a `PDPane` with `PDGroup`s; a page whose table fills the height is a `
 | A value, a button, a slider, a colour, a shortcut, several controls | `PDLine` with the system's controls in it |
 | Checkboxes, a preview, a lone button | `PDBlock` |
 | A text editor | a `TextEditor` with `.pdField(height: 90)`, in a `PDBlock` |
+| A multiline or monospaced field | a `TextField` with `.pdField(height:)` in a `PDLine`; `theme.example(…)` as its `prompt` |
 | An item in a list ("Rule", "Folder") with its buttons | `PDLine(…, strong: true)`; the button that adds one is the group's `trailing` |
 | A list to select in, with + and − | a system `List` with `.pdItems(count:)`, `.pdItem(selected:)` on its rows, `PDAddRemove` under it ("Edit…" and an Undo go in its `more`) |
 

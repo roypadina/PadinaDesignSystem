@@ -431,7 +431,7 @@ public struct PDField<Button: View>: View {
     public var body: some View {
         PDLine(title, caption: caption, problem: problem) {
             HStack(spacing: PDSpace.gap) {
-                let example = Text(verbatim: prompt).foregroundStyle(theme.secondaryInk.opacity(0.85)).fontWeight(.regular)  // lighter than what is typed, still 4.5:1
+                let example = theme.example(prompt)
                 Group {
                     if secret { SecureField(title, text: $text, prompt: example) } else { TextField(title, text: $text, prompt: example) }
                 }
@@ -447,6 +447,12 @@ extension PDField where Button == EmptyView {
     public init(_ title: String, text: Binding<String>, prompt: String = "", caption: String = "", problem: String = "", secret: Bool = false, width: CGFloat = 240) {
         self.init(title, text: text, prompt: prompt, caption: caption, problem: problem, secret: secret, width: width) { EmptyView() }
     }
+}
+
+extension PDTheme {
+    /// Example words in an empty field, lighter than what is typed (still 4.5:1). `PDField` uses it; give it as the `prompt` of any other field: built
+    /// with the macOS 27 SDK, a plain one is as dark as typed text.
+    public func example(_ words: String) -> Text { Text(verbatim: words).foregroundStyle(secondaryInk.opacity(0.85)).fontWeight(.regular) }
 }
 
 extension View {
