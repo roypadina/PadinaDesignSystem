@@ -79,6 +79,7 @@ public sealed partial class PDPopup
     private readonly bool _card;
     private readonly List<Action> _waiting = [];
     private DispatcherTimer? _patience;
+    private nint _behind;
     private readonly PDPopupGroup.GroupView? _group;
     private Action? _releasePreview;
     private Window? _window;
@@ -381,6 +382,13 @@ public sealed partial class PDPopup
     private void MenuOpen(bool open)
     {
         _menuOpen = open;
+        if (_window is { } window)
+        {
+            // A menu closes on a click elsewhere, and hears Escape, only while a window of ours is in front. Then the user's own gets its place back.
+            var handle = new WindowInteropHelper(window).Handle;
+            if (open) (_behind, _) = (GetForegroundWindow(), SetForegroundWindow(handle));
+            else if (_behind != 0 && GetForegroundWindow() == handle) SetForegroundWindow(_behind);
+        }
         UpdateTimers();
         UpdateCapsule();
         if (!Holding) RunWaiting();
@@ -458,7 +466,7 @@ public sealed partial class PDPopup
         try { answer?.Invoke(); }
         finally
         {
-            CloseWindow(animate);
+            CloseWindow(animate && _releasePreview is null);  // the next preview may use the same sign
             UpdateTimers();
             if (Popups.Count == 0 && _preview is null) _check?.Stop();
             else ScheduleReflow();
@@ -507,8 +515,8 @@ public sealed partial class PDPopup
 
     private static bool AcceptsNotifications()
     {
-        const int Busy = 2, FullScreen = 3, Presentation = 4, App = 7;
-        return SHQueryUserNotificationState(out var state) < 0 || state is not (Busy or FullScreen or Presentation or App);
+        const int Away = 1, Busy = 2, FullScreen = 3, Presentation = 4, App = 7;  // Away: locked, or the screen saver
+        return SHQueryUserNotificationState(out var state) < 0 || state is not (Away or Busy or FullScreen or Presentation or App);
     }
 
     private static nint MouseActivate(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -528,6 +536,13 @@ public sealed partial class PDPopup
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint hwnd);
 
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);

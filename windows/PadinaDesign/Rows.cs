@@ -19,7 +19,7 @@ public sealed class PDRows : Decorator
     private readonly HashSet<object> _selected = [], _open = [];
     private object? _at, _anchor;
     private int _index;  // where the row with the keys was, for when it is gone
-    private bool _busy;
+    private bool _busy, _setting;
 
     public PDRows(double gap = 7)
     {
@@ -38,6 +38,17 @@ public sealed class PDRows : Decorator
     /// <summary>What the list shows now. Each row needs its <see cref="PDRow.Key"/>.</summary>
     public void Set(params IEnumerable<UIElement?> items)
     {
+        if (_setting) return;  // from Opened of a row that opens again right here
+        _setting = true;
+        try { Fill(items); }
+        finally { _setting = false; }
+        if (_changed) Changed?.Invoke();
+    }
+
+    private bool _changed;
+
+    private void Fill(IEnumerable<UIElement?> items)
+    {
         var had = IsKeyboardFocusWithin;
         var before = Selected;
         _busy = true;
@@ -52,13 +63,13 @@ public sealed class PDRows : Decorator
             if (row.List == this) continue;
             row.List = this;
             row.Focusable = true;
-            row.GotKeyboardFocus += (_, e) => { if (e.OriginalSource == row && !_busy && !row.Selected) Select(row.Key!); };
+            row.GotKeyboardFocus += (_, e) => { if (e.OriginalSource == row && !_busy && !row.Selected && !Equals(row.Key, _at)) Select(row.Key!); };
         }
         _selected.IntersectWith(all.Select(r => r.Key!));
-        _busy = false;
         Show();
         if (had) (Row(_at) as UIElement ?? this).Focus();
-        if (!before.SequenceEqual(Selected)) Changed?.Invoke();
+        _busy = false;
+        _changed = !before.SequenceEqual(Selected);
     }
 
     /// <summary>Selects this row alone and brings it into view.</summary>
@@ -67,8 +78,10 @@ public sealed class PDRows : Decorator
         if (Row(key) is not { } row) return;
         (_at, _anchor) = (key, key);
         Pick([key]);
-        Reach(row);
-        if (open) row.IsOpen = true;
+        // The app may have filled the list again meanwhile: the row is another one, or gone.
+        if (Row(key) is not { } now) return;
+        Reach(now);
+        if (open) now.IsOpen = true;
     }
 
     /// <summary>A key goes to the list; false: not one of its keys. For a search field above it, that passes Down on.</summary>
@@ -93,7 +106,7 @@ public sealed class PDRows : Decorator
                 _at = rows[to].Key;
                 if (!shift) _anchor = _at;
                 Pick(shift ? Range(rows, to) : [_at!]);
-                Reach(rows[to]);
+                if (Row(_at) is { } there) Reach(there);
                 return true;
             case Key.A when keys == ModifierKeys.Control:
                 Pick(rows.Select(r => r.Key!));
@@ -107,7 +120,7 @@ public sealed class PDRows : Decorator
                 Follow(row);
                 return true;
             case Key.Enter when keys == ModifierKeys.None && _selected.Count > 0:
-                foreach (var r in rows.Where(r => r.Selected))
+                foreach (var r in rows.Where(r => r.Selected).ToList())
                     if (r.Launch is not null) r.Launch();
                     else if (r == row) r.Click();
                 return true;
@@ -134,8 +147,9 @@ public sealed class PDRows : Decorator
         else
         {
             Pick([key]);
-            row.Click();
-            Follow(row);
+            if (Row(key) is not { } now) return;
+            now.Click();
+            Follow(now);
         }
     }
 
@@ -203,7 +217,7 @@ public sealed class PDRows : Decorator
         _busy = false;
         View(row);
         // Over the first row there may be a heading, and the full header.
-        if (row == Rows[0]) Scroll()?.ScrollToTop();
+        if (row == Rows.FirstOrDefault()) Scroll()?.ScrollToTop();
     }
 
     /// <summary>What was opened at the end of the view comes into it.</summary>
@@ -236,6 +250,12 @@ public sealed class PDRows : Decorator
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         // On a button in a row, Enter and Space are the button's.
         if (e.OriginalSource is ButtonBase && key is Key.Enter or Key.Space or Key.Left or Key.Right) return;
+        // From a button in another row the keys start at that row.
+        if (key is Key.Up or Key.Down or Key.Apps or Key.F10 && Rows.Find(r => r.IsKeyboardFocusWithin) is { } at && !Equals(at.Key, _at))
+        {
+            (_at, _anchor) = (at.Key, at.Key);
+            Pick([at.Key!]);
+        }
         e.Handled = Press(key, Keyboard.Modifiers);
     }
 

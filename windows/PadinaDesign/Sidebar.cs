@@ -628,7 +628,12 @@ public sealed class PDSearch : Grid
     internal bool Press(Key key, ModifierKeys modifiers = ModifierKeys.None)
     {
         if (modifiers != ModifierKeys.None) return false;
-        if (key == Key.Down) return _box.IsKeyboardFocused && Next?.Focus() == true;
+        if (key == Key.Down)
+        {
+            if (!_box.IsKeyboardFocused || Next?.Focus() != true) return false;
+            if (Next is PDRows { Selected.Count: 0 } rows) rows.Press(Key.Home);
+            return true;
+        }
         if (key != Key.Escape || Value.Length == 0) return false;
         Clear();
         return true;

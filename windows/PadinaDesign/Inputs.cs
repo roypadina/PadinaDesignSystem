@@ -279,7 +279,7 @@ public sealed class PDNumber : PDLine
             e.Handled = true;
             Step(Math.Sign(e.Delta));
         };
-        Box.LostKeyboardFocus += (_, _) => { if (IsEnabled && IsLoaded) Settle(); };
+        Box.LostKeyboardFocus += (_, e) => { if (IsEnabled && IsLoaded && e.NewFocus is not (System.Windows.Controls.ContextMenu or MenuItem)) Settle(); };  // its own menu: Paste comes next
         IsEnabledChanged += (_, _) => { if (!IsEnabled) Set(_value, format: true); };
         Unloaded += (_, _) => Set(_value, format: true);
 
@@ -615,7 +615,7 @@ internal sealed class PDTimeBox : TextBox
         _steps = steps.ToArray();
         Precision = _steps.Contains(TimeSpan.TicksPerSecond) ? TimeSpan.TicksPerSecond : TimeSpan.TicksPerMinute;
         TextChanged += (_, _) => Invalid?.Invoke(!Parse(out _));
-        LostKeyboardFocus += (_, _) => { if (IsEnabled && IsLoaded) Commit(); };
+        LostKeyboardFocus += (_, e) => { if (IsEnabled && IsLoaded && e.NewFocus is not (System.Windows.Controls.ContextMenu or MenuItem)) Commit(); };
         IsEnabledChanged += (_, _) => { if (!IsEnabled) Value = _value; };
         Unloaded += (_, _) => Value = _value;
     }

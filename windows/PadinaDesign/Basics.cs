@@ -414,7 +414,14 @@ public static class PDMenu
     public static void Below(FrameworkElement from, IEnumerable<PDMenuEntry?> entries, bool right = false, Action? closed = null)
     {
         var menu = Make(entries);
-        menu.Closed += (_, _) => closed?.Invoke();
+        var window = Window.GetWindow(from);
+        void Away(object? s, EventArgs e) => menu.IsOpen = false;
+        if (window is not null) window.Deactivated += Away;
+        menu.Closed += (_, _) =>
+        {
+            if (window is not null) window.Deactivated -= Away;
+            closed?.Invoke();
+        };
         menu.PlacementTarget = from;
         menu.Placement = PlacementMode.Custom;
         // The menu has an 8 pt invisible edge for its shadow.

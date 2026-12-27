@@ -84,6 +84,11 @@ internal static class DataChecks
         Wait();
         isEqual("new rows keep the old row selected", selected, list.SelectedItem);
         isEqual("consecutive prepends keep the visible rows", 32.0, scroll.VerticalOffset);
+        IReadOnlyList<string>[] full = [["10:01", "Newest row"], .. newer];
+        table.Set([["10:02", "One more"], .. full[..^1]]);
+        Wait();
+        isEqual("a log with a limit keeps the old row selected", selected, list.SelectedItem);
+        isEqual("and the visible rows", 33.0, scroll.VerticalOffset);
         table.Set([]);
         isEqual("clearing the rows shows the empty view again", Visibility.Visible, ((Border)empty.Parent).Visibility);
     }

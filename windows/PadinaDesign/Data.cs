@@ -176,11 +176,14 @@ public sealed class PDTable : Border
     {
         var scroll = _list.Scroll;
         var offset = _pendingOffset ?? scroll?.VerticalOffset ?? 0;
-        int added = rows.Count - _rows.Count;
-        if (added >= 0 && _rows.Select((row, i) => Matches(row, rows[i + added])).All(equal => equal))
+        // How many are new at the top; a log with a limit loses as many at its end.
+        int added = _rows.Count == 0 ? rows.Count : 0;
+        while (added < rows.Count && !_rows.Take(rows.Count - added).Select((row, i) => Matches(row, rows[i + added])).All(equal => equal)) added++;
+        if (added < rows.Count || _rows.Count == 0)
         {
             // Keep the old row objects so selection and keyboard focus survive new entries.
             var keepView = _rows.Count > 0;
+            while (_rows.Count > rows.Count - added && _rows.Count > 0) _rows.RemoveAt(_rows.Count - 1);
             for (int i = 0; i < added; i++) _rows.Insert(i, MakeRow(rows[i]));
             if (added > 0 && keepView) RestoreOffset(scroll, offset + added);
         }

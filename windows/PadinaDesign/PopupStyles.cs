@@ -71,12 +71,15 @@ public sealed partial class PDPopup
         var capsule = c.Look == PDPopupLook.Capsule;
         var plain = c.Look == PDPopupLook.Hairline;
         var heading = Heading(c.Title, c.Text, c.Role, capsule ? 1 : 2);
-        var primary = capsule ? c.Buttons.FirstOrDefault() : null;
-        var actionRow = Actions(c, answer, menuOpen, plain, skip: primary is null ? 0 : 1);
+        // On a Capsule work that runs or failed is said at once, in the text's place.
+        var doing = capsule && c.Progress is { Phase: not PDPopupPhase.Waiting } progress ? ProgressLine(progress, answer, menuOpen) : null;
+        if (doing is not null) doing.MinHeight = 0;
+        var primary = capsule && doing is null ? c.Buttons.FirstOrDefault() : null;
+        var actionRow = doing is null ? Actions(c, answer, menuOpen, plain, skip: primary is null ? 0 : 1) : null;
         var pinButton = capsule ? NoticeIcon(Pin, "Keep open", pin) : null;
         var source = PD.Fill(PD.H(6, SourceTag(), StatePill(c)),
             right: PD.H(4, More(c), pinButton, NoticeIcon(PDGlyph.Close, "Close", close)));
-        var summary = c.Text.Length > 0 ? PD.Said(c.Text, capsule ? PDFont.Meta : PDFont.Body,
+        var summary = c.Text.Length > 0 && doing is null ? PD.Said(c.Text, capsule ? PDFont.Meta : PDFont.Body,
             capsule ? PDColor.SecondaryInk : PDColor.Ink, lines: capsule ? 2 : 3) : null;
         var details = PD.V(2, c.Line, Code(c));
         AddNote(details, c.Note);
@@ -92,7 +95,7 @@ public sealed partial class PDPopup
 
         var primaryButton = primary is null ? null : ActionButton(primary, answer, menuOpen, plain: false).Margin(8);
         if (primaryButton is not null) primaryButton.VerticalAlignment = VerticalAlignment.Top;
-        var titleLine = PD.Fill(PD.V(0, heading, summary), right: primaryButton);
+        var titleLine = PD.Fill(PD.V(0, heading, summary, doing), right: primaryButton);
         var extra = PD.V(0, details, actionRow?.Margin(0, 10));
         var words = PD.V(2, source, titleLine, extra);
         var sign = new Border { Child = c.Sign, VerticalAlignment = VerticalAlignment.Top }.Margin(0, 18, 12);

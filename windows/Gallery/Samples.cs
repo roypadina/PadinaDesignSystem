@@ -31,6 +31,8 @@ internal static class Samples
         ("popup-waiting", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Waiting, "Starts at 14:30 · Draft an answer", null, new PDPopupButton("Start now", Nothing), new PDPopupButton("Cancel", Nothing)))), 420, 0, null),
         ("popup-running", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Running, "Sending your answer", PDGlyph.Send)) with { Look = PDPopupLook.Card }), 400, 0, null),
         ("popup-failed", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Failed, "Could not send your answer: the server did not reply"))), 420, 0, null),
+        ("popup-capsule-running", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Running, "Sending your answer", PDGlyph.Send)) with { Look = PDPopupLook.Capsule }), 420, 0, null),
+        ("popup-capsule-waiting", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Waiting, "Starts at 14:30", null, new PDPopupButton("Start now", Nothing))) with { Look = PDPopupLook.Capsule }, expanded: true), 420, 0, null),
         ("popup-short", () => PDPopup.MakeContent(Asked(null)), 330, 0, null),
         ("popup-news", () => PDPopup.MakeContent(new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), "A parcel arrived") { Text = "Pick it up at the front desk by Friday." }), 400, 0, null),
         ("popup-capsule", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Capsule)), 420, 0, null),

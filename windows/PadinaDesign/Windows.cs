@@ -216,7 +216,7 @@ public class PDPanelWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         SetResourceReference(BackgroundProperty, PDColor.Window);
         SourceInitialized += (_, _) => Native.Rounded(this);
-        PreviewKeyDown += (_, e) =>
+        KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || Keyboard.FocusedElement is MenuItem) return;
             e.Handled = true;

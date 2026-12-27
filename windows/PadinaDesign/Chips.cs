@@ -134,15 +134,16 @@ public sealed class PDChips : Panel
 
     private Slot[] Fit(double room)
     {
+        // Half a unit more: at 125% the room that comes is rounded, often down.
         var full = _options.Sum(Length) + (_extra is null ? 0 : Length(_more));
-        if (full - Gap <= room) return _extra is null ? _options : [.. _options, _more];
+        if (full - Gap <= room + 0.5) return _extra is null ? _options : [.. _options, _more];
         if (_picker is not null) return [_picker];
         var used = Length(_more) + (_chosen is null ? 0 : Length(_chosen));
         var visible = new List<Slot>();
         foreach (var slot in _options)
         {
             if (slot == _chosen) visible.Add(slot);
-            else if (used + slot.DesiredSize.Width <= room)
+            else if (used + slot.DesiredSize.Width <= room + 0.5)
             {
                 visible.Add(slot);
                 used += Length(slot);
@@ -207,7 +208,8 @@ public sealed class PDChips : Panel
     private void RestoreFocus(Slot? slot)
     {
         var focus = Keyboard.FocusedElement;
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        // Before Input: there WPF itself gives the keys to the window when the button that had them is gone.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             if (!IsLoaded || !IsEnabled || (Keyboard.FocusedElement != focus && !IsKeyboardFocusWithin)) return;
             (slot is { IsVisible: true, IsEnabled: true } ? slot : _visible.FirstOrDefault(s => s.Button.IsTabStop))?.Button.Focus();

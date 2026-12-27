@@ -68,6 +68,21 @@ internal static class Checks
         rows.Press(Key.Down);
         Is("Down goes to the row in its place", "e", Now());
 
+        // An "Unread" list: what is selected is read at once, and the list is filled without it.
+        var unread = new PDRows();
+        var left = new List<string> { "a", "b" };
+        var opened = 0;
+        void Unread() => unread.Set(left.Select(k => new PDRow(null, k) { Key = k, Details = () => new Border(), Opened = _ => { opened++; Unread(); } }));
+        unread.Changed += () => { if (left.Count > 0 && unread.Selected.Count > 0) { left.Remove((string)unread.Selected[0]); Unread(); } };
+        Unread();
+        unread.Press(Key.Down);
+        unread.Press(Key.Down);
+        Is("a list may be filled again while it says what is selected", 0, left.Count);
+        left.Add("c");
+        Unread();
+        All(unread).Single().IsOpen = true;
+        Is("and while a row opens", true, opened is > 0 and < 5);
+
         var header = new PDHeader("2 of 6 need you", [new(PDRole.Turn, 2, "your turn")], "2 min ago", refresh: () => { });
         var list = new PDPanelList(rows) { Header = header, Bar = new Border { Height = 30 } };
         using var source = new HwndSource(new HwndSourceParameters("check") { Width = 400, Height = 500, WindowStyle = unchecked((int)0x80000000), PositionX = -32000, PositionY = -32000 }) { RootVisual = new Border { Child = list, Width = 400, Height = 500 } };
