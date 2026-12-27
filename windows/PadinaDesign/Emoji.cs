@@ -14,6 +14,8 @@ namespace PadinaDesign;
 /// <summary>Colour emoji for WPF text, with the original words as a fallback.</summary>
 public static class PDEmoji
 {
+    private const double Room = 1.4;
+
     [ThreadStatic] private static Dictionary<(string Cluster, double Size), ImageSource?>? _images;
 
     /// <summary>Splits words into plain runs and individual emoji graphemes.</summary>
@@ -127,7 +129,7 @@ public static class PDEmoji
             {
                 inlines ??= [];
                 if (at > plain) inlines.Add(new Run(text[plain..at]));
-                double side = t.FontSize * 1.2;
+                double side = t.FontSize * 1.32;
                 var image = new EmojiImage
                 {
                     Source = source, Width = side, Height = Math.Min(side, t.FontSize * t.FontFamily.LineSpacing),
@@ -169,12 +171,13 @@ public static class PDEmoji
         private void UpdateVisibility(object? sender, EventArgs e)
         {
             LayoutUpdated -= UpdateVisibility;
-            // WPF can still arrange an inline image on a line that it draws with an ellipsis.
-            if (Parent is InlineUIContainer { Parent: TextBlock t } inline && t.TextTrimming != TextTrimming.None)
+            // WPF draws an inline image also where its line is cut off: then it must fit before the "…".
+            if (Parent is InlineUIContainer { Parent: TextBlock t } inline && t.TextTrimming != TextTrimming.None && t.IsAncestorOf(this))
             {
-                var start = inline.ContentStart.GetCharacterRect(LogicalDirection.Forward);
-                var end = inline.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
-                Opacity = !start.IsEmpty && !end.IsEmpty && (Math.Abs(start.X - end.X) < 0.5 || start.Top >= t.RenderSize.Height) ? 0 : 1;
+                var at = TransformToAncestor(t).TransformBounds(new Rect(RenderSize));
+                // More words after it on the last line, and no room for them: the "…" stands where the image would end.
+                var room = inline.NextInline is not null && at.Bottom > t.RenderSize.Height - t.FontSize * 0.7 ? t.FontSize * 0.7 : -0.5;
+                Opacity = at.Right > t.RenderSize.Width - room || at.Left < -0.5 || at.Top >= t.RenderSize.Height - 1 ? 0 : 1;
             }
             else Opacity = 1;
         }
@@ -182,7 +185,8 @@ public static class PDEmoji
 
     private static BitmapSource? Draw(string cluster, double size)
     {
-        int side = (int)Math.Ceiling(size * 4 * 1.2), stride = side * 4;
+        // A glyph of Segoe UI Emoji is 1.37 em wide with the space around it.
+        int side = (int)Math.Ceiling(size * 4 * Room), stride = side * 4;
         nint wic = 0, d2d = 0, dwrite = 0, bitmap = 0, target = 0, format = 0, layout = 0, brush = 0;
         Marshal.ThrowExceptionForHR(CoInitializeEx(0, 2)); // COINIT_APARTMENTTHREADED
         try

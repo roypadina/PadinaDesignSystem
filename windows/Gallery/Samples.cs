@@ -22,6 +22,7 @@ internal static class Samples
             Buttons = [new("Allow once", Nothing, PDButtonKind.Filled), new("Allow for…", Items: []), new("Always allow", Nothing), new("Deny", Nothing), new("Copy ID", Nothing, Glyph: PDGlyph.Copy, Keeps: true), new("Later", Nothing)],
         }), 400, 0, null),
         ("popup-news", () => PDPopup.MakeContent(new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), "A parcel arrived") { Text = "Pick it up at the front desk by Friday." }), 400, 0, null),
+        ("emoji-cut", () => V(3, [.. Enumerable.Range(0, 16).Select(i => (UIElement)new Border { Width = 150 + i * 9, HorizontalAlignment = HorizontalAlignment.Left, Child = Text("✅ Saved 💾 and read 📖 today", PDFont.Body) })]).Margin(12, 12, 12, 12), 340, 0, null),
         ("window-bar", () => PDWindow.Frame(new PDWindowBar("1 of 3 needs you", [new(PDRole.Turn, 1, "your turn"), new(PDRole.Waiting, 2, "waiting")], "1 to answer", new PDChip("Talks", Nothing, "", 2, chosen: true), new PDChip("People", Nothing, "", 2, isNew: true), new PDChip("Log", Nothing, "")), Talks()), 940, 560, null),
         ("sheet", Sheet, 480, 0, "Harbor"),
         ("ask", () => new PDSetupSheet("Remove this topic?", "Harbor stops listening to it and deletes its messages.", null, [Quiet("Cancel"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger)]), 420, 0, "Harbor"),
