@@ -139,9 +139,14 @@ internal sealed class PDFrame : DockPanel
     private void Fit()
     {
         var most = _window!.WindowState == WindowState.Maximized;
-        var f = SystemParameters.WindowResizeBorderThickness;
-        var d = SystemParameters.WindowNonClientFrameThickness.Left - f.Left;
-        Margin = most ? new Thickness(f.Left + d, f.Top + d, f.Right + d, f.Bottom + d) : new Thickness(0);
+        Margin = new Thickness(0);
+        if (most) Dispatcher.BeginInvoke(() =>
+        {
+            if (_window.WindowState != WindowState.Maximized) return;
+            var room = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(_window).Handle).WorkingArea;
+            var over = (room.Left - _window.PointToScreen(new Point(0, 0)).X) / VisualTreeHelper.GetDpi(_window).DpiScaleX;
+            Margin = new Thickness(Math.Max(0, over));
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
         _mostGlyph.Text = most ? "\uE923" : "\uE922";
     }
 

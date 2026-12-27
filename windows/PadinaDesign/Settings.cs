@@ -742,13 +742,13 @@ public sealed class PDList : Border
 /// <summary>At the bottom of an editor that has its own Save: what is wrong or what happened at the left, the buttons at the right.</summary>
 public sealed class PDSaveBar : Border
 {
-    private readonly PDStack _said = PD.H(7);
+    private readonly DockPanel _said = new();
     private readonly TextBlock _words = PD.Text("", PDFont.BodyStrong with { Size = 13 }, wrap: true);
 
     public PDSaveBar(params UIElement?[] buttons)
     {
         AutomationProperties.SetLiveSetting(_words, AutomationLiveSetting.Polite);
-        Child = PD.Fill(_said, right: PD.H(8, buttons).Margin(12));
+        Child = new Row(_said, PD.H(8, buttons));
         Padding = new Thickness(24, 12, 24, 13);
         BorderThickness = new Thickness(0, 1, 0, 0);
         SetResourceReference(BorderBrushProperty, PDColor.Stroke);
@@ -762,8 +762,41 @@ public sealed class PDSaveBar : Border
         if (words.Length == 0) return;
         var ink = role is { } r ? PDColor.RoleInk(r) : PDColor.SecondaryInk;
         _words.SetResourceReference(TextBlock.ForegroundProperty, ink);
-        if (role is not null) _said.Children.Add(PD.Icon(role == PDRole.Ready ? PDGlyph.Check : PDGlyph.Warning, 13, ink));
+        if (role is not null) _said.Children.Add(PD.Icon(role == PDRole.Ready ? PDGlyph.Check : PDGlyph.Warning, 13, ink).Margin(0, 0, 7));
         _said.Children.Add(_words);
+    }
+
+    /// <summary>The words beside the buttons, or over them when they would not fit in one line there.</summary>
+    private sealed class Row : Panel
+    {
+        private bool _over;
+
+        public Row(UIElement words, UIElement buttons)
+        {
+            Children.Add(words);
+            Children.Add(buttons);
+        }
+
+        protected override Size MeasureOverride(Size room)
+        {
+            UIElement words = InternalChildren[0], buttons = InternalChildren[1];
+            buttons.Measure(room);
+            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var beside = room.Width - buttons.DesiredSize.Width - 12;
+            _over = words.DesiredSize.Width > beside;
+            words.Measure(new Size(_over ? room.Width : Math.Max(0, beside), double.PositiveInfinity));
+            return new Size(double.IsInfinity(room.Width) ? words.DesiredSize.Width + buttons.DesiredSize.Width + 12 : room.Width,
+                _over ? words.DesiredSize.Height + 9 + buttons.DesiredSize.Height : Math.Max(words.DesiredSize.Height, buttons.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            UIElement words = InternalChildren[0], buttons = InternalChildren[1];
+            Size w = words.DesiredSize, b = buttons.DesiredSize;
+            words.Arrange(_over ? new Rect(0, 0, size.Width, w.Height) : new Rect(0, (size.Height - w.Height) / 2, Math.Max(0, size.Width - b.Width - 12), w.Height));
+            buttons.Arrange(new Rect(Math.Max(0, size.Width - b.Width), size.Height - b.Height, b.Width, b.Height));
+            return size;
+        }
     }
 }
 
@@ -789,7 +822,7 @@ public sealed class PDSetupSheet : DockPanel
         SetDock(foot, Dock.Bottom);
         Children.Add(top);
         Children.Add(foot);
-        var body = new Border { Child = content, Padding = new Thickness(24, 18, 24, scrolls ? 18 : 4) };
+        var body = new Border { Child = content, Padding = content is null ? new Thickness(0) : new Thickness(24, 18, 24, scrolls ? 18 : 4) };
         Children.Add(scrolls ? new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } : body);
     }
 }

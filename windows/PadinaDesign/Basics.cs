@@ -31,7 +31,7 @@ public static class PD
         if (lines > 1)
         {
             t.LineHeight = Math.Ceiling(font.Size * 1.36);
-            t.MaxHeight = t.LineHeight * lines;
+            t.MaxHeight = t.LineHeight * lines + 1;  // rounded to whole pixels at 125% a line can be a hair higher
         }
         t.SetResourceReference(TextBlock.ForegroundProperty, color);
         PDEmoji.Fill(t, text);
