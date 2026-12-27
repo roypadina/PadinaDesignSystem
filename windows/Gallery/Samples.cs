@@ -15,6 +15,7 @@ internal static class Samples
         ("panel", Panel, 420, 640, null),
         ("panel-states", States, 420, 0, null),
         ("window", MainWindow, 1000, 600, "Harbor"),
+        ("window-bar", () => PDWindow.Frame(new PDWindowBar("1 of 3 needs you", [new(PDRole.Turn, 1, "your turn"), new(PDRole.Waiting, 2, "waiting")], "1 to answer", new PDChip("Talks", Nothing, "", 2, chosen: true), new PDChip("People", Nothing, "", 2, isNew: true), new PDChip("Log", Nothing, "")), Talks()), 940, 560, null),
         ("sheet", Sheet, 480, 0, "Harbor"),
         ("ask", () => new PDSetupSheet("Remove this topic?", "Harbor stops listening to it and deletes its messages.", null, [Quiet("Cancel"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger)]), 420, 0, "Harbor"),
         ("parts", Parts, 640, 0, null),
@@ -80,14 +81,19 @@ internal static class Samples
             new PDEmpty("No messages yet", "Messages from your topics show up here.", PDGlyph.Inbox, PDRole.News, new PDButton("Add a topic", Nothing, "", PDButtonKind.Filled)),
             new PDUndo("Deleted: Invoice for the new sails", "", Nothing)).Margin(14, 0, 14, 14));
 
-    private static FrameworkElement MainWindow()
+    private static FrameworkElement Talks()
     {
         var list = V(4, new PDRow(new PDSign(PDMark.Bubble, PDGlyph.Chat), "Sails for the regatta", line: Text("Dana · 9:31", PDFont.Meta, PDColor.SecondaryInk), status: [new PDPill("Active · 2 people", "", PDRole.News)]) { Selected = true },
             new PDRow(new PDSign(PDMark.Bubble, PDGlyph.Chat), "Friday's checklist", line: Text("Noam · yesterday", PDFont.Meta, PDColor.SecondaryInk), status: [new PDPill("Nobody answered yet", "", PDRole.Turn)]));
         PDRow Said(string who, string letters, PDMark mark, string text, string when) => new(new PDSign(mark, PDIcon.Initials(letters)), who, when: when, line: new PDSelectable(text, PDFont.Body), details: Text("Seen 9:20", PDFont.Small, PDColor.SecondaryInk));
         var talk = Fill(V(10, Said("You", "RO", PDMark.Circle, "The mast order is in. Can you check the length again?", "9:14").Margin(70), Said("Dana", "DA", PDMark.Bubble, "12.4 m, measured twice. נבדק שוב הבוקר.", "9:22").Margin(0, 0, 70)).Margin(24, 16, 24),
             top: Fill(V(1, Text("Sails for the regatta", PDFont.Headline), Text("Dana · since Monday", PDFont.Meta, PDColor.SecondaryInk)), right: H(8, new PDButton("Send", Nothing, "", PDButtonKind.Filled, glyph: PDGlyph.Send), Quiet("Edit…"))).Margin(24, 16, 20, 14));
-        PDPage[] pages = [new("Talks", PDGlyph.Chat, () => Fill(talk, left: new Border { Width = 270, Child = list, Padding = new Thickness(10, 12, 10, 12), BorderThickness = new Thickness(0, 0, 1, 0) }.Color(Border.BorderBrushProperty, PDColor.Stroke)), () => 2),
+        return Fill(talk, left: new Border { Width = 270, Child = list, Padding = new Thickness(10, 12, 10, 12), BorderThickness = new Thickness(0, 0, 1, 0) }.Color(Border.BorderBrushProperty, PDColor.Stroke));
+    }
+
+    private static FrameworkElement MainWindow()
+    {
+        PDPage[] pages = [new("Talks", PDGlyph.Chat, Talks, () => 2),
             new("People", PDGlyph.People, () => new Border(), () => 1), new("Log", PDGlyph.Clock, () => new Border())];
         return new PDSettings(pages, titles: false, foot: new PDButton("Settings", Nothing, "", PDButtonKind.OnHero, glyph: PDGlyph.Gear) { HorizontalAlignment = HorizontalAlignment.Left });
     }

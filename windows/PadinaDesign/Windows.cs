@@ -41,6 +41,28 @@ public class PDWindow : Window
 
     private void Paint() => Native.TitleBar(this);
 
+    private PDFrame? _frame;
+
+    /// <summary>A header in the title bar's row, instead of Windows' plain bar. Set it before the window shows; a new one can replace it any time.</summary>
+    public PDWindowBar? Bar
+    {
+        get => _frame?.Bar;
+        set
+        {
+            if (value is null) return;
+            if (_frame is null)
+            {
+                var page = (UIElement)Content;
+                Content = null;
+                Content = _frame = new PDFrame(page, this);
+            }
+            _frame.Bar = value;
+        }
+    }
+
+    /// <summary>What a window with a <see cref="Bar"/> looks like, for <see cref="PDPicture"/>.</summary>
+    public static FrameworkElement Frame(PDWindowBar bar, UIElement page) => new PDFrame(page, null) { Bar = bar };
+
     /// <summary>On screen and in front, also when it was minimised.</summary>
     public void Bring()
     {
@@ -70,6 +92,94 @@ public class PDWindow : Window
         var ok = new PDButton("OK", () => w!.Close(), "Close (Enter)", PDButtonKind.Filled) { IsDefault = true, IsCancel = true };
         w = new PDWindow(PDLook.AppName, new PDSetupSheet(title, text, null, [ok]), 460) { Owner = owner };
         w.ShowDialog();
+    }
+}
+
+/// <summary>A window's header row with Windows' three buttons, and the page under it.</summary>
+internal sealed class PDFrame : DockPanel
+{
+    private const int NcHitTest = 0x84, NcMouseMove = 0xA0, NcDown = 0xA1, NcUp = 0xA2, NcLeave = 0x2A2, HitMax = 9;
+    private readonly Border _place = new();
+    private readonly Border _most;
+    private readonly TextBlock _mostGlyph;
+    private readonly Window? _window;
+
+    public PDFrame(UIElement page, Window? window)
+    {
+        _window = window;
+        _mostGlyph = PD.Icon("\uE922", 10);
+        // Not a button: Windows itself asks where it is and shows its layouts over it.
+        _most = new Border { Width = 46, Child = _mostGlyph, Background = Brushes.Transparent }.Named("Maximise");
+        var buttons = PD.H(0, Button("\uE921", "Minimise", () => SystemCommands.MinimizeWindow(_window!)), _most, Button("\uE8BB", "Close", () => SystemCommands.CloseWindow(_window!)));
+        var row = new Border { Child = PD.Fill(_place, right: buttons), BorderThickness = new Thickness(0, 0, 0, 1) }.Color(Border.BackgroundProperty, PDColor.Hero).Color(Border.BorderBrushProperty, PDColor.Stroke);
+        SetDock(row, Dock.Top);
+        Children.Add(row);
+        Children.Add(page);
+        if (window is null) return;
+        System.Windows.Shell.WindowChrome.SetWindowChrome(window, new System.Windows.Shell.WindowChrome { CaptionHeight = 50, GlassFrameThickness = new Thickness(0, 0, 0, 1), ResizeBorderThickness = new Thickness(6), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
+        window.StateChanged += (_, _) => Fit();
+        window.SourceInitialized += (_, _) =>
+        {
+            HwndSource.FromHwnd(new WindowInteropHelper(window).Handle)?.AddHook(Hook);
+            Fit();
+        };
+    }
+
+    public PDWindowBar? Bar { get => _place.Child as PDWindowBar; set => _place.Child = value; }
+
+    // A maximised window is a little larger than the screen: Windows expects its frame out there.
+    private void Fit()
+    {
+        var most = _window!.WindowState == WindowState.Maximized;
+        var f = SystemParameters.WindowResizeBorderThickness;
+        var d = SystemParameters.WindowNonClientFrameThickness.Left - f.Left;
+        Margin = most ? new Thickness(f.Left + d, f.Top + d, f.Right + d, f.Bottom + d) : new Thickness(0);
+        _mostGlyph.Text = most ? "\uE923" : "\uE922";
+    }
+
+    private static Button Button(string glyph, string name, Action click)
+    {
+        var b = new Button { Width = 46, Content = PD.Icon(glyph, 10), Focusable = false, VerticalAlignment = VerticalAlignment.Stretch };
+        b.SetResourceReference(StyleProperty, name == "Close" ? "PD.CaptionClose" : "PD.Caption");
+        b.Click += (_, _) => click();
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(b, true);
+        return b.Named(name);
+    }
+
+    private nint Hook(nint hwnd, int message, nint w, nint l, ref bool handled)
+    {
+        switch (message)
+        {
+            case NcHitTest when Over(l):
+                handled = true;
+                return HitMax;
+            case NcMouseMove:
+                Light(w == HitMax);
+                break;
+            case NcLeave:
+                Light(false);
+                break;
+            case NcDown when w == HitMax:
+                handled = true;  // else Windows draws a button of its own from another century
+                break;
+            case NcUp when w == HitMax:
+                handled = true;
+                if (_window!.WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(_window); else SystemCommands.MaximizeWindow(_window);
+                break;
+        }
+        return 0;
+    }
+
+    private bool Over(nint l)
+    {
+        if (!_most.IsVisible || PresentationSource.FromVisual(_most) is null) return false;
+        var at = _most.PointFromScreen(new Point((short)(l & 0xFFFF), (short)(l >> 16 & 0xFFFF)));
+        return at.X >= 0 && at.Y >= 0 && at.X < _most.ActualWidth && at.Y < _most.ActualHeight;
+    }
+
+    private void Light(bool on)
+    {
+        if (on) _most.SetResourceReference(Border.BackgroundProperty, PDColor.Track); else _most.Background = Brushes.Transparent;
     }
 }
 

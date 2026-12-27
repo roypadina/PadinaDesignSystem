@@ -55,10 +55,25 @@ public sealed class PDHeader : Border
     }
 }
 
-/// <summary>A filter chip, count first: an accent outline when chosen.</summary>
+/// <summary>The header of a main window, in its title bar's row (<see cref="PDWindow.Bar"/>): a small ring, one sentence, and the window's sections as chips at the right.</summary>
+public sealed class PDWindowBar : Border
+{
+    public PDWindowBar(string sentence, IReadOnlyList<PDCount>? counts = null, string tip = "", params UIElement[] trailing)
+    {
+        Padding = new Thickness(12, 0, 12, 0);
+        Height = 50;
+        // Only what can be clicked takes the mouse: the rest drags the window.
+        var chips = PD.H(7, trailing);
+        chips.VerticalAlignment = VerticalAlignment.Center;
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(chips, true);
+        Child = PD.Fill(PD.Text(sentence, PDFont.Headline with { Size = 17 }).Heading(1).Margin(12, 0, 12), left: new PDRing(counts ?? [], 34) { VerticalAlignment = VerticalAlignment.Center }.Tip(tip), right: chips);
+    }
+}
+
+/// <summary>A filter chip, count first: an accent outline when chosen, a dot when it is not and something in it is new.</summary>
 public sealed class PDChip : Button
 {
-    public PDChip(string title, Action click, string tip, int? count = null, bool chosen = false, bool chevron = false)
+    public PDChip(string title, Action click, string tip, int? count = null, bool chosen = false, bool chevron = false, bool isNew = false)
     {
         SetResourceReference(StyleProperty, "PD.Bare");
         var text = count is { } n ? $"{n} {title}" : title;
@@ -70,9 +85,10 @@ public sealed class PDChip : Button
         else box.BorderBrush = Brushes.Transparent;
         MouseEnter += (_, _) => box.SetResourceReference(Border.BackgroundProperty, PDColor.SoftHover);
         MouseLeave += (_, _) => box.SetResourceReference(Border.BackgroundProperty, PDColor.Soft);
-        Content = box;
+        var dot = new Ellipse { Width = 11, Height = 11, StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -3, -3, 0) };
+        Content = isNew && !chosen ? new Grid { Children = { box, dot.Color(Shape.FillProperty, PDColor.Accent).Color(Shape.StrokeProperty, PDColor.Window) } } : box;
         Click += (_, _) => click();
-        this.Tip(tip).Named(text + (chosen ? ", chosen" : ""), tip);
+        this.Tip(tip).Named(text + (isNew ? ", something new" : "") + (chosen ? ", chosen" : ""), tip);
     }
 }
 
@@ -194,6 +210,7 @@ public sealed class PDRow : Border
 
         var top = PD.V(1);
         var name = PD.Said(title, strong ? PDFont.Title : PDFont.TitleCalm, lines: titleLines);
+        if (title.Length == 0) name.Visibility = Visibility.Collapsed;  // the line below says it all
         if (over.Length == 0 && when.Length > 0) top.Children.Add(PD.Fill(name, right: PD.Text(when, PDFont.Meta, PDColor.SecondaryInk).Margin(10)));
         else if (over.Length > 0)
         {
