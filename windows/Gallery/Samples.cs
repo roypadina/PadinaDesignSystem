@@ -27,6 +27,7 @@ internal static class Samples
         ("ask", () => new PDSetupSheet("Remove this topic?", "Harbor stops listening to it and deletes its messages.", null, [Quiet("Cancel"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger)]), 420, 0, "Harbor"),
         ("parts", Parts, 640, 0, null),
         ("glyphs", Glyphs, 640, 0, null),
+        ("emoji", Emoji, 460, 0, null),
     ];
 
     private static void Nothing() { }
@@ -124,4 +125,11 @@ internal static class Samples
     }
 
     private static FrameworkElement Glyphs() => new PDFlow(10, [.. typeof(PDGlyph).GetFields().Select(f => new Border { Width = 92, Child = V(4, Icon((string)f.GetValue(null)!, 22), Text(f.Name, PDFont.Small, PDColor.SecondaryInk)) })]).Margin(16, 16, 16, 16);
+
+    private static FrameworkElement Emoji() => V(10,
+        Text("✅ Weekend checklist", PDFont.Page).Heading(1),
+        Text("⚠️ Check before you leave", PDFont.Headline).Heading(2),
+        Text("💾 Save the list, close the door 🚪 and cancel the old reminder ❌. The family 👨‍👩‍👧 can find the new list on the fridge.", PDFont.Body, wrap: true),
+        Said("התוכנית לסוף השבוע 🇮🇱 אושרה 👍🏽. מתחילים במשימה 1️⃣ ועוברים על הרשימה יחד.", PDFont.Title, wrap: true),
+        Text("✅ The checklist is saved 💾 and ready for everyone to read 👍🏽", PDFont.Meta).Margin(0, 0, 190, 0)).Margin(20, 20, 20, 20);
 }

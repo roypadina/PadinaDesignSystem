@@ -25,7 +25,7 @@ public static class PD
     {
         var t = new TextBlock
         {
-            Text = text, FontFamily = font.Family, FontSize = font.Size, FontWeight = font.Weight, VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = font.Family, FontSize = font.Size, FontWeight = font.Weight, VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = wrap || lines > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
         };
         if (lines > 1)
@@ -34,6 +34,7 @@ public static class PD
             t.MaxHeight = t.LineHeight * lines;
         }
         t.SetResourceReference(TextBlock.ForegroundProperty, color);
+        PDEmoji.Fill(t, text);
         return t;
     }
 
