@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -104,6 +105,16 @@ public static class PD
         ToolTipService.SetInitialShowDelay(e, 500);
         return e;
     }
+
+    /// <summary>The wheel scrolls the page behind it while <paramref name="when"/> says so: over a closed drop-down, or a list with nothing to scroll.</summary>
+    internal static void PassWheelOn(this UIElement e, Func<bool> when) => e.PreviewMouseWheel += (_, turn) =>
+    {
+        if (turn.Handled || !when()) return;
+        turn.Handled = true;
+        (VisualTreeHelper.GetParent(e) as UIElement)?.RaiseEvent(new MouseWheelEventArgs(turn.MouseDevice, turn.Timestamp, turn.Delta) { RoutedEvent = UIElement.MouseWheelEvent });
+    };
+
+    internal static bool Scrolls(ListBox list) => list.Template?.FindName("PART_ScrollViewer", list) is ScrollViewer { ScrollableHeight: > 0 };
 
     /// <summary>What a screen reader calls it.</summary>
     public static T Named<T>(this T e, string name, string help = "") where T : FrameworkElement

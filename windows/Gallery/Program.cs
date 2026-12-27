@@ -8,7 +8,8 @@ using static PadinaDesign.PD;
 namespace Gallery;
 
 /// <summary>Draws every part to PNG files, light and dark, with invented data: <c>Gallery &lt;folder&gt; [name …]</c>. No window opens.
-/// <c>Gallery show &lt;name&gt; [dark]</c> opens one in a window, to try it with the mouse and the keys.</summary>
+/// <c>Gallery show &lt;name&gt; [dark]</c> opens one in a window, to try it with the mouse and the keys;
+/// with <c>tray</c> as the panel over the tray, with two notifications after it.</summary>
 internal static class Program
 {
     [STAThread]
@@ -19,6 +20,21 @@ internal static class Program
             var app = new Application();
             PDLook.Start(app, "Harbor", icon: Anchor(), dark: args.Contains("dark"));
             var sample = Samples.All.First(s => s.Name == one);
+            if (args.Contains("tray"))
+            {
+                new PDPanelWindow(sample.Width, sample.Height) { Content = sample.Make(), StaysOpen = () => !args.Contains("closes") }.ShowAtTray();
+                _ = app.Dispatcher.InvokeAsync(async () =>
+                {
+                    await Task.Delay(1500);
+                    foreach (var look in new[] { PDPopupLook.Island, PDPopupLook.Card })
+                        PDPopup.Show(new(new PDSign(PDRole.Turn, PDGlyph.Warning, 44), "Check the mooring")
+                        {
+                            Look = look, Text = "The line is loose.",
+                            Buttons = [new("Open", () => { }), new("Later", Items: [new("In an hour", () => { }), new("Tomorrow", () => { })])],
+                        });
+                });
+                return app.Run();
+            }
             return app.Run(new PDWindow("Harbor", sample.Make(), sample.Width, sample.Height > 0 ? sample.Height : 820));
         }
         var folder = args.Length > 0 ? args[0] : "pictures";

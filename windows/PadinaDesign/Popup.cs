@@ -94,6 +94,8 @@ public sealed partial class PDPopup
     private bool CanRun => _shown && !Finished && !_held && !_pinned;
 
     internal static (Rect WorkArea, Action<PDPopup, FrameworkElement, Rect> Place)? Offscreen { get; set; }
+    /// <summary>Where the open panel stands; null without one.</summary>
+    internal static Rect? Covered { get; set; }
     internal TimeSpan? TimerInterval => _timer is { IsEnabled: true } timer ? timer.Interval : null;
 
     private PDPopup(PDPopupContent? content, int seconds, Action<PDPopupCloseReason>? closed, PDPopupGroup.GroupView? group = null)
@@ -255,25 +257,38 @@ public sealed partial class PDPopup
     {
         if (Application.Current is not { } app || app.Dispatcher.HasShutdownStarted) return;
         bool? accepts = null;
-        var showPreview = _preview is { } preview && (preview._shown || (accepts ??= Offscreen is not null || AcceptsNotifications()));
+        var showPreview = _preview is not null;  // a click asked for it: also while Windows holds notifications back
         IReadOnlyList<PDPopup> stack = showPreview ? [_preview!] : Popups;
         if (stack.Count == 0) return;
-        var room = Offscreen?.WorkArea ?? SystemParameters.WorkArea;
-        var available = room.Height - 2 * Edge;
+        var room = Offscreen?.WorkArea ?? PDScreen.Room();
+        var bottom = room.Bottom - Edge;
         var sizes = new List<Size>();
         double used = 0;
-        foreach (var popup in stack)
+        var over = false;
+        if (Covered is { } panel && panel.IntersectsWith(room))
         {
-            var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, room.Width - 2 * Edge));
-            var gap = sizes.Count == 0 ? 0 : Gap;
-            var space = available - used - gap;
-            if (width == 0 || space <= 0 || !popup._shown && !(accepts ??= Offscreen is not null || AcceptsNotifications())) break;
-            popup._group?.Fit(width, space);
-            popup._content.Measure(new Size(width, double.PositiveInfinity));
-            var height = Math.Ceiling(popup._content.DesiredSize.Height);
-            if (height > space) break;
-            used += gap + height;
-            sizes.Add(new Size(width, height));
+            // Above the open panel. No room there for even one: in front of it.
+            Fill(panel.Top - Gap);
+            over = sizes.Count == 0;
+        }
+        if (sizes.Count == 0) Fill(room.Bottom - Edge);
+
+        void Fill(double to)
+        {
+            bottom = to;
+            foreach (var popup in stack)
+            {
+                var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, room.Width - 2 * Edge));
+                var gap = sizes.Count == 0 ? 0 : Gap;
+                var space = to - room.Top - Edge - used - gap;
+                if (width == 0 || space <= 0 || !popup._shown && !showPreview && !(accepts ??= Offscreen is not null || AcceptsNotifications())) break;
+                popup._group?.Fit(width, space);
+                popup._content.Measure(new Size(width, double.PositiveInfinity));
+                var height = Math.Ceiling(popup._content.DesiredSize.Height);
+                if (height > space) break;
+                used += gap + height;
+                sizes.Add(new Size(width, height));
+            }
         }
 
         // Keep arrival order when space runs out, and give a hidden popup its remaining time when it returns.
@@ -281,11 +296,12 @@ public sealed partial class PDPopup
             foreach (var popup in Popups) popup.Hide();
         for (var i = sizes.Count; i < stack.Count; i++) stack[i].Hide();
 
-        var top = room.Bottom - Edge - used;
+        var top = bottom - used;
         for (var i = 0; i < sizes.Count; i++)
         {
             var size = sizes[i];
             stack[i].Place(room.Right - Edge - size.Width, top, size.Width, size.Height);
+            if (over && stack[i]._window is { IsVisible: true } window) Native.Over(window);
             top += size.Height + Gap;
         }
         UpdateTimers();

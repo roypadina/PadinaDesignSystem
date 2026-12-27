@@ -315,7 +315,12 @@ public class PDLine : Panel
             Children.Add(control);
             if (!said && AutomationProperties.GetName(control).Length == 0) control.Named(title, caption);
         }
-        IsEnabledChanged += (_, _) => Opacity = IsEnabled ? 1 : 0.6;
+        IsEnabledChanged += (_, _) =>
+        {
+            words.Opacity = IsEnabled ? 1 : 0.6;
+            // A field or a drop-down pales by itself; twice, nobody can read it in dark.
+            if (control is not null) control.Opacity = IsEnabled || control is Control ? 1 : 0.8;
+        };
     }
 
     /// <summary>What is wrong with this setting, under it, over its whole width; "" when nothing is.</summary>
@@ -451,17 +456,20 @@ public sealed class PDPicker<T> : PDLine
         }
         box.MaxWidth = 300;
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: T v }) changed(v); };
+        box.PassWheelOn(() => !box.IsDropDownOpen);
     }
 }
 
 /// <summary>A small choice between two to four views: "Day", "Week", "Month".</summary>
 public sealed class PDSegments<T> : Border
 {
+    internal Action<int> Move { get; }
+
     public PDSegments(string name, IEnumerable<(T Value, string Words)> options, T value, Action<T> changed)
     {
         var row = PD.H(2);
-        KeyboardNavigation.SetDirectionalNavigation(row, KeyboardNavigationMode.Cycle);
-        KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Once);
+        List<RadioButton> all = [];
+        void Tabs() => all.ForEach(b => b.IsTabStop = b == (all.Find(one => one.IsChecked == true) ?? all[0]));
         foreach (var (v, words) in options)
         {
             var text = PD.Text(words, PDFont.SmallStrong);
@@ -475,10 +483,25 @@ public sealed class PDSegments<T> : Border
                 text.SetResourceReference(TextBlock.ForegroundProperty, b.IsChecked == true ? PDColor.OnAccent : PDColor.Ink);
             }
             b.Unchecked += (_, _) => Paint();
-            b.Checked += (_, _) => { Paint(); changed(v); };
+            b.Checked += (_, _) => { Paint(); Tabs(); changed(v); };
             Paint();
+            all.Add(b);
             row.Children.Add(b.Named(words, name));
         }
+        Tabs();
+        // The choice goes with the arrows, as in Windows' own radio buttons.
+        row.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
+            e.Handled = true;
+            Move!(e.Key == Key.Down || e.Key == (FlowDirection == FlowDirection.RightToLeft ? Key.Left : Key.Right) ? 1 : -1);
+        };
+        Move = by =>
+        {
+            var next = all[(Math.Max(0, all.FindIndex(b => b.IsChecked == true)) + by + all.Count) % all.Count];
+            next.IsChecked = true;
+            next.Focus();
+        };
         Child = row;
         Padding = new Thickness(2);
         CornerRadius = new CornerRadius(9);
@@ -710,6 +733,7 @@ public sealed class PDList : Border
         _list.ItemsSource = _rows;
         _list.SetResourceReference(StyleProperty, "PD.List");
         _list.Named(name);
+        _list.PassWheelOn(() => !PD.Scrolls(_list));
         _remove = PDButton.OnlyIcon(PDGlyph.Remove, removeTip, () => { if (Selected is { } id) remove(id); }, PDButtonKind.Quiet, 13);
         (_removeTip, _inUseTip) = (removeTip, inUseTip.Length > 0 ? inUseTip : removeTip);
         _list.SelectionChanged += (_, _) =>

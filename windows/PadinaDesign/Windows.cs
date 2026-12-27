@@ -25,19 +25,21 @@ public class PDWindow : Window
         if (height <= 0)
         {
             (SizeToContent, ResizeMode) = (SizeToContent.WidthAndHeight, ResizeMode.NoResize);
-            var room = SystemParameters.WorkArea;
             // It grows with what is in it ("the server refused…"), but never over the screen's edge.
             Content = new ScrollViewer { Content = new Border { Child = content, Width = width }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-            MaxHeight = room.Height;
+            MaxHeight = PDScreen.RoomAtPointer().Height;
+            LocationChanged += (_, _) => MaxHeight = PDScreen.Room(this).Height;  // it may stand on another screen now
             SizeChanged += (_, _) =>
             {
+                var room = PDScreen.Room(this);
+                MaxHeight = room.Height;
                 if (Top + ActualHeight > room.Bottom) Top = Math.Max(room.Top, room.Bottom - ActualHeight);
             };
         }
         else
         {
             Content = content;
-            var room = SystemParameters.WorkArea;
+            var room = PDScreen.RoomAtPointer();
             (Width, Height) = (Math.Min(width, room.Width), Math.Min(height, room.Height));
             (MinWidth, MinHeight) = (Math.Min(width * 0.8, room.Width), Math.Min(420, room.Height));
             if (!resizes) ResizeMode = ResizeMode.CanMinimize;
@@ -199,7 +201,9 @@ internal sealed class PDFrame : DockPanel
 /// <summary>The panel over the tray: no title bar, at the screen's lower right corner like Windows' own; a click anywhere else, Escape or another window closes it.</summary>
 public class PDPanelWindow : Window
 {
+    private static PDPanelWindow? _open;
     private bool _closing;
+    private double _most;
 
     /// <param name="height">At most; the screen may be lower.</param>
     public PDPanelWindow(double width, double height)
@@ -223,6 +227,9 @@ public class PDPanelWindow : Window
             Close();
         };
         Deactivated += (_, _) => { if (StaysOpen?.Invoke() != true) Close(); };
+        IsVisibleChanged += (_, _) => Tell();
+        LocationChanged += (_, _) => Tell();
+        SizeChanged += (_, _) => Tell();
     }
 
     /// <summary>Only as high as what is in it, up to the height given: it grows upwards.</summary>
@@ -244,22 +251,41 @@ public class PDPanelWindow : Window
 
     public void ShowAtTray()
     {
-        var room = SystemParameters.WorkArea;
-        Left = room.Right - Width - 12;
+        _most = Height;
         if (Fits)
         {
-            MaxHeight = Math.Min(Height, room.Height - 24);
             (Height, SizeToContent) = (double.NaN, SizeToContent.Height);
-            SizeChanged += (_, _) => Top = room.Bottom - ActualHeight - 12;
+            SizeChanged += (_, _) => Put();
         }
-        else
-        {
-            Height = Math.Min(Height, room.Height - 24);
-            Top = room.Bottom - Height - 12;
-        }
+        Put();
         Show();
         Activate();
         Native.Front(this);
+    }
+
+    private void Put()
+    {
+        var room = PDScreen.Room();
+        var most = Math.Min(_most, Math.Max(0, room.Height - 24));
+        if (Fits) MaxHeight = most; else Height = most;
+        Left = room.Right - Width - 12;
+        Top = room.Bottom - (Fits ? ActualHeight : most) - 12;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        if (_most > 0) Put();
+    }
+
+    // Notifications come in the same corner: they stand above an open panel.
+    private void Tell()
+    {
+        if (IsVisible) _open = this;
+        else if (_open != this) return;
+        else _open = null;
+        PDPopup.Covered = _open is null ? null : new Rect(Left, Top, ActualWidth, ActualHeight);
+        PDPopup.ScheduleReflow();
     }
 }
 
@@ -389,6 +415,13 @@ internal static class Native
 
     public static void Front(Window w) => SetForegroundWindow(new WindowInteropHelper(w).Handle);
 
+    /// <summary>Over the other windows that stay on top, without taking the keys.</summary>
+    public static void Over(Window w)
+    {
+        const uint NoSize = 1, NoMove = 2, NoActivate = 0x10;
+        SetWindowPos(new WindowInteropHelper(w).Handle, -1, 0, 0, 0, 0, NoSize | NoMove | NoActivate);
+    }
+
     private static int Bgr(string key)
     {
         var c = ((SolidColorBrush)Application.Current.FindResource(key)).Color;
@@ -403,4 +436,8 @@ internal static class Native
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetForegroundWindow(nint hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
 }

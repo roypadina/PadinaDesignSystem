@@ -266,6 +266,7 @@ public sealed class PDTable : Border
             _table = table;
             SetResourceReference(StyleProperty, "PD.List");
             SetResourceReference(FocusVisualStyleProperty, "PD.Focus");
+            this.PassWheelOn(() => !PD.Scrolls(this));
             VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
             VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(0));
             VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Item);

@@ -150,6 +150,21 @@ internal static class Checks
             second.Close();
             placed.Clear();
 
+            var alone = PDPopup.Show(Notice());
+            var low = placed[alone].Bounds;
+            PDPopup.Covered = new Rect(600, 300, 412, 456);
+            var beside = PDPopup.Show(Notice());
+            Wait();
+            isEqual("notifications stand above the open panel", true, placed[beside].Bounds.Bottom <= 290 && placed[alone].Bounds.Bottom < placed[beside].Bounds.Top);
+            beside.Close();
+            PDPopup.Covered = new Rect(600, 40, 412, 716);
+            PDPopup.ScheduleReflow();
+            Wait();
+            isEqual("without room above the panel they stand in front of it", low, placed[alone].Bounds);
+            PDPopup.Covered = null;
+            alone.Close();
+            placed.Clear();
+
             var group = PDPopupGroup.Show("Collections", [Row("Rope")]);
             var shown = placed.Single();
             group.Add(Row("Paint"));
@@ -206,12 +221,28 @@ internal static class Checks
         finally
         {
             foreach (var popup in placed.Keys) popup.Close();
-            PDPopup.Offscreen = null;
+            (PDPopup.Offscreen, PDPopup.Covered) = (null, null);
         }
     }
 
     private static void SettingsList(Action<string, object?, object?> isEqual)
     {
+        isEqual("the room follows the scale of now", new Rect(0, 0, 1280, 688), PDScreen.InUnits(0, 0, 1920, 1032, 144));
+        var views = new List<string>();
+        var segments = new PDSegments<string>("Range", [("d", "Day"), ("w", "Week"), ("m", "Month")], "w", views.Add);
+        segments.Move(1);
+        segments.Move(1);
+        isEqual("the choice goes with the arrows and around", "m,d", string.Join(",", views));
+        var every = 0;
+        var picker = new PDPicker<int>("Check", [(1, "Often"), (2, "Rarely")], 1, _ => every++);
+        var page = new Border { Child = picker };
+        var turned = 0;
+        page.MouseWheel += (_, _) => turned++;
+        page.Measure(new Size(400, 100));
+        page.Arrange(new Rect(0, 0, 400, 100));
+        picker.Box.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        isEqual("the wheel over a closed drop-down scrolls the page", (1, 0), (turned, every));
+
         var selections = 0;
         var signs = 0;
         var opened = "";

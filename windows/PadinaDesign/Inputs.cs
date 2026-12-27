@@ -250,6 +250,7 @@ public sealed class PDNumber : PDLine
             mode.Items.Add(new ComboBoxItem { Content = words.Limited });
             mode.Items.Add(new ComboBoxItem { Content = words.None });
             body.Children.Add(mode);
+            mode.PassWheelOn(() => !mode.IsDropDownOpen);
             mode.SelectionChanged += (_, _) =>
             {
                 if (!_setting && mode.SelectedIndex >= 0) Change(mode.SelectedIndex == 1 ? null : _lastFinite, format: true);
@@ -273,12 +274,6 @@ public sealed class PDNumber : PDLine
             e.Handled = true;
             if (e.Key == Key.Enter) Settle();
             else Step(e.Key == Key.Up ? 1 : -1);
-        };
-        field.PreviewMouseWheel += (_, e) =>
-        {
-            if (!Box.IsKeyboardFocused || e.Delta == 0) return;
-            e.Handled = true;
-            Step(Math.Sign(e.Delta));
         };
         Box.LostKeyboardFocus += (_, e) => { if (IsEnabled && IsLoaded && e.NewFocus is not (System.Windows.Controls.ContextMenu or MenuItem)) Settle(); };  // its own menu: Paste comes next
         IsEnabledChanged += (_, _) => { if (!IsEnabled) Set(_value, format: true); };

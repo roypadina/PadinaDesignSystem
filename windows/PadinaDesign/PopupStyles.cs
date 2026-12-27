@@ -286,9 +286,12 @@ public sealed class PDPopupGroup
     private readonly GroupView _view;
     private readonly PDPopup _popup;
 
-    private PDPopupGroup(string title, IEnumerable<PDPopupGroupRow> rows, int seconds, Action<PDPopupCloseReason>? closed, Func<int, PDPill>? count)
+    /// <summary>What closes the group and a row; {0} is the row's title.</summary>
+    public sealed record Words(string CloseAll = "Close All", string CloseAllTip = "Close every notification; nothing else changes", string Close = "Close {0}");
+
+    private PDPopupGroup(string title, IEnumerable<PDPopupGroupRow> rows, int seconds, Action<PDPopupCloseReason>? closed, Func<int, PDPill>? count, Words? words)
     {
-        _view = new GroupView(title, rows, count);
+        _view = new GroupView(title, rows, count, words);
         _popup = PDPopup.ShowGroup(_view, seconds, closed);
         _view.Changed = PDPopup.ScheduleReflow;
         _view.Dismiss = _popup.Dismiss;
@@ -296,11 +299,11 @@ public sealed class PDPopupGroup
 
     /// <param name="title">May be empty: the app's name stands before it.</param>
     /// <param name="count">A pill for the number of rows, made again when it changes: "5 alerts".</param>
-    public static PDPopupGroup Show(string title, IEnumerable<PDPopupGroupRow> rows, int seconds = 0, Action<PDPopupCloseReason>? closed = null, Func<int, PDPill>? count = null) =>
-        new(title, rows, seconds, closed, count);
+    public static PDPopupGroup Show(string title, IEnumerable<PDPopupGroupRow> rows, int seconds = 0, Action<PDPopupCloseReason>? closed = null, Func<int, PDPill>? count = null, Words? words = null) =>
+        new(title, rows, seconds, closed, count, words);
 
     /// <summary>The group without its window, for pictures.</summary>
-    public static FrameworkElement MakeContent(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count = null) => new GroupView(title, rows, count);
+    public static FrameworkElement MakeContent(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count = null, Words? words = null) => new GroupView(title, rows, count, words);
 
     /// <summary>The pointer is on it: a bad moment to replace it.</summary>
     public bool PointerOver => _popup.PointerOver;
@@ -325,30 +328,31 @@ public sealed class PDPopupGroup
         private readonly PDStack _list = PD.V(6);
         private readonly Border _count = new() { VerticalAlignment = VerticalAlignment.Center };
         private readonly Func<int, PDPill>? _makeCount;
+        private readonly Words _words;
         private int _counted = -1;
         private Row? _expanded;
         public TextBlock Heading { get; }
         public Action? Changed { get; set; }
         public Action? Dismiss { get; set; }
 
-        public GroupView(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count)
+        public GroupView(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count, Words? words)
         {
-            _makeCount = count;
+            (_makeCount, _words) = (count, words ?? new());
             Heading = PDPopup.Heading(title, font: PDFont.Title);
-            var close = new PDButton("Close all", () => Dismiss?.Invoke(), "Close every notification here", small: true) { Focusable = false };
+            var close = new PDButton(_words.CloseAll, () => Dismiss?.Invoke(), _words.CloseAllTip, small: true) { Focusable = false };
             var header = PD.Fill(Heading.Margin(8, 0, 6), left: PDPopup.SourceTag(), right: PD.H(8, _count, close));
             header.Height = 43;
             _footer = new Border { Height = 26 };
             var card = PDPopup.Surface(PD.V(0, header, _list, _footer), island: true, radius: PDPopup.IslandRadius);
             card.Padding = new Thickness(11, 0, 11, 11);
             Child = card;
-            _rows.AddRange(rows.Select(row => new Row(row, Toggle, Remove)));
+            _rows.AddRange(rows.Select(row => new Row(row, Toggle, Remove, _words.Close)));
             ShowRows(Math.Min(_rows.Count, MaxRows));
         }
 
         public void Add(PDPopupGroupRow row)
         {
-            _rows.Add(new Row(row, Toggle, Remove));
+            _rows.Add(new Row(row, Toggle, Remove, _words.Close));
             InvalidateMeasure();
             Changed?.Invoke();
         }
@@ -424,7 +428,7 @@ public sealed class PDPopupGroup
             public bool Independent => _content.StartsOpen;
             public bool Open => _details.Visibility == Visibility.Visible;
 
-            public Row(PDPopupGroupRow content, Action<Row> toggle, Action<Row> remove)
+            public Row(PDPopupGroupRow content, Action<Row> toggle, Action<Row> remove, string closeWords)
             {
                 _content = content;
                 var text = PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: 3);
@@ -449,7 +453,7 @@ public sealed class PDPopupGroup
                     Content = PD.Fill(words, left: content.Sign, right: _arrow), Padding = new Thickness(0), Height = 38,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, Focusable = false, Cursor = Cursors.Hand,
                 };
-                var close = PDPopup.NoticeIcon(PDGlyph.Close, $"Close {content.Title}", () => remove(this));
+                var close = PDPopup.NoticeIcon(PDGlyph.Close, string.Format(closeWords, content.Title), () => remove(this));
                 var top = PD.Fill(_toggle, right: close).Margin(9, 0, 7);
                 Face = PDPopup.Surface(PD.V(0, top, _details), island: false, radius: PDRadius.Card);
                 SetOpen(content.StartsOpen);

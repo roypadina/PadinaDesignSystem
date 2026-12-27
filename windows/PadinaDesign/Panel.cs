@@ -77,9 +77,9 @@ public sealed class PDHeader : Border
         {
             (menu.VerticalAlignment, menu.HorizontalAlignment) = (VerticalAlignment.Top, HorizontalAlignment.Right);
             menu.Margin = new Thickness(0, 9, 12, 0);  // where it is in both sizes
-            var dots = PD.Icon(PDGlyph.More, 9.5, PDColor.Accent);
+            var dots = PD.Icon(PDGlyph.More, 8, PDColor.Accent);
             dots.FontWeight = FontWeights.Bold;
-            menu.Content = new Grid { Children = { new Ellipse { Width = 17, Height = 17, StrokeThickness = 1.5 }.Color(Shape.StrokeProperty, PDColor.Accent), dots } };
+            menu.Content = new Grid { Children = { new Ellipse { Width = 14, Height = 14, StrokeThickness = 1.2 }.Color(Shape.StrokeProperty, PDColor.Accent), dots } };
         }
         _all = PD.Fill(words, left: new PDRing(counts, 86) { VerticalAlignment = VerticalAlignment.Center }.Margin(0, 0, 16)).Margin(18, 11, menu is null ? 12 : 12 + menu.Width, 12);
         FrameworkElement? fresh = status.Length == 0 || refresh is null && !problem ? null : refresh is null ? PD.Icon(PDGlyph.Warning, 13, PDColor.RoleInk(PDRole.Fix)).Tip(status)
