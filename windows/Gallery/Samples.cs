@@ -83,7 +83,7 @@ internal static class Samples
                     new PDStepBox("First: check that you both see the same code", new PDButton("Compare…", Nothing, "", PDButtonKind.Filled, glyph: PDGlyph.Shield))),
                 Row(new PDSign(PDMark.Bubble, PDGlyph.Chat, isNew: true), "Which boat sails on Friday?", "Question", PDColor.MarkInk(PDMark.Bubble), " · Noam · 5 min ago", new PDPill("Waits for you", PDGlyph.Clock, PDRole.Turn), new PDButton("Answer", Nothing, "", PDButtonKind.Tinted, small: true)),
                 Row(new PDSign(PDMark.Square, PDGlyph.File), "Invoice for the new sails", "Invoice", PDColor.MarkInk(PDMark.Square), " · Dana · yesterday", new PDPill("Paid", PDGlyph.Check, PDRole.Ready), Quiet("Open", true)),
-                new PDFold("3 more need nothing", [])).Margin(14, 12, 14, 12),
+                new PDFold("3 more need nothing", [], glyph: PDGlyph.Clock)).Margin(14, 12, 14, 12),
         },
         top: new PDHeader("2 of 6 need you", [new(PDRole.Turn, 2, "your turn"), new(PDRole.Waiting, 4, "waiting")], "2 min ago · 3 new", refresh: Nothing, more: () => []),
         bottom: new Border { Child = H(7, Quiet("Open Harbor"), Quiet("Settings")), Padding = new Thickness(14, 10, 14, 11), BorderThickness = new Thickness(0, 1, 0, 0) }.Color(Border.BorderBrushProperty, PDColor.Stroke));

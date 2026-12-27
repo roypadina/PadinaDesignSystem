@@ -65,6 +65,14 @@ public sealed class PDHeader : Border
 /// <summary>The header of a main window, in its title bar's row (<see cref="PDWindow.Bar"/>): a small ring, one sentence, and the window's sections as chips at the right.</summary>
 public sealed class PDWindowBar : Border
 {
+    /// <summary>For a window without a state of its own, like Settings: its title alone, no ring.</summary>
+    public static PDWindowBar Plain(string title, params UIElement[] trailing)
+    {
+        var bar = new PDWindowBar(title, null, "", trailing);
+        ((DockPanel)bar.Child).Children.OfType<PDRing>().First().Visibility = Visibility.Collapsed;
+        return bar;
+    }
+
     public PDWindowBar(string sentence, IReadOnlyList<PDCount>? counts = null, string tip = "", params UIElement[] trailing)
     {
         Padding = new Thickness(12, 0, 12, 0);
@@ -168,26 +176,44 @@ public sealed class PDUndo : DockPanel
     }
 }
 
-/// <summary>One quiet line that opens a list of slim rows: "3 allowed".</summary>
+/// <summary>One quiet line that opens a list of slim rows: "3 allowed", with its role's circle at the left and the arrow at the right.</summary>
 public sealed class PDFold : StackPanel
 {
-    public PDFold(string title, IEnumerable<UIElement> rows, bool open = false)
+    public PDFold(string title, IEnumerable<UIElement> rows, bool open = false, PDRole role = PDRole.Waiting, string? glyph = null, bool isNew = false)
     {
         var list = PD.V(6, [.. rows]);
         list.Margin = new Thickness(0, 6, 0, 0);
-        var chevron = PD.Icon(PDGlyph.Right, 11, PDColor.SecondaryInk);
-        var b = new Button { Content = PD.H(8, chevron, PD.Text(title, PDFont.Meta, PDColor.SecondaryInk)), HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5, 8, 6) };
+        var chevron = PD.Icon(PDGlyph.Down, 11, PDColor.SecondaryInk);
+        var circle = new Border { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        var b = new Button { HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 12, 7), Content = PD.Fill(PD.Text(title, PDFont.BodyStrong, PDColor.RoleInk(role)), left: glyph is null ? null : circle, right: chevron) };
         b.SetResourceReference(StyleProperty, "PD.Plain");
         void Show()
         {
             list.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-            chevron.Text = open ? PDGlyph.Down : PDGlyph.Right;
-            b.Named(title, open ? "Expanded" : "Collapsed");
+            chevron.Text = open ? PDGlyph.Up : PDGlyph.Down;
+            if (glyph is not null) circle.Child = new PDSign(role, glyph, 24, isNew && !open);
+            b.Named(title + (isNew && !open ? ", something new" : ""), open ? "Expanded" : "Collapsed");
         }
         b.Click += (_, _) => { open = !open; Show(); };
         Show();
         Children.Add(b);
         Children.Add(list);
+    }
+}
+
+/// <summary>A long list that scrolls: while there is a scroll bar, its strip at the right stays free of content.</summary>
+public sealed class PDScroll : ScrollViewer
+{
+    public PDScroll(FrameworkElement content)
+    {
+        (Content, VerticalScrollBarVisibility, Focusable) = (content, ScrollBarVisibility.Auto, false);
+        var margin = content.Margin;
+        // The bar lies over the content. Narrower content is never lower, so a bar that came does not go again because of this.
+        LayoutUpdated += (_, _) =>
+        {
+            var right = Math.Max(margin.Right, ComputedVerticalScrollBarVisibility == Visibility.Visible ? 14 : 0);
+            if (content.Margin.Right != right) content.Margin = new Thickness(margin.Left, margin.Top, right, margin.Bottom);
+        };
     }
 }
 
@@ -283,10 +309,13 @@ public sealed class PDRow : Border
 /// <summary>A box in a card for its next step: one line and the button that does it.</summary>
 public sealed class PDStepBox : Border
 {
-    public PDStepBox(string text, PDButton action)
+    public PDStepBox(string text, PDButton action) : this(PD.Text(text, PDFont.Body, wrap: true), action) { }
+
+    /// <param name="words">"First: <b>check the code</b>" (<see cref="PD.Runs"/>).</param>
+    public PDStepBox(UIElement words, PDButton action)
     {
         action.HorizontalAlignment = HorizontalAlignment.Left;
-        Child = PD.V(8, PD.Text(text, PDFont.Body, wrap: true), action);
+        Child = PD.V(8, words, action);
         Padding = new Thickness(12, 9, 12, 12);
         CornerRadius = new CornerRadius(PDRadius.Quote);
         SetResourceReference(BackgroundProperty, PDColor.Soft);

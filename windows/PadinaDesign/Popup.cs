@@ -121,7 +121,7 @@ public sealed class PDPopup
                 }
                 else if (b.Keeps) b.Run?.Invoke();
                 else answer(b.Run ?? (() => { }));
-            }, b.Text, b.Kind, small: true, glyph: b.Items is null ? b.Glyph : PDGlyph.Down) { Focusable = false };
+            }, b.Text, b.Kind, small: true, glyph: b.Glyph, menu: b.Items is not null) { Focusable = false };
             return (UIElement)button;
         })]);
 

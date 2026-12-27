@@ -332,11 +332,12 @@ public enum PDButtonKind { Quiet, Tinted, Filled, Danger, Plain, OnHero }
 public class PDButton : Button
 {
     private readonly PDButtonKind _kind;
-    private readonly bool _small;
+    private readonly bool _small, _menu;
 
-    public PDButton(string text, Action click, string tip, PDButtonKind kind = PDButtonKind.Quiet, bool small = false, string? glyph = null)
+    /// <param name="menu">It opens a menu: a small arrow after the words says so.</param>
+    public PDButton(string text, Action click, string tip, PDButtonKind kind = PDButtonKind.Quiet, bool small = false, string? glyph = null, bool menu = false)
     {
-        (_kind, _small) = (kind, small);
+        (_kind, _small, _menu) = (kind, small, menu);
         SetResourceReference(StyleProperty, "PD." + kind);
         if (small && kind is not (PDButtonKind.Plain or PDButtonKind.OnHero)) (Height, FontSize, Padding) = (26, 12.5, new Thickness(11, 0, 11, 1));
         Label(text, glyph);
@@ -350,8 +351,8 @@ public class PDButton : Button
     public void Label(string text, string? glyph = null)
     {
         AutomationProperties.SetName(this, text);
-        if (glyph is null) { Content = text; return; }
-        Content = PD.H(text.Length > 0 ? 7 : 0, Glyph(glyph, _small ? 12 : 13), text.Length > 0 ? new TextBlock { Text = text } : null);
+        if (glyph is null && !_menu) { Content = text; return; }
+        Content = PD.H(text.Length > 0 ? 7 : 0, glyph is null ? null : Glyph(glyph, _small ? 12 : 13), text.Length > 0 ? new TextBlock { Text = text } : null, _menu ? Glyph(PDGlyph.Down, 10) : null);
     }
 
     /// <summary>Only an icon: <paramref name="name"/> is its tooltip and what a screen reader says.</summary>
