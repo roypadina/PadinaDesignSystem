@@ -30,7 +30,7 @@ public sealed partial class PDPopup
         Detach(content.Sign);
         Detach(content.Pill);
         Detach(content.Line);
-        if (content.Look == PDPopupLook.Card) Detach(content.Body);
+        if (content.Look is PDPopupLook.Card or PDPopupLook.Island) Detach(content.Body);
 
         static void Detach(UIElement? element)
         {
@@ -77,6 +77,15 @@ public sealed partial class PDPopup
         var primary = capsule && doing is null ? c.Buttons.FirstOrDefault() : null;
         var actionRow = doing is null ? Actions(c, answer, menuOpen, plain, skip: primary is null ? 0 : 1) : null;
         var pinButton = capsule ? NoticeIcon(Pin, "Keep open", pin) : null;
+        if (c is { Look: PDPopupLook.Island, Body: { } own })
+        {
+            var top = PD.Fill(SourceTag(), right: PD.H(6, More(c), StatePill(c), NoticeIcon(PDGlyph.Close, "Close", close)));
+            // Not drawn, but there: what a screen reader hears when the notification comes.
+            heading.Height = 0;
+            var island = Surface(PD.V(0, top, heading, new Border { Child = own }.Margin(0, 3, 5), actionRow?.Margin(0, 11)), island: true, radius: IslandRadius);
+            island.Padding = new Thickness(16, 10, 11, 14);
+            return (island, heading, null);
+        }
         var source = PD.Fill(PD.H(6, SourceTag(), StatePill(c)),
             right: PD.H(4, More(c), pinButton, NoticeIcon(PDGlyph.Close, "Close", close)));
         var summary = c.Text.Length > 0 && doing is null ? PD.Said(c.Text, capsule ? PDFont.Meta : PDFont.Body,
@@ -106,7 +115,7 @@ public sealed partial class PDPopup
         {
             surface.Height = open ? double.NaN : 82;
             surface.MinHeight = open ? 112 : 82;
-            words.Margin(0, 12, 0, open ? 14 : 4);
+            words.Margin(0, open ? 12 : 10, 0, open ? 14 : 6);
             if (summary is not null) summary.TextWrapping = open ? TextWrapping.Wrap : TextWrapping.NoWrap;
             extra.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             var name = pinned ? "Unpin" : "Keep open";
@@ -263,6 +272,8 @@ public sealed record PDPopupGroupRow(FrameworkElement Sign, string Title, string
 {
     /// <summary>At the right of a closed row in place of the text: a number, a small bar.</summary>
     public FrameworkElement? Side { get; init; }
+    /// <summary>The same place in an open row: the number, when the small bar has become a large one below.</summary>
+    public FrameworkElement? OpenSide { get; init; }
     /// <summary>In an open row above the text.</summary>
     public FrameworkElement? Body { get; init; }
     /// <summary>Runs when the user closes this row; not when the whole group closes.</summary>
@@ -357,8 +368,7 @@ public sealed class PDPopupGroup
 
         private void ShowRows(int shown)
         {
-            // What holds the rows is measured again now, not after the next layout pass: the window takes its height from it.
-            for (FrameworkElement? e = _list; e is not null; e = e == this ? null : e.Parent as FrameworkElement) e.InvalidateMeasure();
+            MeasureFrom(_list);
             while (_list.Children.Count > shown) _list.Children.RemoveAt(_list.Children.Count - 1);
             while (_list.Children.Count < shown) _list.Children.Add(_rows[_list.Children.Count].Face);
             if (_makeCount is not null && _counted != _rows.Count)
@@ -374,6 +384,12 @@ public sealed class PDPopupGroup
                 _footer.Child = PD.Text(text, PDFont.Meta, PDColor.SecondaryInk).Margin(4);
         }
 
+        // What holds the rows is measured again now, not after the next layout pass: the window takes its height from it.
+        private void MeasureFrom(FrameworkElement part)
+        {
+            for (FrameworkElement? e = part; e is not null; e = e == this ? null : e.Parent as FrameworkElement) e.InvalidateMeasure();
+        }
+
         private void Toggle(Row row)
         {
             if (!row.Independent)
@@ -382,6 +398,7 @@ public sealed class PDPopupGroup
                 _expanded = row.Open ? null : row;
             }
             row.SetOpen(!row.Open);
+            foreach (var shown in _rows) MeasureFrom((FrameworkElement)shown.Face.Child);
             Changed?.Invoke();
         }
 
@@ -418,10 +435,15 @@ public sealed class PDPopupGroup
                 _title = PD.Said(content.Title, PDFont.Title).Tip(content.Title).Margin(8, 0, 8);
                 var words = new Grid();
                 words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
-                words.ColumnDefinitions.Add(new ColumnDefinition { Width = content.Side is null ? new GridLength(2, GridUnitType.Star) : GridLength.Auto });
+                words.ColumnDefinitions.Add(new ColumnDefinition { Width = content.Side is null && content.OpenSide is null ? new GridLength(2, GridUnitType.Star) : GridLength.Auto });
                 Grid.SetColumn(_summary, 1);
                 words.Children.Add(_title);
                 words.Children.Add(_summary);
+                if (content.OpenSide is { } openSide)
+                {
+                    Grid.SetColumn(openSide, 1);
+                    words.Children.Add(openSide);
+                }
                 _toggle = new PDButton("", () => toggle(this), "Show details", PDButtonKind.Plain)
                 {
                     Content = PD.Fill(words, left: content.Sign, right: _arrow), Padding = new Thickness(0), Height = 38,
@@ -437,7 +459,8 @@ public sealed class PDPopupGroup
             {
                 _details.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
                 _summary.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-                Grid.SetColumnSpan(_title, open ? 2 : 1);
+                if (_content.OpenSide is { } side) side.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                else Grid.SetColumnSpan(_title, open ? 2 : 1);
                 _arrow.Text = open ? PDGlyph.Up : PDGlyph.Down;
                 var action = open ? "Hide details" : "Show details";
                 _toggle.Named($"{action} for {_content.Title}. {_content.Text}", action).Tip(action);

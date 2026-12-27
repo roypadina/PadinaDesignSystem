@@ -38,6 +38,7 @@ public sealed record PDPopupContent(PDSign Sign, string Title)
     /// <summary>The state colour, for example Turn for a warning or Fix for a critical alert.</summary>
     public PDRole? Role { get; init; }
     /// <summary>An app's own content under the title in Card.</summary>
+    /// <remarks>In Island it stands in place of the sign, the title and the text, with the pill at the right above it; a screen reader still hears title and text.</remarks>
     public UIElement? Body { get; init; }
     /// <summary>Runs when the user clicks the notification itself, if it has no action buttons.</summary>
     public Action? Clicked { get; init; }

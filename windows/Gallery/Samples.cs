@@ -42,9 +42,14 @@ internal static class Samples
         ("popup-group", () => DockNotices(open: false), 420, 0, null),
         ("popup-group-open", () => DockNotices(open: true), 420, 0, null),
         ("popup-group-own", () => PDPopupGroup.MakeContent("", [
-            new(new PDPill("Warning", PDGlyph.Warning, PDRole.Turn, filled: true), "East dock", "Rises until 18:20", StartsOpen: true) { Side = Text("85 cm", PDFont.BodyStrong), Body = new PDCapsule { Height = 8, Width = 220, HorizontalAlignment = HorizontalAlignment.Left }.Color(Border.BackgroundProperty, PDColor.RoleCircle(PDRole.Turn)) },
+            new(new PDPill("Warning", PDGlyph.Warning, PDRole.Turn, filled: true), "East dock", "Rises until 18:20", StartsOpen: true) { Side = Text("85 cm", PDFont.BodyStrong), OpenSide = Text("85 cm", PDFont.BodyStrong), Body = new PDCapsule { Height = 8, Width = 220, HorizontalAlignment = HorizontalAlignment.Left }.Color(Border.BackgroundProperty, PDColor.RoleCircle(PDRole.Turn)) },
             new(new PDPill("Critical", PDGlyph.Important, PDRole.Fix, filled: true), "West dock with a rather long name for its row", "Over the edge") { Side = Text("112 cm", PDFont.BodyStrong) },
         ], n => new PDPill($"{n} alerts", PDGlyph.Important, PDRole.Fix)), 420, 0, null),
+        ("popup-island-body", () => PDPopup.MakeContent(new(new PDSign(PDRole.Turn, PDGlyph.Warning, 44), "East dock")
+        {
+            Look = PDPopupLook.Island, Role = PDRole.Turn, Text = "85 cm of 100 cm",
+            Body = V(6, Fill(Text("East dock", PDFont.Headline), right: Text("85 cm", PDFont.Page)), new PDCapsule { Height = 13, Width = 300, HorizontalAlignment = HorizontalAlignment.Left }.Color(Border.BackgroundProperty, PDColor.RoleCircle(PDRole.Turn))),
+        }), 420, 0, null),
         ("popup-body", DockMeter, 400, 0, null),
         ("emoji-cut", () => V(3, [.. Enumerable.Range(0, 16).Select(i => (UIElement)new Border { Width = 150 + i * 9, HorizontalAlignment = HorizontalAlignment.Left, Child = Text("✅ Saved 💾 and read 📖 today", PDFont.Body) })]).Margin(12, 12, 12, 12), 340, 0, null),
         ("settings-parts", () => V(16,
