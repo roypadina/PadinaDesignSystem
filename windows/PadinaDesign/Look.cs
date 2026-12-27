@@ -129,6 +129,11 @@ public static class PDLook
     /// <summary>For pictures: no motion.</summary>
     public static bool Still { get; set; }
 
+    private static readonly Dictionary<string, (uint Light, uint Dark)> Own = [];
+
+    /// <summary>A colour of the app's own that follows light and dark like the others: a priority, a brand. Before <see cref="Start"/>. A key that ends in "Ink" is for words and icons on another one.</summary>
+    public static void Add(string key, uint light, uint dark) => Own[key] = (light, dark);
+
     /// <summary>After light and dark changed: windows colour their title bars again.</summary>
     public static event Action? Changed;
 
@@ -196,6 +201,8 @@ public static class PDLook
         Set(PDColor.CircleInk, 0x2B3857, 0x2B3857);
         d[PDColor.Hero] = Frozen(new LinearGradientBrush(Rgb(dark ? 0x1C2540u : 0xCFE6FBu), Rgb(dark ? 0x443C5Cu : 0xFFE6D9u), 90));
 
+        foreach (var (key, (light, night)) in Own) Set(key, light, night);
+
         void Role(PDRole r, uint ink, uint inkDark, uint pill, uint pillDark, uint circle)
         {
             Set(PDColor.RoleInk(r), ink, inkDark);
@@ -232,6 +239,7 @@ public static class PDLook
         foreach (var k in new[] { PDColor.Accent, PDColor.AccentHover }) d[k] = SystemColors.HotTrackBrush;
         d[PDColor.SoftHover] = d["PD.HoverOnHero"] = page;
         d[PDColor.CircleInk] = onChosen;
+        foreach (var key in Own.Keys) d[key] = key.EndsWith("Ink", StringComparison.Ordinal) ? onChosen : chosen;
         foreach (var r in Enum.GetValues<PDRole>()) (d[PDColor.RoleInk(r)], d[PDColor.RolePill(r)], d[PDColor.RoleCircle(r)]) = (words, page, chosen);
         foreach (var m in Enum.GetValues<PDMark>()) (d[PDColor.MarkInk(m)], d[PDColor.MarkTile(m)], d[PDColor.MarkIcon(m)]) = (words, chosen, onChosen);
         return d;

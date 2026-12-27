@@ -188,7 +188,7 @@ public sealed class PDRow : Border
     {
         CornerRadius = new CornerRadius(PDRadius.Card);
         BorderThickness = new Thickness(1);
-        Padding = new Thickness(13, 11, 11, 11);
+        Padding = new Thickness(13, 9, 11, 10);
         SetResourceReference(BackgroundProperty, PDColor.Surface);
         SetResourceReference(BorderBrushProperty, PDColor.Stroke);
 
@@ -202,13 +202,13 @@ public sealed class PDRow : Border
         }
         if (over.Length > 0 || when.Length == 0) top.Children.Add(name);
         if (line is not null) top.Children.Add(line);
-        var words = PD.V(8, top);
+        var words = PD.V(7, top);
         var pills = status?.ToList() ?? [];
         if (pills.Count > 0) words.Children.Add(new PDFlow(6, [.. pills]));
         if (details is not null) words.Children.Add(details);
         var buttons = actions?.ToList() ?? [];
         if (buttons.Count > 0 || trailing is not null) words.Children.Add(PD.Fill(new PDFlow(6, [.. buttons]) { VerticalAlignment = VerticalAlignment.Center }, right: trailing));
-        Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 1, 12, 0) });
+        Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 2, 12, 0) });
 
         MouseLeftButtonUp += (_, e) =>
         {
@@ -231,7 +231,7 @@ public sealed class PDRow : Border
         set
         {
             BorderThickness = new Thickness(value ? 2 : 1);
-            Padding = value ? new Thickness(12, 10, 10, 10) : new Thickness(13, 11, 11, 11);
+            Padding = value ? new Thickness(12, 8, 10, 9) : new Thickness(13, 9, 11, 10);
             SetResourceReference(BorderBrushProperty, value ? PDColor.Accent : PDColor.Stroke);
         }
     }

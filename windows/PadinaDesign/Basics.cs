@@ -338,7 +338,7 @@ public class PDButton : Button
     {
         (_kind, _small) = (kind, small);
         SetResourceReference(StyleProperty, "PD." + kind);
-        if (small && kind is not (PDButtonKind.Plain or PDButtonKind.OnHero)) (Height, FontSize, Padding) = (28, 13, new Thickness(12, 0, 12, 1));
+        if (small && kind is not (PDButtonKind.Plain or PDButtonKind.OnHero)) (Height, FontSize, Padding) = (27, 13, new Thickness(12, 0, 12, 1));
         Label(text, glyph);
         this.Tip(tip);
         AutomationProperties.SetHelpText(this, tip);

@@ -62,6 +62,15 @@ public class PDWindow : Window
         w.ShowDialog();
         return ok;
     }
+
+    /// <summary>Something to read, and OK.</summary>
+    public static void Tell(Window? owner, string title, string text)
+    {
+        PDWindow? w = null;
+        var ok = new PDButton("OK", () => w!.Close(), "Close (Enter)", PDButtonKind.Filled) { IsDefault = true, IsCancel = true };
+        w = new PDWindow(PDLook.AppName, new PDSetupSheet(title, text, null, [ok]), 460) { Owner = owner };
+        w.ShowDialog();
+    }
 }
 
 /// <summary>The panel over the tray: no title bar, at the screen's lower right corner like Windows' own; a click anywhere else, Escape or another window closes it.</summary>
@@ -188,7 +197,7 @@ public static class PDPicture
     public static void Save(FrameworkElement content, string path, double width, double height = 0, double scale = 2, string? title = null, bool rounded = false)
     {
         PDLook.Still = true;
-        FrameworkElement all = title is null ? content : PD.Fill(content, top: Bar(title));
+        FrameworkElement all = title is null ? content : PD.Fill(content, top: Bar(title, height > 0));
         var root = new Border { Child = all, Width = width, UseLayoutRounding = true };
         if (height > 0) root.Height = height;
         root.SetResourceReference(Border.BackgroundProperty, PDColor.Window);
@@ -211,9 +220,9 @@ public static class PDPicture
         png.Save(file);
     }
 
-    private static Border Bar(string title)
+    private static Border Bar(string title, bool resizes)
     {
-        var buttons = PD.H(0, new[] { "\uE921", "\uE922", "\uE8BB" }.Select(g => (UIElement)new Border { Width = 46, Child = PD.Icon(g, 10) }).ToArray());
+        var buttons = PD.H(0, (resizes ? new[] { "\uE921", "\uE922", "\uE8BB" } : ["\uE8BB"]).Select(g => (UIElement)new Border { Width = 46, Child = PD.Icon(g, 10) }).ToArray());
         var icon = PDLook.AppIcon is null ? null : new Image { Source = PDLook.AppIcon, Width = 16, Height = 16 }.Margin(12, 0, 8);
         return new Border { Height = 32, Child = PD.Fill(PD.Text(title, PDFont.Small), left: icon, right: buttons) }.Color(Border.BackgroundProperty, PDColor.HeroTop);
     }

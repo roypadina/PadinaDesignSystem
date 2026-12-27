@@ -187,7 +187,7 @@
             <Border x:Name="Edge" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" />
             <Border x:Name="Focus" BorderBrush="{DynamicResource PD.Accent}" BorderThickness="2" CornerRadius="7" Visibility="Collapsed" />
             <TextBlock x:Name="Hint" Text="{Binding Path=(pd:PDHint.Text), RelativeSource={RelativeSource TemplatedParent}}" Margin="{TemplateBinding Padding}" Foreground="{DynamicResource PD.SecondaryInk}"
-                       Opacity="0.85" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" IsHitTestVisible="False" Visibility="Collapsed" TextTrimming="CharacterEllipsis" TextWrapping="{TemplateBinding TextWrapping}" />
+                       FontFamily="{StaticResource PD.TextFont}" Opacity="0.85" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" IsHitTestVisible="False" Visibility="Collapsed" TextTrimming="CharacterEllipsis" TextWrapping="{TemplateBinding TextWrapping}" />
             <ScrollViewer x:Name="PART_ContentHost" Margin="-2,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False" Background="Transparent" />
           </Grid>
           <ControlTemplate.Triggers>
