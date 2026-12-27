@@ -1,10 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace PadinaDesign;
@@ -28,9 +29,16 @@ public sealed record PDPopupButton(string Text, Action? Run = null, PDButtonKind
 /// <summary>What a notification says. Only the sign and the title are needed.</summary>
 public sealed record PDPopupContent(PDSign Sign, string Title)
 {
+    public PDPopupLook Look { get; init; } = PDPopupLook.Card;
+    /// <summary>The state colour, for example Turn for a warning or Fix for a critical alert.</summary>
+    public PDRole? Role { get; init; }
+    /// <summary>An app's own content under the title in Card.</summary>
+    public UIElement? Body { get; init; }
+    /// <summary>Runs when the user clicks the notification itself, if it has no action buttons.</summary>
+    public Action? Clicked { get; init; }
     /// <summary>One or two lines under the title, from outside or the app's own.</summary>
     public string Text { get; init; } = "";
-    /// <summary>"Approval · claude · folder": the kind first in its mark's colour (<see cref="PD.Runs"/>).</summary>
+    /// <summary>"Request · from the dock": the kind first in its mark's colour (<see cref="PD.Runs"/>).</summary>
     public UIElement? Line { get; init; }
     /// <summary>A small code or id under it.</summary>
     public string Code { get; init; } = "";
@@ -45,31 +53,68 @@ public sealed record PDPopupContent(PDSign Sign, string Title)
 }
 
 /// <summary>A notification at the lower right of the primary work area. It leaves keyboard focus with the user's current window.</summary>
-public sealed class PDPopup
+public sealed partial class PDPopup
 {
-    private const double Width = 400, Edge = 12, Gap = 10;
+    private const double CardWidth = 400, NoticeWidth = 420, Edge = 12, Gap = 10;
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), Motion = TimeSpan.FromMilliseconds(250);
     private static readonly List<PDPopup> Popups = [];
     private static DispatcherTimer? _check;
+    private static PDPopup? _preview;
+    private static bool _held;
+    private static DispatcherOperation? _layout;
 
     private readonly FrameworkElement _content;
     private readonly TextBlock _announcement;
     private readonly Action<PDPopupCloseReason>? _closed;
     private readonly DispatcherTimer? _timer;
+    private readonly Action<bool, bool>? _expand;
+    private readonly bool _card;
+    private readonly PDPopupGroup.GroupView? _group;
+    private Action? _releasePreview;
     private Window? _window;
     private TimeSpan _remaining;
     private long _started;
-    private bool _finished, _menuOpen;
+    private bool _shown, _hovered, _menuOpen, _pinned;
 
-    private PDPopup(PDPopupContent content, int seconds, Action<PDPopupCloseReason>? closed)
+    internal bool Finished { get; private set; }
+    internal bool PointerOver => _hovered;
+    private bool Holding => _shown && (_hovered || _menuOpen);
+    private bool CanRun => _shown && !Finished && !_held && !_pinned;
+
+    internal static (Rect WorkArea, Action<PDPopup, FrameworkElement, Rect> Place)? Offscreen { get; set; }
+    internal TimeSpan? TimerInterval => _timer is { IsEnabled: true } timer ? timer.Interval : null;
+
+    private PDPopup(PDPopupContent? content, int seconds, Action<PDPopupCloseReason>? closed, PDPopupGroup.GroupView? group = null)
     {
         (_closed, _remaining) = (closed, TimeSpan.FromSeconds(seconds));
-        (_content, _announcement) = Card(content, () => Finish(PDPopupCloseReason.Dismissed), action => Finish(PDPopupCloseReason.Answered, action), open => _menuOpen = open);
+        _group = group;
+        _card = content?.Look == PDPopupLook.Card;
+        if (content is not null)
+        {
+            (_content, _announcement, _expand) = MakeView(content, false, Dismiss,
+                action => Finish(PDPopupCloseReason.Answered, action), MenuOpen, Pin);
+            if (content.Buttons.Count == 0)
+            {
+                var pressed = false;
+                _content.Cursor = Cursors.Hand;
+                _content.MouseLeftButtonDown += (_, _) => pressed = true;
+                _content.MouseLeave += (_, _) => pressed = false;
+                _content.MouseLeftButtonUp += (_, e) =>
+                {
+                    if (!pressed) return;
+                    pressed = false;
+                    e.Handled = true;
+                    Finish(content.Clicked is null ? PDPopupCloseReason.Dismissed : PDPopupCloseReason.Answered, content.Clicked);
+                };
+            }
+        }
+        else (_content, _announcement) = (group!, group!.Heading);
         if (seconds == 0) return;
         _timer = new DispatcherTimer(DispatcherPriority.Background);
         _timer.Tick += (_, _) =>
         {
             Pause();
-            if (_window?.IsMouseOver == true || _menuOpen) return;
+            if (!CanRun) return;
             if (_remaining <= TimeSpan.Zero) Finish(PDPopupCloseReason.TimedOut);
             else Resume();
         };
@@ -80,8 +125,42 @@ public sealed class PDPopup
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
+        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
         var popup = new PDPopup(content, seconds, closed);
+        Enqueue(popup);
+        return popup;
+    }
+
+    /// <summary>Shows a sample by itself until it closes, another preview replaces it, or a real notification arrives.</summary>
+    public static PDPopup Preview(PDPopupContent content, int seconds)
+    {
+        Application.Current.Dispatcher.VerifyAccess();
+        ArgumentOutOfRangeException.ThrowIfNegative(seconds);
+        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
+        var popup = new PDPopup(content, seconds, null) { _releasePreview = () => ReleasePreviewElements(content) };
+        _preview = popup;
+        StartLayout();
+        return popup;
+    }
+
+    internal static PDPopup ShowGroup(PDPopupGroup.GroupView group, int seconds, Action<PDPopupCloseReason>? closed)
+    {
+        Application.Current.Dispatcher.VerifyAccess();
+        ArgumentOutOfRangeException.ThrowIfNegative(seconds);
+        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
+        var popup = new PDPopup(null, seconds, closed, group);
+        Enqueue(popup);
+        return popup;
+    }
+
+    private static void Enqueue(PDPopup popup)
+    {
         Popups.Add(popup);
+        StartLayout();
+    }
+
+    private static void StartLayout()
+    {
         if (_check is null)
         {
             _check = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
@@ -89,7 +168,6 @@ public sealed class PDPopup
         }
         _check.Start();
         Reflow();
-        return popup;
     }
 
     /// <summary>Closes a visible or queued notification on the app's UI thread.</summary>
@@ -99,90 +177,103 @@ public sealed class PDPopup
         Finish(PDPopupCloseReason.AppClosed);
     }
 
-    /// <summary>The card without its window, for pictures.</summary>
-    public static FrameworkElement MakeContent(PDPopupContent content) => Card(content, () => { }, _ => { }, _ => { }).Content;
+    /// <summary>The notification without its window, for pictures.</summary>
+    public static FrameworkElement MakeContent(PDPopupContent content) => MakeContent(content, expanded: false);
 
-    private static (FrameworkElement Content, TextBlock Announcement) Card(PDPopupContent c, Action close, Action<Action> answer, Action<bool> menuOpen)
+    /// <summary>Draws a Capsule open when <paramref name="expanded"/> is true.</summary>
+    public static FrameworkElement MakeContent(PDPopupContent content, bool expanded) =>
+        MakeView(content, expanded, () => { }, _ => { }, _ => { }, () => { }).Content;
+
+    internal void Dismiss() => Finish(PDPopupCloseReason.Dismissed);
+
+    internal static void ScheduleReflow()
     {
-        var heading = PD.Said(c.Title, PDFont.Headline with { Size = 17 }, lines: 2).Heading(2).Named(c.Text.Length == 0 ? c.Title : $"{c.Title}. {c.Text}");
-        AutomationProperties.SetLiveSetting(heading, AutomationLiveSetting.Polite);
-        var words = PD.V(2, heading, c.Text.Length > 0 ? PD.Said(c.Text, PDFont.Body, lines: 3) : null, c.Line, c.Code.Length > 0 ? PD.Text(c.Code, PDFont.Code, PDColor.SecondaryInk).Tip(c.Code) : null);
-        if (c.Note.Length > 0) words.Children.Add(PD.Box(PD.Text(c.Note, PDFont.Meta, wrap: true), PDColor.Soft, PDRadius.Quote, 11, 7).Margin(0, 6));
-
-        var row = new PDFlow(7, [.. c.Buttons.Select(b =>
-        {
-            PDButton? button = null;
-            button = new PDButton(b.Text, () =>
-            {
-                if (b.Items is { } items)
-                {
-                    menuOpen(true);
-                    PDMenu.Below(button!, items.Select(i => i is { Run: { } run } ? i with { Run = () => answer(run) } : i), closed: () => menuOpen(false));
-                }
-                else if (b.Keeps) b.Run?.Invoke();
-                else answer(b.Run ?? (() => { }));
-            }, b.Text, b.Kind, small: true, glyph: b.Glyph, menu: b.Items is not null) { Focusable = false };
-            return (UIElement)button;
-        })]);
-
-        var closeButton = PDButton.OnlyIcon(PDGlyph.Close, "Close", close, PDButtonKind.OnHero, 12);
-        closeButton.Focusable = false;
-        (closeButton.Width, closeButton.Height) = (28, 26);
-        var source = PD.Fill(PD.H(8, PDLook.AppIcon is { } icon ? new Image { Source = icon, Width = 16, Height = 16 } : null, PD.Text(PDLook.AppName, PDFont.Meta, PDColor.SecondaryInk), c.Pill),
-            right: PD.H(6, c.More.Length > 0 ? PD.Text(c.More, PDFont.Meta, PDColor.SecondaryInk) : null, closeButton));
-        var body = PD.Fill(words, left: new Border { Child = c.Sign, Margin = new Thickness(0, 3, 13, 0) });
-        var card = PD.Box(PD.V(0, source, body.Margin(0, 4), c.Buttons.Count > 0 ? row.Margin(0, 12) : null), PDColor.Hero, 0);
-        card.Padding = new Thickness(15, 9, 11, 14);
-        card.UseLayoutRounding = true;
-        return (card, heading);
+        var dispatcher = Application.Current?.Dispatcher;
+        if (_layout is { Status: DispatcherOperationStatus.Pending } || dispatcher is null || dispatcher.HasShutdownStarted) return;
+        _layout = dispatcher.InvokeAsync(Reflow, DispatcherPriority.Background);
     }
 
     private static void Reflow()
     {
-        if (Popups.Count == 0 || Application.Current is not { } app || app.Dispatcher.HasShutdownStarted) return;
-        var room = SystemParameters.WorkArea;
-        var width = Math.Max(0, Math.Min(Width, room.Width - 2 * Edge));
-        var available = room.Height - 2 * Edge;
-        var heights = new List<double>();
-        double used = 0;
+        if (Application.Current is not { } app || app.Dispatcher.HasShutdownStarted) return;
         bool? accepts = null;
-        foreach (var popup in Popups)
+        var showPreview = _preview is { } preview && (preview._shown || (accepts ??= Offscreen is not null || AcceptsNotifications()));
+        IReadOnlyList<PDPopup> stack = showPreview ? [_preview!] : Popups;
+        if (stack.Count == 0) return;
+        var room = Offscreen?.WorkArea ?? SystemParameters.WorkArea;
+        var available = room.Height - 2 * Edge;
+        var sizes = new List<Size>();
+        double used = 0;
+        foreach (var popup in stack)
         {
-            if (width == 0 || popup._window?.IsVisible != true && !(accepts ??= AcceptsNotifications())) break;
+            var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, room.Width - 2 * Edge));
+            var gap = sizes.Count == 0 ? 0 : Gap;
+            var space = available - used - gap;
+            if (width == 0 || space <= 0 || !popup._shown && !(accepts ??= Offscreen is not null || AcceptsNotifications())) break;
+            popup._group?.Fit(width, space);
             popup._content.Measure(new Size(width, double.PositiveInfinity));
             var height = Math.Ceiling(popup._content.DesiredSize.Height);
-            var next = used + (heights.Count == 0 ? 0 : Gap) + height;
-            if (next > available) break;
-            used = next;
-            heights.Add(height);
+            if (height > space) break;
+            used += gap + height;
+            sizes.Add(new Size(width, height));
         }
 
         // Keep arrival order when space runs out, and give a hidden popup its remaining time when it returns.
-        for (var i = heights.Count; i < Popups.Count; i++)
-        {
-            Popups[i]._window?.Hide();
-            Popups[i].Pause();
-        }
+        if (showPreview && sizes.Count > 0)
+            foreach (var popup in Popups) popup.Hide();
+        for (var i = sizes.Count; i < stack.Count; i++) stack[i].Hide();
+
         var top = room.Bottom - Edge - used;
-        for (var i = 0; i < heights.Count; i++)
+        for (var i = 0; i < sizes.Count; i++)
         {
-            Popups[i].Place(room.Right - Edge - width, top, width, heights[i]);
-            top += heights[i] + Gap;
+            var size = sizes[i];
+            stack[i].Place(room.Right - Edge - size.Width, top, size.Width, size.Height);
+            top += size.Height + Gap;
         }
+        UpdateTimers();
     }
 
     private void Place(double left, double top, double width, double height)
     {
+        if (Offscreen is { } offscreen)
+        {
+            _shown = true;
+            offscreen.Place(this, _content, new Rect(left, top, width, height));
+            return;
+        }
         var window = _window ??= MakeWindow();
         (window.Left, window.Top, window.Width, window.Height) = (left, top, width, height);
         if (window.IsVisible) return;
+        _shown = true;
+        var slide = PDLook.Motion;
+        if (slide) window.Left += width + Edge;
         window.Show();
-        Resume();
+        if (slide)
+        {
+            var enter = new DoubleAnimation(window.Left, left, Motion) { DecelerationRatio = 1 };
+            enter.Completed += (_, _) =>
+            {
+                if (!_shown) return;
+                window.BeginAnimation(Window.LeftProperty, null);
+            };
+            window.BeginAnimation(Window.LeftProperty, enter);
+            window.Left = left;
+        }
         window.Dispatcher.InvokeAsync(() =>
         {
-            if (window.IsVisible)
+            if (_shown)
                 UIElementAutomationPeer.CreatePeerForElement(_announcement)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }, DispatcherPriority.Loaded);
+    }
+
+    private void Hide()
+    {
+        if (!_shown) return;
+        (_shown, _hovered, _menuOpen) = (false, false, false);
+        _window?.Hide();
+        _window?.BeginAnimation(Window.LeftProperty, null);
+        _expand?.Invoke(_pinned, _pinned);
+        Pause();
     }
 
     private Window MakeWindow()
@@ -191,10 +282,11 @@ public sealed class PDPopup
         {
             Title = PDLook.AppName, Content = _content, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.Manual, ShowActivated = false, ShowInTaskbar = false, Topmost = true,
-            Focusable = false, UseLayoutRounding = true,
-        }.Color(Window.BackgroundProperty, PDColor.Hero);
+            Focusable = false, UseLayoutRounding = true, AllowsTransparency = !_card, Background = null,
+        }.Named(PDLook.AppName);
+        if (_card) window.Color(Window.BackgroundProperty, PDColor.Hero);
         window.FontFamily = PDFont.TextFamily;
-        window.FontSize = 14;
+        window.FontSize = PDFont.Body.Size;
         void Paint() => Native.Rounded(window);
         window.SourceInitialized += (_, _) =>
         {
@@ -202,23 +294,89 @@ public sealed class PDPopup
             var handle = new WindowInteropHelper(window).Handle;
             _ = SetWindowLongW(handle, ExtendedStyle, GetWindowLongW(handle, ExtendedStyle) | NoActivate | ToolWindow);
             HwndSource.FromHwnd(handle)?.AddHook(MouseActivate);
-            Paint();
-            PDLook.Changed += Paint;
+            if (_card)
+            {
+                Paint();
+                PDLook.Changed += Paint;
+            }
         };
-        window.MouseEnter += (_, _) => Pause();
-        window.MouseLeave += (_, _) => Resume();
+        window.MouseEnter += (_, _) => Hover(true);
+        window.MouseLeave += (_, _) => Hover(false);
+        window.PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
         window.Closed += (_, _) =>
         {
             PDLook.Changed -= Paint;
             _window = null;
+            ReleasePreview();
             Finish(PDPopupCloseReason.AppClosed);
         };
         return window;
     }
 
+    internal void Hover(bool inside)
+    {
+        if (!_shown || Finished || _hovered == inside) return;
+        _hovered = inside;
+        UpdateTimers();
+        UpdateCapsule();
+    }
+
+    private void MenuOpen(bool open)
+    {
+        _menuOpen = open;
+        UpdateTimers();
+        UpdateCapsule();
+    }
+
+    private void Pin()
+    {
+        if (Finished) return;
+        _pinned = !_pinned;
+        if (!_pinned) AllowReadingTime();
+        UpdateTimers();
+        UpdateCapsule();
+    }
+
+    private void UpdateCapsule()
+    {
+        if (_expand is null || Finished) return;
+        _expand(_hovered || _pinned || _menuOpen, _pinned);
+        ScheduleReflow();
+    }
+
+    private static void UpdateTimers()
+    {
+        var held = Popups.Any(p => p.Holding) || _preview?.Holding == true;
+        var released = _held && !held;
+        _held = held;
+        foreach (var popup in Popups) Update(popup);
+        if (_preview is { } preview) Update(preview);
+
+        void Update(PDPopup popup)
+        {
+            if (released) popup.AllowReadingTime();
+            if (popup.CanRun) popup.Resume();
+            else popup.Pause();
+        }
+    }
+
+    /// <summary>At least this many seconds from now.</summary>
+    internal void Extend(int seconds)
+    {
+        if (_timer is null || Finished) return;
+        Pause();
+        if (_remaining < TimeSpan.FromSeconds(seconds)) _remaining = TimeSpan.FromSeconds(seconds);
+        if (CanRun) Resume();
+    }
+
+    private void AllowReadingTime()
+    {
+        if (_remaining < Grace) _remaining = Grace;
+    }
+
     private void Resume()
     {
-        if (_finished || _timer is not { IsEnabled: false } || _window is not { IsVisible: true, IsMouseOver: false }) return;
+        if (_timer is not { IsEnabled: false }) return;
         _timer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_remaining.TotalMilliseconds, 0, int.MaxValue));
         _started = Stopwatch.GetTimestamp();
         _timer.Start();
@@ -231,20 +389,61 @@ public sealed class PDPopup
         _remaining -= Stopwatch.GetElapsedTime(_started);
     }
 
-    private void Finish(PDPopupCloseReason reason, Action? answer = null)
+    private void Finish(PDPopupCloseReason reason, Action? answer = null, bool animate = true)
     {
-        if (_finished) return;
-        _finished = true;
+        if (Finished) return;
+        Finished = true;
         Pause();
+        if (_preview == this) _preview = null;
+        else Popups.Remove(this);
+        _shown = false;
         try { answer?.Invoke(); }
         finally
         {
-            Popups.Remove(this);
-            _window?.Close();
-            if (Popups.Count == 0) _check?.Stop();
-            else _content.Dispatcher.InvokeAsync(Reflow, DispatcherPriority.Background);
+            CloseWindow(animate);
+            UpdateTimers();
+            if (Popups.Count == 0 && _preview is null) _check?.Stop();
+            else ScheduleReflow();
             _closed?.Invoke(reason);
         }
+    }
+
+    private void CloseWindow(bool animate)
+    {
+        if (_window is not { } window)
+        {
+            ReleasePreview();
+            return;
+        }
+        if (!animate || !window.IsVisible || !PDLook.Motion || window.Dispatcher.HasShutdownStarted)
+        {
+            window.Close();
+            return;
+        }
+        _content.IsHitTestVisible = false;
+        var handle = new WindowInteropHelper(window).Handle;
+        const int ExtendedStyle = -20, Layered = 0x80000, PassThrough = 0x20;
+        _ = SetWindowLongW(handle, ExtendedStyle, GetWindowLongW(handle, ExtendedStyle) | Layered | PassThrough);
+        var fade = new DoubleAnimation(1, 0, Motion);
+        fade.Completed += (_, _) => { if (_window == window) window.Close(); };
+        if (!_card) window.BeginAnimation(UIElement.OpacityProperty, fade);
+        else
+        {
+            // The original Card has a native frame. Fade its HWND along with the card.
+            fade.CurrentTimeInvalidated += (sender, _) =>
+            {
+                if (_window != window || sender is not AnimationClock { CurrentProgress: double progress }) return;
+                const uint UseAlpha = 2;
+                SetLayeredWindowAttributes(handle, 0, (byte)Math.Round(255 * (1 - progress)), UseAlpha);
+            };
+            window.ApplyAnimationClock(UIElement.OpacityProperty, fade.CreateClock());
+        }
+    }
+
+    private void ReleasePreview()
+    {
+        _releasePreview?.Invoke();
+        _releasePreview = null;
     }
 
     private static bool AcceptsNotifications()
@@ -266,6 +465,10 @@ public sealed class PDPopup
 
     [DllImport("user32.dll")]
     private static extern int SetWindowLongW(nint hwnd, int index, int value);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
 
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);

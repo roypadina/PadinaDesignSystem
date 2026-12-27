@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -94,7 +95,139 @@ internal static class Checks
         rows.Press(Key.Home);
         Wait();
         Is("Home shows the whole header", 0.0, list.Offset);
+        Popups(Is);
+        SettingsList(Is);
         return failed;
+    }
+
+    private static void Popups(Action<string, object?, object?> isEqual)
+    {
+        var placed = new Dictionary<PDPopup, (FrameworkElement View, Rect Bounds)>();
+        PDPopup.Offscreen = (new Rect(0, 0, 1024, 768), (popup, view, bounds) => placed[popup] = (view, bounds));
+        PDPopupContent Notice(PDPopupLook look = PDPopupLook.Card) =>
+            new(new PDSign(PDRole.Turn, PDGlyph.Warning, 44), "Check the mooring") { Look = look, Text = "The line is loose." };
+        PDPopupGroupRow Row(string title) => new(new PDSign(PDRole.News, PDGlyph.Inbox, 26), title, "Ready to collect.");
+        void Wait() => Application.Current.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        IEnumerable<PDButton> Buttons(DependencyObject root) =>
+            LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(child => child is PDButton button ? [button] : Buttons(child));
+        PDButton? FindButton(FrameworkElement view, string name) => Buttons(view).FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+        void Click(FrameworkElement view, string name) =>
+            (FindButton(view, name) ?? throw new InvalidOperationException($"Missing button: {name}")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            var first = PDPopup.Show(Notice(), 1);
+            var second = PDPopup.Show(Notice(), 30);
+            first.Hover(true);
+            isEqual("hover pauses both notification timers", true, first.TimerInterval is null && second.TimerInterval is null);
+            second.Hover(true);
+            first.Hover(false);
+            isEqual("moving off one while over another keeps both paused", true, first.TimerInterval is null && second.TimerInterval is null);
+            second.Hover(false);
+            isEqual("hover gives the first notification at least two seconds", TimeSpan.FromSeconds(2), first.TimerInterval);
+            isEqual("hover preserves the second notification’s longer time", true, second.TimerInterval > TimeSpan.FromSeconds(2));
+            first.Close();
+            second.Close();
+            placed.Clear();
+
+            var group = PDPopupGroup.Show("Collections", [Row("Rope")]);
+            var shown = placed.Single();
+            group.Add(Row("Paint"));
+            Wait();
+            var grown = placed[shown.Key];
+            isEqual("adding a row grows the shown group", true, grown.Bounds.Height > shown.Value.Bounds.Height);
+            isEqual("a growing group keeps its lower edge", shown.Value.Bounds.Bottom, grown.Bounds.Bottom);
+            isEqual("the added row has its own close action", true, FindButton(grown.View, "Close Paint") is not null);
+            for (var i = 1; i <= 4; i++) group.Add(Row($"Buoy {i}"));
+            Wait();
+            isEqual("the sixth group row goes under more", null, FindButton(grown.View, "Close Buoy 4"));
+            Click(grown.View, "Close Rope");
+            Wait();
+            isEqual("closing a row brings in the next one", true, FindButton(grown.View, "Close Buoy 4") is not null);
+            group.Close();
+
+            var capsule = Notice(PDPopupLook.Capsule);
+            var previous = PDPopup.Preview(capsule, 4);
+            var preview = PDPopup.Preview(capsule, 4);
+            isEqual("a new preview replaces the previous one", true, previous.Finished);
+            var real = PDPopup.Show(capsule, 1);
+            isEqual("a real notification ends the preview", true, preview.Finished);
+            var collapsed = placed[real].Bounds.Height;
+            real.Hover(true);
+            Click(placed[real].View, "Keep open");
+            real.Hover(false);
+            Wait();
+            isEqual("a pinned Capsule stays open after hover", true, placed[real].Bounds.Height > collapsed);
+            isEqual("a pinned Capsule has no running timer", null, real.TimerInterval);
+            Click(placed[real].View, "Close");
+            isEqual("the close button dismisses a pinned Capsule", true, real.Finished);
+        }
+        finally
+        {
+            foreach (var popup in placed.Keys) popup.Close();
+            PDPopup.Offscreen = null;
+        }
+    }
+
+    private static void SettingsList(Action<string, object?, object?> isEqual)
+    {
+        var selections = 0;
+        var signs = 0;
+        var opened = "";
+        var menus = "";
+        var moves = new List<(string Id, int Index)>();
+        var list = new PDList("Folders", _ => selections++, "Add a folder", () => { }, "Remove this folder", _ => { },
+            moved: (id, index) => moves.Add((id, index)), opened: id => opened += id,
+            menu: id => { menus += id; return []; });
+        var pill = new PDPill("Ready", PDGlyph.Check, PDRole.Ready);
+        var first = new PDListItem("a", "Garden", Pill: pill, Sign: () => { signs++; return new PDSign(PDMark.Circle, PDGlyph.Folder); });
+        var second = new PDListItem("b", "בית ספר", Said: true);
+        var third = new PDListItem("c", "Workshop");
+        var box = ((DockPanel)list.Child).Children.OfType<Grid>().Single().Children.OfType<ListBox>().Single();
+        list.Set([first, second, third], "b");
+        var chosen = box.SelectedItem;
+        list.Set([first with { }, second, third], "b");
+        isEqual("an unchanged list keeps its rows", 1, signs);
+        isEqual("an unchanged list keeps the selected container", chosen, box.SelectedItem);
+        list.Set([first with { Side = "Local" }, second with { Text = "Shared" }, third]);
+        isEqual("a changed list keeps the selection by id", "b", list.Selected);
+        isEqual("changed content keeps the selected container", chosen, box.SelectedItem);
+        isEqual("a changed row refreshes its sign", 2, signs);
+        isEqual("the selected row updates its help", "Shared", AutomationProperties.GetHelpText((ListBoxItem)chosen));
+        isEqual("Set does not call selected", 0, selections);
+
+        list.Press(Key.Up, ModifierKeys.Alt);
+        isEqual("Alt+Up moves the row to the first position", ("b", 0), moves.LastOrDefault());
+        isEqual("Alt+Up keeps the selection", 0, box.SelectedIndex);
+        list.Press(Key.Up, ModifierKeys.Alt);
+        isEqual("Alt+Up at the top keeps the order", 1, moves.Count);
+        list.Press(Key.Down, ModifierKeys.Alt);
+        isEqual("Alt+Down moves the same row back", ("b", 1), moves.LastOrDefault());
+        isEqual("Alt+Down keeps the selected container", chosen, box.SelectedItem);
+        isEqual("reorder does not call selected", 0, selections);
+
+        list.Press(Key.F2);
+        list.Press(Key.Enter);
+        isEqual("F2 and Enter both open the selected row", "bb", opened);
+        list.Press(Key.Apps);
+        list.Press(Key.F10, ModifierKeys.Shift);
+        isEqual("Menu and Shift+F10 ask for the selected row's menu", "bb", menus);
+
+        var folders = Enumerable.Range(1, 60).Select(i => new PDListItem($"folder-{i}", $"Folder {i}")).ToArray();
+        list.Set(folders, folders[0].Id);
+        using var source = new HwndSource(new HwndSourceParameters("list check") { Width = 320, Height = 260, WindowStyle = unchecked((int)0x80000000), PositionX = -32000, PositionY = -32000 })
+        {
+            RootVisual = new Border { Child = list, Width = 320, Height = 260 }
+        };
+        void Wait() => list.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Wait();
+        var scroll = (ScrollViewer)box.Template.FindName("PART_ScrollViewer", box);
+        scroll.ScrollToVerticalOffset(160);
+        Wait();
+        isEqual("the list scrolls", 160.0, scroll.VerticalOffset);
+        folders[0] = folders[0] with { Title = "Archive" };
+        list.Set(folders);
+        Wait();
+        isEqual("Set keeps the scroll position when a row changes", 160.0, scroll.VerticalOffset);
     }
 
     private static IEnumerable<PDRow> All(DependencyObject from) => LogicalTreeHelper.GetChildren(from).OfType<DependencyObject>().SelectMany(c => c is PDRow r ? [r] : All(c));

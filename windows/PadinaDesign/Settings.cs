@@ -1,7 +1,9 @@
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -666,22 +668,46 @@ public sealed class PDNothing : Border
     }
 }
 
-/// <summary>A row of a <see cref="PDList"/>: a glyph (grey while off), a title and up to two lines about it.</summary>
-public sealed record PDListItem(string Id, string Title, string Text = "", string? Glyph = null, bool Off = false);
+/// <summary>A row of a <see cref="PDList"/>. Sign makes a fresh visual in place of Glyph. Said gives the title its own writing direction.</summary>
+public sealed record PDListItem(string Id, string Title, string Text = "", string? Glyph = null, bool Off = false,
+    string Side = "", PDPill? Pill = null, Func<UIElement?>? Sign = null, bool Said = false)
+{
+    public void Deconstruct(out string id, out string title, out string text, out string? glyph, out bool off) =>
+        (id, title, text, glyph, off) = (Id, Title, Text, Glyph, Off);
+}
 
 /// <summary>A list to select in, with + and − under it: beside an editor (it fills the height), or in a group.</summary>
 public sealed class PDList : Border
 {
     private readonly ListBox _list = new() { Padding = new Thickness(0, 5, 0, 5) };
+    private readonly ObservableCollection<Item> _rows = [];
     private readonly PDButton _remove;
     private readonly Func<string, bool> _removable;
+    private readonly Action<string, int>? _moved;
+    private readonly Func<string, IReadOnlyList<PDMenuEntry?>>? _menu;
+    private readonly Action<string>? _opened;
+    private readonly string _removeTip, _inUseTip;
     private bool _filling;
+
+    private readonly Border _dropLine = new() { Height = 2, Visibility = Visibility.Collapsed, SnapsToDevicePixels = true };
+    private readonly DispatcherTimer _edgeScroll = new() { Interval = TimeSpan.FromMilliseconds(35) };
+    private Item? _pressed;
+    private Point _pressPoint;
+    private int _dropIndex = -1;
 
     /// <param name="selected">The chosen item's id.</param>
     /// <param name="removable">false for an item that is in use: − is off, with <paramref name="inUseTip"/>.</param>
-    public PDList(string name, Action<string> selected, string addTip, Action add, string removeTip, Action<string> remove, Func<string, bool>? removable = null, string inUseTip = "")
+    /// <param name="moved">The item's id and its zero-based index in the new order. Keep that order in the app.</param>
+    /// <param name="menu">The entries for a row, made when its menu opens.</param>
+    /// <param name="opened">The item's id on double-click, Enter or F2.</param>
+    /// <param name="addMenu">The entries for +, when it opens a menu instead of calling <paramref name="add"/>.</param>
+    public PDList(string name, Action<string> selected, string addTip, Action add, string removeTip, Action<string> remove,
+        Func<string, bool>? removable = null, string inUseTip = "", Action<string, int>? moved = null,
+        Func<string, IReadOnlyList<PDMenuEntry?>>? menu = null, Action<string>? opened = null, Func<IReadOnlyList<PDMenuEntry?>>? addMenu = null)
     {
         _removable = removable ?? (_ => true);
+        (_moved, _menu, _opened) = (moved, menu, opened);
+        _list.ItemsSource = _rows;
         _list.SetResourceReference(StyleProperty, "PD.List");
         _list.Named(name);
         _remove = PDButton.OnlyIcon(PDGlyph.Remove, removeTip, () => { if (Selected is { } id) remove(id); }, PDButtonKind.Quiet, 13);
@@ -698,44 +724,318 @@ public sealed class PDList : Border
             e.Handled = true;
             remove(id);
         };
-        var bar = new Border { Child = PD.H(8, PDButton.OnlyIcon(PDGlyph.Add, addTip, add, PDButtonKind.Quiet, 13), _remove), Padding = new Thickness(12, 9, 12, 10), BorderThickness = new Thickness(0, 1, 0, 0) };
+        if (moved is not null || menu is not null || opened is not null)
+            _list.PreviewKeyDown += (_, e) => e.Handled = Press(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        if (menu is not null)
+            _list.PreviewMouseRightButtonUp += (_, e) =>
+            {
+                if (Hit(e) is not { } row) return;
+                e.Handled = true;
+                if (Choose(row) is { } chosen) ShowMenu(chosen, menu(chosen.Data.Id), PlacementMode.MousePoint);
+            };
+        if (moved is not null || opened is not null) _list.PreviewMouseLeftButtonDown += PointerDown;
+
+        var plus = PDButton.OnlyIcon(PDGlyph.Add, addTip, addMenu is null ? add : () => { }, PDButtonKind.Quiet, 13);
+        if (addMenu is not null) plus.Click += (_, _) => ShowMenu(plus, addMenu(), PlacementMode.Bottom);
+        var bar = new Border { Child = PD.H(8, plus, _remove), Padding = new Thickness(12, 9, 12, 10), BorderThickness = new Thickness(0, 1, 0, 0) };
         bar.SetResourceReference(BorderBrushProperty, PDColor.Stroke);
-        Child = PD.Fill(_list, bottom: bar);
+        Child = PD.Fill(moved is null ? _list : WithDrag(), bottom: bar);
         CornerRadius = new CornerRadius(PDRadius.Group);
         SetResourceReference(BackgroundProperty, PDColor.Soft);
         Update();
     }
 
-    private readonly string _removeTip, _inUseTip;
-
     internal void FocusSelected() => (_list.SelectedItem as ListBoxItem)?.Focus();
 
-    public string? Selected => (_list.SelectedItem as ListBoxItem)?.Tag as string;
+    public string? Selected => (_list.SelectedItem as Item)?.Data.Id;
 
-    /// <summary>Fills it again, without telling the app about the selection.</summary>
+    /// <summary>Updates the rows and keeps the selection by id.</summary>
+    public void Set(IEnumerable<PDListItem> items) => Set(items, Selected);
+
+    /// <summary>Updates the rows and sets the selection without calling the app.</summary>
     public void Set(IEnumerable<PDListItem> items, string? selected)
     {
-        var focused = _list.IsKeyboardFocusWithin;
-        _filling = true;
-        _list.Items.Clear();
-        foreach (var i in items)
+        var next = items.ToArray();
+        var changed = !_rows.Select(row => row.Data).SequenceEqual(next);
+        var chosen = Array.FindLastIndex(next, item => item.Id == selected);
+        if (!changed && _list.SelectedIndex == chosen)
         {
-            var words = PD.V(1, PD.Text(i.Title, PDFont.BodyStrong, i.Off ? PDColor.SecondaryInk : PDColor.Ink), i.Text.Length > 0 ? PD.Text(i.Text, PDFont.Small, PDColor.SecondaryInk, lines: 2) : null);
-            var item = new ListBoxItem { Tag = i.Id, Content = i.Glyph is null ? words : PD.Fill(words, left: PD.Icon(i.Glyph, 15, i.Off ? PDColor.SecondaryInk : PDColor.Accent).Margin(1, 0, 10)) };
-            item.SetResourceReference(StyleProperty, "PD.CardItem");
-            _list.Items.Add(item.Named(i.Title, i.Text));
-            if (i.Id == selected) _list.SelectedItem = item;
+            // Whether a row is in use can change independently of its words.
+            Update();
+            return;
         }
-        _filling = false;
+
+        if (_edgeScroll.IsEnabled) StopDrag();
+        var scroll = Scroll;
+        var offset = scroll?.VerticalOffset ?? 0;
+        var focused = _list.IsKeyboardFocusWithin;
+        var previous = _list.SelectedItem;
+        _filling = true;
+        try
+        {
+            if (changed) Fill(next);
+            if (_pressed is not null && !_rows.Contains(_pressed)) _pressed = null;
+            _list.SelectedIndex = chosen;
+            if (focused && (!_list.IsKeyboardFocusWithin || _list.SelectedItem != previous))
+            {
+                _list.UpdateLayout();
+                (_list.SelectedItem as Control ?? _list).Focus();
+            }
+            scroll?.ScrollToVerticalOffset(offset);
+        }
+        finally { _filling = false; }
         Update();
-        if (focused) (_list.SelectedItem as ListBoxItem)?.Focus();
+    }
+
+    private void Fill(PDListItem[] next)
+    {
+        var available = _rows.ToList();
+        var order = new Item[next.Length];
+        for (int i = 0; i < next.Length; i++)
+        {
+            var data = next[i];
+            var at = available.FindIndex(row => row.Data.Id == data.Id);
+            order[i] = at < 0 ? new Item() : available[at];
+            if (at >= 0) available.RemoveAt(at);
+            if (order[i].Data != data) order[i].DetachPill();
+        }
+        foreach (var row in available)
+        {
+            row.DetachPill();
+            _rows.Remove(row);
+        }
+        for (int i = 0; i < next.Length; i++)
+        {
+            var row = order[i];
+            if (row.Data != next[i]) row.Set(next[i]);
+            var at = _rows.IndexOf(row);
+            if (at < 0) _rows.Insert(i, row);
+            else if (at != i) _rows.Move(at, i);
+        }
+    }
+
+    /// <summary>Passes a key to the selected row. Returns true when the list handled it.</summary>
+    public bool Press(Key key, ModifierKeys keys = ModifierKeys.None)
+    {
+        if (key == Key.Escape && _edgeScroll.IsEnabled)
+        {
+            StopDrag();
+            return true;
+        }
+        if (_list.SelectedItem is not Item row) return false;
+        switch (key)
+        {
+            case Key.Up or Key.Down when keys == ModifierKeys.Alt && _moved is not null:
+                Move(row, _list.SelectedIndex + (key == Key.Up ? -1 : 1));
+                return true;
+            case Key.F2 or Key.Enter when keys == ModifierKeys.None && _opened is not null:
+                _opened(row.Data.Id);
+                return true;
+            case Key.Apps when keys == ModifierKeys.None && _menu is not null:
+            case Key.F10 when keys == ModifierKeys.Shift && _menu is not null:
+                ShowMenu(row, _menu(row.Data.Id), PlacementMode.Bottom);
+                return true;
+            default: return false;
+        }
+    }
+
+    private Item? Choose(Item row)
+    {
+        var id = row.Data.Id;
+        _list.SelectedItem = row;
+        if (_list.SelectedItem is not Item chosen || chosen.Data.Id != id) return null;
+        chosen.Focus();
+        return chosen;
+    }
+
+    private static void ShowMenu(FrameworkElement target, IReadOnlyList<PDMenuEntry?> entries, PlacementMode placement)
+    {
+        var menu = PDMenu.Make(entries);
+        if (menu.Items.Count == 0) return;
+        menu.Named(AutomationProperties.GetName(target));
+        (menu.PlacementTarget, menu.Placement) = (target, placement);
+        menu.IsOpen = true;
+    }
+
+    private void Move(Item row, int to)
+    {
+        var from = _rows.IndexOf(row);
+        if (from < 0 || to < 0 || to >= _rows.Count || from == to) return;
+        var id = row.Data.Id;
+        _filling = true;
+        try
+        {
+            _rows.Move(from, to);
+            _list.SelectedItem = row;
+            FocusSelected();
+        }
+        finally { _filling = false; }
+        _moved!(id, to);
+        if (_list.SelectedItem is not Item chosen || chosen.Data.Id != id) return;
+        _list.ScrollIntoView(chosen);
+        var at = _list.SelectedIndex;
+        if (at != from)
+            UIElementAutomationPeer.CreatePeerForElement(_list)?.RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted,
+                AutomationNotificationProcessing.MostRecent, $"{chosen.Data.Title}, position {at + 1} of {_rows.Count}", "PDList.Move");
+    }
+
+    private ScrollViewer? Scroll => _list.Template?.FindName("PART_ScrollViewer", _list) as ScrollViewer;
+
+    private Item? Hit(MouseEventArgs e) => e.OriginalSource is DependencyObject source
+        ? ItemsControl.ContainerFromElement(_list, source) as Item : null;
+
+    private void PointerDown(object sender, MouseButtonEventArgs e)
+    {
+        _pressed = Hit(e);
+        _pressPoint = e.GetPosition(_list);
+        if (e.ClickCount != 2 || _opened is null || _pressed is not { } row) return;
+        _pressed = null;
+        var id = row.Data.Id;
+        e.Handled = true;
+        Choose(row);
+        _opened(id);
+    }
+
+    private Grid WithDrag()
+    {
+        _dropLine.SetResourceReference(BackgroundProperty, PDColor.Accent);
+        var overlay = new Canvas { IsHitTestVisible = false, ClipToBounds = true, Children = { _dropLine } };
+        _list.PreviewMouseMove += PointerMove;
+        _list.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (!_edgeScroll.IsEnabled || _pressed is not { } row) { _pressed = null; return; }
+            PlaceDrop(e.GetPosition(_list));
+            var to = _dropIndex;
+            var from = _rows.IndexOf(row);
+            StopDrag();
+            e.Handled = true;
+            Move(row, to > from ? to - 1 : to);
+        };
+        _list.LostMouseCapture += (_, e) => { if (e.OriginalSource == _list) StopDrag(); };
+        _list.Unloaded += (_, _) => StopDrag();
+        _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) =>
+        {
+            if (_edgeScroll.IsEnabled) PlaceDrop(Mouse.GetPosition(_list));
+        }));
+        _edgeScroll.Tick += (_, _) =>
+        {
+            var point = Mouse.GetPosition(_list);
+            if (Scroll is not { } scroll) return;
+            var view = Viewport(scroll);
+            if (!view.Contains(point)) return;
+            var edge = Math.Min(24, view.Height / 3);
+            if (point.Y < view.Top + edge && scroll.VerticalOffset > 0)
+                scroll.ScrollToVerticalOffset(Math.Max(0, scroll.VerticalOffset - 12));
+            else if (point.Y > view.Bottom - edge && scroll.VerticalOffset < scroll.ScrollableHeight)
+                scroll.ScrollToVerticalOffset(Math.Min(scroll.ScrollableHeight, scroll.VerticalOffset + 12));
+        };
+        return new Grid { Children = { _list, overlay } };
+    }
+
+    private void PointerMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed) { StopDrag(); return; }
+        if (_pressed is null) return;
+        var point = e.GetPosition(_list);
+        if (!_edgeScroll.IsEnabled)
+        {
+            var distance = point - _pressPoint;
+            if (Math.Abs(distance.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(distance.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            if (!Mouse.Capture(_list)) return;
+            _edgeScroll.Start();
+        }
+        e.Handled = true;
+        PlaceDrop(point);
+    }
+
+    private Rect Viewport(ScrollViewer scroll) => new(0, _list.Padding.Top, scroll.ViewportWidth, scroll.ViewportHeight);
+
+    private void PlaceDrop(Point point)
+    {
+        if (_rows.Count == 0 || Scroll is not { } scroll || !Viewport(scroll).Contains(point))
+        {
+            _dropIndex = -1;
+            _dropLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        int index = 0;
+        while (index < _rows.Count && point.Y >= _rows[index].TranslatePoint(new Point(0, _rows[index].ActualHeight / 2), _list).Y)
+            index++;
+        _dropIndex = index;
+        var last = index == _rows.Count;
+        var row = _rows[last ? index - 1 : index];
+        var edge = row.TranslatePoint(new Point(0, last ? row.ActualHeight + row.Margin.Bottom : -row.Margin.Top), _list);
+        var view = Viewport(scroll);
+        Canvas.SetLeft(_dropLine, edge.X);
+        Canvas.SetTop(_dropLine, Math.Clamp(edge.Y - _dropLine.Height / 2, view.Top, Math.Max(view.Top, view.Bottom - _dropLine.Height)));
+        _dropLine.Width = row.ActualWidth;
+        _dropLine.Visibility = Visibility.Visible;
+    }
+
+    private void StopDrag()
+    {
+        _pressed = null;
+        if (!_edgeScroll.IsEnabled) return;
+        _edgeScroll.Stop();
+        _dropLine.Visibility = Visibility.Collapsed;
+        _dropIndex = -1;
+        if (_list.IsMouseCaptured) _list.ReleaseMouseCapture();
     }
 
     private void Update()
     {
         var ok = Selected is { } id && _removable(id);
-        _remove.IsEnabled = ok;
-        _remove.Tip(Selected is null || ok ? _removeTip : _inUseTip);
+        if (!Equals(_remove.ReadLocalValue(IsEnabledProperty), ok)) _remove.IsEnabled = ok;
+        var tip = Selected is null || ok ? _removeTip : _inUseTip;
+        if (!Equals(_remove.ToolTip, tip)) _remove.Tip(tip);
+    }
+
+    private sealed class Item : ListBoxItem
+    {
+        public PDListItem Data { get; private set; } = null!;
+        private Border? _pill;
+
+        public Item() => SetResourceReference(StyleProperty, "PD.CardItem");
+
+        public void DetachPill()
+        {
+            // A changed row may be handed the same pill again.
+            if (_pill is not null) _pill.Child = null;
+        }
+
+        public void Set(PDListItem data)
+        {
+            var ink = data.Off ? PDColor.SecondaryInk : PDColor.Ink;
+            var title = data.Said ? PD.Said(data.Title, PDFont.BodyStrong, ink) : PD.Text(data.Title, PDFont.BodyStrong, ink);
+            var words = PD.V(1, title, data.Text.Length > 0 ? PD.Text(data.Text, PDFont.Small, PDColor.SecondaryInk, lines: 2) : null);
+            words.VerticalAlignment = VerticalAlignment.Center;
+            var sign = data.Sign?.Invoke();
+            var leading = sign is not null ? new Border { Child = sign, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false }.Margin(1, 0, 10)
+                : data.Glyph is null ? null : (UIElement)PD.Icon(data.Glyph, PDFont.Title.Size, data.Off ? PDColor.SecondaryInk : PDColor.Accent).Margin(1, 0, 10);
+            UIElement main = words;
+            if (data.Side.Length > 0)
+            {
+                var side = PD.Text(data.Side, PDFont.Small, PDColor.SecondaryInk).Margin(8);
+                side.MaxWidth = 200;
+                Grid.SetColumn(side, 1);
+                main = new Grid
+                {
+                    ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+                    Children = { words, side }
+                };
+            }
+            _pill = data.Pill is null ? null : new Border { Child = data.Pill, VerticalAlignment = VerticalAlignment.Center }.Margin(8);
+            Content = leading is null && _pill is null ? main : PD.Fill(main, left: leading, right: _pill);
+
+            var pillText = (data.Pill?.Child as PDStack)?.Children.OfType<TextBlock>().LastOrDefault();
+            var pillWords = pillText is null ? "" : AutomationProperties.GetName(pillText);
+            if (pillWords.Length == 0) pillWords = pillText?.Text ?? "";
+            this.Named(string.Join(", ", new[] { data.Title, data.Side, pillWords, data.Off ? "Off" : "" }.Where(s => s.Length > 0).Distinct()));
+            AutomationProperties.SetHelpText(this, data.Text);
+            Data = data;
+        }
     }
 }
 

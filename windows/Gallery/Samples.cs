@@ -12,6 +12,8 @@ internal static class Samples
     [
         ("settings", () => Settings("General"), 780, 620, "Harbor Settings"),
         ("settings-three-columns", () => Settings("Topics"), 900, 560, "Harbor Settings"),
+        ("list-accounts", Accounts, 540, 0, null),
+        ("list-plain", PlainList, 280, 0, null),
         ("panel", Panel, 420, 640, null),
         ("panel-rows", () => Rows(0), 420, 640, null),
         ("panel-rows-half", () => Rows(34), 420, 640, null),
@@ -25,6 +27,17 @@ internal static class Samples
             Buttons = [new("Allow once", Nothing, PDButtonKind.Filled), new("Allow for…", Items: []), new("Always allow", Nothing), new("Deny", Nothing), new("Copy ID", Nothing, Glyph: PDGlyph.Copy, Keeps: true), new("Later", Nothing)],
         }), 400, 0, null),
         ("popup-news", () => PDPopup.MakeContent(new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), "A parcel arrived") { Text = "Pick it up at the front desk by Friday." }), 400, 0, null),
+        ("popup-capsule", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Capsule)), 420, 0, null),
+        ("popup-capsule-open", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Capsule), expanded: true), 420, 0, null),
+        ("popup-hairline", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Hairline, critical: true)), 420, 0, null),
+        ("popup-island", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Island)), 420, 0, null),
+        ("popup-group", () => DockNotices(open: false), 420, 0, null),
+        ("popup-group-open", () => DockNotices(open: true), 420, 0, null),
+        ("popup-group-own", () => PDPopupGroup.MakeContent("", [
+            new(new PDPill("Warning", PDGlyph.Warning, PDRole.Turn, filled: true), "East dock", "Rises until 18:20", StartsOpen: true) { Side = Text("85 cm", PDFont.BodyStrong), Body = new PDCapsule { Height = 8, Width = 220, HorizontalAlignment = HorizontalAlignment.Left }.Color(Border.BackgroundProperty, PDColor.RoleCircle(PDRole.Turn)) },
+            new(new PDPill("Critical", PDGlyph.Important, PDRole.Fix, filled: true), "West dock with a rather long name for its row", "Over the edge") { Side = Text("112 cm", PDFont.BodyStrong) },
+        ], n => new PDPill($"{n} alerts", PDGlyph.Important, PDRole.Fix)), 420, 0, null),
+        ("popup-body", DockMeter, 400, 0, null),
         ("emoji-cut", () => V(3, [.. Enumerable.Range(0, 16).Select(i => (UIElement)new Border { Width = 150 + i * 9, HorizontalAlignment = HorizontalAlignment.Left, Child = Text("✅ Saved 💾 and read 📖 today", PDFont.Body) })]).Margin(12, 12, 12, 12), 340, 0, null),
         ("settings-parts", () => V(16,
             new PDSegments<string>("Range", [("d", "Day"), ("w", "Week"), ("m", "Month")], "w", _ => { }),
@@ -47,6 +60,42 @@ internal static class Samples
     private static void Nothing() { }
     private static void Nothing<T>(T _) { }
     private static PDButton Quiet(string s, bool small = false) => new(s, Nothing, s, small: small);
+
+    private static PDPopupContent DockNotice(PDPopupLook look, bool critical = false)
+    {
+        var (role, glyph) = critical ? (PDRole.Fix, PDGlyph.Important) : (PDRole.Turn, PDGlyph.Warning);
+        var title = critical ? "Pump stopped on Pier 3" : "Water is rising on the east dock";
+        if (look == PDPopupLook.Capsule) title += " by the ferry ramp";
+        return new(new PDSign(role, glyph, 44), title)
+        {
+            Look = look, Role = role,
+            Text = critical ? "Switch to the spare pump before the next tide." : "The water is 85 cm high. Check the lines before high tide.",
+        };
+    }
+
+    private static FrameworkElement DockNotices(bool open)
+    {
+        return PDPopupGroup.MakeContent("Dock updates",
+        [
+            new(new PDSign(PDRole.Turn, PDGlyph.Warning, 26), "East dock", "Warning. Water is 85 cm high.", open),
+            new(new PDSign(PDRole.Fix, PDGlyph.Important, 26), "Pier 3 pump", "Critical. The pump stopped. Switch to the spare.", StartsOpen: true),
+            new(new PDSign(PDRole.News, PDGlyph.Inbox, 26), "Supply shed", "New life jackets arrived."),
+            new(new PDSign(PDRole.Turn, PDGlyph.Warning, 26), "West dock gate", "Warning. The latch is loose."),
+            new(new PDSign(PDRole.Ready, PDGlyph.Check, 26), "Pier lights", "Ready for inspection."),
+            new(new PDSign(PDRole.News, PDGlyph.Clock, 26), "Tide table", "Tomorrow’s times were posted."),
+        ]);
+    }
+
+    private static FrameworkElement DockMeter()
+    {
+        var meter = new ProgressBar { Height = 9, Maximum = 100, Value = 85, Focusable = false }.Named("East dock water level, 85 of 100 centimetres")
+            .Color(Control.ForegroundProperty, PDColor.RoleCircle(PDRole.Turn)).Color(Control.BackgroundProperty, PDColor.Track);
+        return PDPopup.MakeContent(DockNotice(PDPopupLook.Card) with
+        {
+            Body = V(4, Text("85 cm of 100 cm", PDFont.BodyStrong), meter),
+            Text = "Check the lines before high tide.",
+        });
+    }
 
     private static FrameworkElement Settings(string open)
     {
@@ -77,6 +126,31 @@ internal static class Samples
         return Fill(Fill(new PDPane(
             new PDGroup("Topic", name, new PDPicker<string>("Sound", [("bell", "Bell"), ("none", "None")], "bell", Nothing)),
             new PDGroup("Quiet hours", "Messages still arrive in the panel.", null, new PDToggle("No notifications at night", true, Nothing), new PDToggle("Also on weekends", false, Nothing))), bottom: bar), left: list);
+    }
+
+    private static FrameworkElement Accounts()
+    {
+        static UIElement Sign() => new PDSign(PDRole.Quiet, PDGlyph.Person, 26);
+        var list = new PDList("Accounts", Nothing, "Add an account", Nothing, "Remove this account", Nothing,
+            moved: (_, _) => { }, opened: Nothing,
+            menu: _ => [new("Rename…", Nothing), null, new("Remove", Nothing)],
+            addMenu: () => [new("Add a local account…", Nothing), new("Add a shared account…", Nothing)]);
+        list.Set([
+            new("1", "Maya", "maya@example.com", Side: "Local account", Pill: new("Ready", PDGlyph.Check, PDRole.Ready), Sign: Sign, Said: true),
+            new("2", "Dana", "dana@example.com", Side: "Shared account", Pill: new("Invite sent", PDGlyph.Clock, PDRole.Waiting), Sign: Sign, Said: true),
+            new("3", "Noam", Off: true, Side: "Local account", Pill: new("Off", PDGlyph.Pause, PDRole.Quiet), Sign: Sign, Said: true),
+            new("4", "יעל מהקבוצה שמארגנת את כל ההפלגות בחופשת הקיץ", Side: "Shared account", Pill: new("Ready", PDGlyph.Check, PDRole.Ready), Sign: Sign, Said: true),
+            new("5", "Sasha and everyone who looks after the boats on the far side of the lake", Side: "Shared account", Pill: new("Ready", PDGlyph.Check, PDRole.Ready), Sign: Sign, Said: true),
+            new("6", "Sam", "sam@example.com", Side: "Local account", Pill: new("Check details", PDGlyph.Warning, PDRole.Fix), Sign: Sign, Said: true),
+        ], "1");
+        return list.Margin(16, 16, 16, 16);
+    }
+
+    private static FrameworkElement PlainList()
+    {
+        var list = new PDList("Folders", Nothing, "Add a folder", Nothing, "Remove this folder", Nothing);
+        list.Set([new("1", "Garden", Glyph: PDGlyph.Folder), new("2", "Kitchen", Glyph: PDGlyph.Folder), new("3", "Workshop", Glyph: PDGlyph.Folder)], "2");
+        return list.Margin(16, 16, 16, 16);
     }
 
     private static PDRow Row(PDSign sign, string title, string kind, string kindColor, string rest, UIElement pill, UIElement? trailing, UIElement? details = null) =>

@@ -283,7 +283,7 @@ public sealed class PDTray : IDisposable
         _icon.MouseUp += (_, e) =>
         {
             if (e.Button == System.Windows.Forms.MouseButtons.Right) OpenMenu();
-            else if (e.Button == System.Windows.Forms.MouseButtons.Left && DateTime.UtcNow - PanelClosed > TimeSpan.FromMilliseconds(400)) click();
+            else if (e.Button == System.Windows.Forms.MouseButtons.Left && (DateTime.UtcNow - PanelClosed).Duration() > TimeSpan.FromMilliseconds(400)) click();
         };
         _icon.Visible = true;
     }
@@ -292,6 +292,9 @@ public sealed class PDTray : IDisposable
     public DateTime PanelClosed { get; set; } = DateTime.MinValue;
 
     public System.Drawing.Icon Icon { set => _icon.Icon = value; }
+
+    /// <summary>Puts the icon there again. At sign-in Windows can be too busy to take it, and nothing says so: call this once, half a minute later.</summary>
+    public void ShowAgain() => (_icon.Visible, _icon.Visible) = (false, true);
 
     /// <summary>Under the pointer: "NtfyBar, connected". Windows cuts it at 127 letters.</summary>
     public string Tip { set => _icon.Text = value.Length <= 127 ? value : value[..126] + "…"; }

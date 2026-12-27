@@ -581,7 +581,7 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBox">
-          <ScrollViewer Padding="{TemplateBinding Padding}" VerticalScrollBarVisibility="Auto" Focusable="False"><ItemsPresenter /></ScrollViewer>
+          <ScrollViewer x:Name="PART_ScrollViewer" Padding="{TemplateBinding Padding}" VerticalScrollBarVisibility="Auto" Focusable="False"><ItemsPresenter /></ScrollViewer>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
