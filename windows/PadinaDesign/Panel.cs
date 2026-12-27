@@ -24,12 +24,13 @@ public sealed class PDHeader : Border
     /// <param name="problem">The status is about something that does not work.</param>
     /// <param name="refresh">What a click on the status does; <paramref name="refreshTip"/> says it.</param>
     /// <param name="more">The menu of the "…" button at the right.</param>
-    public PDHeader(string sentence, IReadOnlyList<PDCount>? counts = null, string status = "", bool problem = false, Action? refresh = null, string refreshTip = "", Func<IEnumerable<PDMenuEntry?>>? more = null)
+    /// <param name="tip">More about the sentence, when it is pointed at.</param>
+    public PDHeader(string sentence, IReadOnlyList<PDCount>? counts = null, string status = "", bool problem = false, Action? refresh = null, string refreshTip = "", Func<IEnumerable<PDMenuEntry?>>? more = null, string tip = "")
     {
         counts ??= [];
         SetResourceReference(BackgroundProperty, PDColor.Hero);
-        Padding = new Thickness(18, 14, 12, 14);
-        var words = PD.V(3, PD.Text(PDLook.AppName, PDFont.BodyStrong, PDColor.Accent), PD.Text(sentence, PDFont.Sentence, lines: 2).Heading(1));
+        Padding = new Thickness(18, 11, 12, 12);
+        var words = PD.V(2, PD.Text(PDLook.AppName, PDFont.BodyStrong, PDColor.Accent), PD.Text(sentence, PDFont.Sentence, lines: 2).Heading(1).Tip(tip));
         words.VerticalAlignment = VerticalAlignment.Center;
         var legend = PDRing.Colored(counts);
         if (legend.Count > 0)
@@ -50,8 +51,14 @@ public sealed class PDHeader : Border
             }
         }
         var menu = more is null ? null : PDMenu.Button(more, "More", PDButtonKind.OnHero);
-        if (menu is not null) menu.VerticalAlignment = VerticalAlignment.Top;
-        Child = PD.Fill(words, left: new PDRing(counts, 88) { VerticalAlignment = VerticalAlignment.Center }.Margin(0, 0, 16), right: menu);
+        if (menu is not null)
+        {
+            menu.VerticalAlignment = VerticalAlignment.Top;
+            var dots = PD.Icon(PDGlyph.More, 11, PDColor.Accent);
+            dots.FontWeight = FontWeights.Bold;
+            menu.Content = new Grid { Children = { new Ellipse { Width = 20, Height = 20, StrokeThickness = 1.6 }.Color(Shape.StrokeProperty, PDColor.Accent), dots } };
+        }
+        Child = PD.Fill(words, left: new PDRing(counts, 86) { VerticalAlignment = VerticalAlignment.Center }.Margin(0, 0, 16), right: menu);
     }
 }
 
@@ -204,7 +211,7 @@ public sealed class PDRow : Border
     {
         CornerRadius = new CornerRadius(PDRadius.Card);
         BorderThickness = new Thickness(1);
-        Padding = new Thickness(13, 9, 11, 10);
+        Padding = new Thickness(12, 7, 10, 8);
         SetResourceReference(BackgroundProperty, PDColor.Surface);
         SetResourceReference(BorderBrushProperty, PDColor.Stroke);
 
@@ -219,13 +226,13 @@ public sealed class PDRow : Border
         }
         if (over.Length > 0 || when.Length == 0) top.Children.Add(name);
         if (line is not null) top.Children.Add(line);
-        var words = PD.V(7, top);
+        var words = PD.V(5, top);
         var pills = status?.ToList() ?? [];
         if (pills.Count > 0) words.Children.Add(new PDFlow(6, [.. pills]));
         if (details is not null) words.Children.Add(details);
         var buttons = actions?.ToList() ?? [];
         if (buttons.Count > 0 || trailing is not null) words.Children.Add(PD.Fill(new PDFlow(6, [.. buttons]) { VerticalAlignment = VerticalAlignment.Center }, right: trailing));
-        Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 2, 12, 0) });
+        Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 2, 11, 0) });
 
         MouseLeftButtonUp += (_, e) =>
         {
@@ -248,7 +255,7 @@ public sealed class PDRow : Border
         set
         {
             BorderThickness = new Thickness(value ? 2 : 1);
-            Padding = value ? new Thickness(12, 8, 10, 9) : new Thickness(13, 9, 11, 10);
+            Padding = value ? new Thickness(11, 6, 9, 7) : new Thickness(12, 7, 10, 8);
             SetResourceReference(BorderBrushProperty, value ? PDColor.Accent : PDColor.Stroke);
         }
     }

@@ -35,7 +35,7 @@ public sealed class PDSettings : Grid
     {
         (_pages, _opened, _titles) = (pages, opened, titles);
         SetResourceReference(BackgroundProperty, PDColor.Hero);
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pages.Count > 1 ? 216 : 0) });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pages.Count > 1 ? 208 : 0) });
         ColumnDefinitions.Add(new ColumnDefinition());
         if (pages.Count == 1) (_content.CornerRadius, _content.BorderThickness) = (new CornerRadius(0), new Thickness(0, 1, 0, 0));
         _content.SetResourceReference(Border.BackgroundProperty, PDColor.Window);
@@ -97,7 +97,7 @@ public sealed class PDSettings : Grid
     private void Show(PDPage page)
     {
         var body = page.Content();
-        _content.Child = _titles ? PD.Fill(body, top: PD.Text(page.Title, PDFont.Page).Heading(1).Margin(28, 16, 28, 8)) : body;
+        _content.Child = _titles ? PD.Fill(body, top: PD.Text(page.Title, PDFont.Page).Heading(1).Margin(28, 13, 28, 6)) : body;
         FillList(Groups(body).Select(g => g.Title).Where(t => t.Length > 0).ToList());
     }
 
@@ -116,18 +116,20 @@ public sealed class PDSettings : Grid
         foreach (var p in _pages)
         {
             var open = p.Title == Open;
-            var glyph = PD.Box(PD.Icon(p.Glyph, 14, open ? PDColor.OnAccent : PDColor.Accent), open ? PDColor.Accent : PDColor.Track, 13);
+            var icon = PD.Icon(p.Glyph, 14, open ? PDColor.OnAccent : PDColor.Accent);
+            icon.FontWeight = FontWeights.Bold;
+            var glyph = PD.Box(icon, open ? PDColor.Accent : PDColor.Track, 13);
             (glyph.Width, glyph.Height) = (26, 26);
             var count = p.Count?.Invoke() ?? 0;
-            var row = PD.Fill(PD.Text(p.Title, open ? PDFont.BodyStrong : PDFont.Body), left: glyph.Margin(0, 0, 10), right: count > 0 ? PD.Text($"{count}", PDFont.SmallStrong, PDColor.Accent).Margin(8, 0, 4) : null);
-            row.Height = 34;
+            var row = PD.Fill(PD.Text(p.Title, PDFont.BodyStrong), left: glyph.Margin(0, 0, 10), right: count > 0 ? PD.Text($"{count}", PDFont.SmallStrong, PDColor.Accent).Margin(8, 0, 4) : null);
+            row.Height = 32;
             Add(row.Margin(6, 0, 6), p.Title, p.Title, "", count > 0 ? $"{p.Title}, {count}" : p.Title);
             if (open) _list.SelectedIndex = _list.Items.Count - 1;
             if (!open || groups.Count < 3) continue;
             foreach (var g in groups)
             {
-                var name = PD.Text(g, PDFont.Meta, PDColor.SecondaryInk, wrap: true);
-                Add(new Border { Child = name, MinHeight = 27, Padding = new Thickness(42, 3, 6, 4) }, p.Title, p.Title, g, g);
+                var name = PD.Text(g, PDFont.Small, PDColor.SecondaryInk, wrap: true);
+                Add(new Border { Child = name, MinHeight = 25, Padding = new Thickness(42, 3, 6, 4) }, p.Title, p.Title, g, g);
             }
         }
         _filling = false;
@@ -175,7 +177,7 @@ public sealed class PDPane : ScrollViewer
     {
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         Focusable = false;
-        var stack = PD.V(22, groups);
+        var stack = PD.V(20, groups);
         stack.Margin = new Thickness(24, 4, 24, 24);
         Content = stack;
     }
@@ -194,8 +196,8 @@ public sealed class PDGroup : StackPanel
     public PDGroup(string title, string caption, UIElement? trailing, params UIElement?[] lines)
     {
         Title = title;
-        if (title.Length > 0) Children.Add(PD.Fill(PD.Text(title, PDFont.Title).Heading(2), right: trailing).Margin(4, 0, 4, caption.Length > 0 ? 1 : 7));
-        if (caption.Length > 0) Children.Add((_caption = PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true)).Margin(4, 0, 4, 8));
+        if (title.Length > 0) Children.Add(PD.Fill(PD.Text(title, PDFont.Title).Heading(2), right: trailing).Margin(4, 0, 4, caption.Length > 0 ? 1 : 6));
+        if (caption.Length > 0) Children.Add((_caption = PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true)).Margin(4, 0, 4, 7));
         _lines = new PDLines(lines);
         _box = PD.Box(_lines, PDColor.Soft, PDRadius.Group, 0, 3);
         _box.BorderThickness = new Thickness(PDLook.HighContrast ? 1 : 0);
@@ -294,8 +296,7 @@ public class PDLine : Panel
     private readonly string _title;
     private bool _under;
 
-    /// <param name="strong">An item in a list ("Fix the build"), not a setting.</param>
-    public PDLine(string title, string caption = "", FrameworkElement? control = null, string? glyph = null, bool strong = false, bool said = false)
+    public PDLine(string title, string caption = "", FrameworkElement? control = null, string? glyph = null, bool said = false)
     {
         _title = title;
         _control = control;
@@ -303,9 +304,10 @@ public class PDLine : Panel
         AutomationProperties.SetLiveSetting(_problem, AutomationLiveSetting.Assertive);
         _problemRow = PD.Fill(_problem, left: PD.Icon(PDGlyph.Warning, 12, PDColor.RoleInk(PDRole.Fix)).Margin(0, 0, 6));
         _problemRow.Visibility = Visibility.Collapsed;
-        _words = PD.V(1, PD.Text(title, strong ? PDFont.BodyStrong : PDFont.Body), caption.Length > 0 ? PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true) : null, _problemRow);
+        _words = PD.V(1, PD.Text(title, PDFont.BodyStrong), caption.Length > 0 ? PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true) : null);
         UIElement words = glyph is null ? _words : PD.Fill(_words, left: PD.Icon(glyph, 16, PDColor.SecondaryInk).Margin(0, 0, 12));
         Children.Add(words);
+        Children.Add(_problemRow);
         if (control is not null)
         {
             Children.Add(control);
@@ -314,7 +316,7 @@ public class PDLine : Panel
         IsEnabledChanged += (_, _) => Opacity = IsEnabled ? 1 : 0.6;
     }
 
-    /// <summary>What is wrong with this setting, in its place under the name; "" when nothing is.</summary>
+    /// <summary>What is wrong with this setting, under it, over its whole width; "" when nothing is.</summary>
     public string Problem
     {
         get => _problem.Text;
@@ -331,39 +333,49 @@ public class PDLine : Panel
         var width = double.IsInfinity(room.Width) ? 520 : room.Width;
         var words = InternalChildren[0];
         double inside = Math.Max(0, width - 2 * PadX);
+        _problemRow.Measure(new Size(inside, double.PositiveInfinity));
         if (_control is null)
         {
             words.Measure(new Size(inside, double.PositiveInfinity));
-            return new Size(width, Math.Max(44, words.DesiredSize.Height + 18));
+            _row = Math.Max(42, words.DesiredSize.Height + 16);
         }
-        _control.Measure(new Size(inside, double.PositiveInfinity));
-        var control = _control.DesiredSize;
-        words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        _under = inside - control.Width - Apart < Math.Min(Least, words.DesiredSize.Width);
-        words.Measure(new Size(_under ? inside : inside - control.Width - Apart, double.PositiveInfinity));
-        return new Size(width, _under ? words.DesiredSize.Height + control.Height + 26 : Math.Max(44, Math.Max(words.DesiredSize.Height + 18, control.Height + 12)));
+        else
+        {
+            _control.Measure(new Size(inside, double.PositiveInfinity));
+            var control = _control.DesiredSize;
+            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            _under = inside - control.Width - Apart < Math.Min(Least, words.DesiredSize.Width);
+            words.Measure(new Size(_under ? inside : inside - control.Width - Apart, double.PositiveInfinity));
+            _row = _under ? words.DesiredSize.Height + control.Height + 24 : Math.Max(42, Math.Max(words.DesiredSize.Height + 16, control.Height + 10));
+        }
+        return new Size(width, _row + (_problemRow.DesiredSize.Height > 0 ? _problemRow.DesiredSize.Height + 7 : 0));
     }
+
+    private double _row;
 
     protected override Size ArrangeOverride(Size size)
     {
         var words = InternalChildren[0];
         double inside = Math.Max(0, size.Width - 2 * PadX);
+        // Taller than it asks for, beside a taller neighbour: its words and control stay in the middle.
+        var problem = _problemRow.DesiredSize.Height;
+        var row = Math.Max(_row, size.Height - (problem > 0 ? problem + 7 : 0));
+        _problemRow.Arrange(new Rect(PadX, row - 2, inside, problem));
         if (_control is null)
         {
-            words.Arrange(new Rect(PadX, 0, inside, size.Height));
-            Middle(words, size.Height, inside);
+            Middle(words, row, inside);
             return size;
         }
         var c = _control.DesiredSize;
         if (_under)
         {
-            words.Arrange(new Rect(PadX, 9, inside, words.DesiredSize.Height));
-            _control.Arrange(new Rect(PadX + inside - Math.Min(c.Width, inside), 9 + words.DesiredSize.Height + 8, Math.Min(c.Width, inside), c.Height));
+            words.Arrange(new Rect(PadX, 8, inside, words.DesiredSize.Height));
+            _control.Arrange(new Rect(PadX + inside - Math.Min(c.Width, inside), 8 + words.DesiredSize.Height + 8, Math.Min(c.Width, inside), c.Height));
         }
         else
         {
-            Middle(words, size.Height, inside - c.Width - Apart);
-            _control.Arrange(new Rect(PadX + inside - c.Width, (size.Height - c.Height) / 2, c.Width, c.Height));
+            Middle(words, row, inside - c.Width - Apart);
+            _control.Arrange(new Rect(PadX + inside - c.Width, (row - c.Height) / 2, c.Width, c.Height));
         }
         return size;
     }
@@ -371,6 +383,23 @@ public class PDLine : Panel
     private static void Middle(UIElement e, double height, double width) => e.Arrange(new Rect(PadX, (height - e.DesiredSize.Height) / 2 - 0.5, width, e.DesiredSize.Height));
 
     protected string Title => _title;
+}
+
+/// <summary>Two settings side by side in one line of a group.</summary>
+public sealed class PDPair : Grid
+{
+    public PDPair(PDLine left, PDLine right)
+    {
+        ColumnDefinitions.Add(new ColumnDefinition());
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+        ColumnDefinitions.Add(new ColumnDefinition());
+        var line = new Border { Margin = new Thickness(0, 9, 0, 9) }.Color(Border.BackgroundProperty, PDColor.Stroke);
+        SetColumn(line, 1);
+        SetColumn(right, 2);
+        Children.Add(left);
+        Children.Add(line);
+        Children.Add(right);
+    }
 }
 
 /// <summary>A setting that is on or off. Name it by what is so when it is on: "Start with Windows". The whole line can be clicked.</summary>
@@ -420,6 +449,41 @@ public sealed class PDPicker<T> : PDLine
         }
         box.MaxWidth = 300;
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: T v }) changed(v); };
+    }
+}
+
+/// <summary>A small choice between two to four views: "Day", "Week", "Month".</summary>
+public sealed class PDSegments<T> : Border
+{
+    public PDSegments(string name, IEnumerable<(T Value, string Words)> options, T value, Action<T> changed)
+    {
+        var row = PD.H(2);
+        KeyboardNavigation.SetDirectionalNavigation(row, KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Once);
+        foreach (var (v, words) in options)
+        {
+            var text = PD.Text(words, PDFont.SmallStrong);
+            var face = new Border { Child = text, CornerRadius = new CornerRadius(7), Padding = new Thickness(11, 0, 11, 1), Height = 24, Background = Brushes.Transparent };
+            var b = new RadioButton { Content = face, IsChecked = EqualityComparer<T>.Default.Equals(v, value) };
+            b.SetResourceReference(StyleProperty, "PD.Bare");
+            void Paint()
+            {
+                if (b.IsChecked == true) face.SetResourceReference(BackgroundProperty, PDColor.Accent);
+                else face.Background = Brushes.Transparent;
+                text.SetResourceReference(TextBlock.ForegroundProperty, b.IsChecked == true ? PDColor.OnAccent : PDColor.Ink);
+            }
+            b.Unchecked += (_, _) => Paint();
+            b.Checked += (_, _) => { Paint(); changed(v); };
+            Paint();
+            row.Children.Add(b.Named(words, name));
+        }
+        Child = row;
+        Padding = new Thickness(2);
+        CornerRadius = new CornerRadius(9);
+        HorizontalAlignment = HorizontalAlignment.Left;
+        VerticalAlignment = VerticalAlignment.Center;
+        SetResourceReference(BackgroundProperty, PDColor.Soft);
+        this.Named(name);
     }
 }
 
@@ -484,14 +548,14 @@ public sealed class PDSecret : PDLine
 {
     public PasswordBox Box { get; }
 
-    public PDSecret(string title, Action<string> changed, string hint = "", string caption = "", double width = 270) : this(title, changed, hint, caption, width, new PasswordBox()) { }
+    public PDSecret(string title, Action<string> changed, string hint = "", string caption = "", double width = 270, UIElement? button = null) : this(title, changed, hint, caption, width, button, new PasswordBox()) { }
 
-    private PDSecret(string title, Action<string> changed, string hint, string caption, double width, PasswordBox box) : base(title, caption, box)
+    private PDSecret(string title, Action<string> changed, string hint, string caption, double width, UIElement? button, PasswordBox box) : base(title, caption, button is null ? box : PD.H(8, box, button), said: true)
     {
         Box = box;
         box.Width = width;
         PDHint.SetText(box, hint);
-        AutomationProperties.SetHelpText(box, hint);
+        box.Named(title, hint.Length > 0 ? hint : caption);
         box.PasswordChanged += (_, _) => changed(box.Password);
     }
 }

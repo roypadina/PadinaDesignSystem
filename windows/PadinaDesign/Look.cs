@@ -47,11 +47,11 @@ public sealed record PDFont(double Size, FontWeight Weight, bool Display = false
     public static readonly FontFamily IconFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     /// <summary>A page's name, the header's sentence, a notice's or an empty state's.</summary>
-    public static readonly PDFont Page = new(26, FontWeights.Bold, true), Sentence = new(23, FontWeights.Bold, true), Headline = new(18, FontWeights.SemiBold, true);
+    public static readonly PDFont Page = new(23, FontWeights.Bold, true), Sentence = new(22, FontWeights.Bold, true), Headline = new(18, FontWeights.SemiBold, true);
     /// <summary>A row's title (bold while it needs you) and a group's.</summary>
     public static readonly PDFont Title = new(15, FontWeights.SemiBold), TitleCalm = new(15, FontWeights.Normal), Body = new(14, FontWeights.Normal), BodyStrong = new(14, FontWeights.SemiBold);
     /// <summary>Where and when; the smallest words.</summary>
-    public static readonly PDFont Meta = new(13, FontWeights.Normal), Caption = new(12.5, FontWeights.Normal), Small = new(12, FontWeights.Normal), SmallStrong = new(12, FontWeights.SemiBold);
+    public static readonly PDFont Meta = new(13, FontWeights.Normal), Caption = new(12, FontWeights.Normal), Small = new(12, FontWeights.Normal), SmallStrong = new(12, FontWeights.SemiBold);
     /// <summary>A code, a number to copy, a path.</summary>
     public static readonly PDFont Code = new(13, FontWeights.Normal, Mono: true);
 

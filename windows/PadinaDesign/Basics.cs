@@ -270,9 +270,8 @@ public readonly record struct PDIcon(string Text, bool Letters = false)
     internal TextBlock Draw(double size, double share, string color)
     {
         var t = PD.Icon(Text, Math.Round(size * (Letters ? Text.Length > 1 ? 0.38 : 0.46 : share)), color);
-        if (!Letters) return t;
-        t.FontFamily = PDFont.TextFamily;
-        t.FontWeight = FontWeights.Bold;
+        t.FontWeight = FontWeights.Bold;  // Windows' icons are hairlines: too thin on a full colour
+        if (Letters) t.FontFamily = PDFont.TextFamily;
         return t;
     }
 }
@@ -339,7 +338,7 @@ public class PDButton : Button
     {
         (_kind, _small) = (kind, small);
         SetResourceReference(StyleProperty, "PD." + kind);
-        if (small && kind is not (PDButtonKind.Plain or PDButtonKind.OnHero)) (Height, FontSize, Padding) = (27, 13, new Thickness(12, 0, 12, 1));
+        if (small && kind is not (PDButtonKind.Plain or PDButtonKind.OnHero)) (Height, FontSize, Padding) = (26, 12.5, new Thickness(11, 0, 11, 1));
         Label(text, glyph);
         this.Tip(tip);
         AutomationProperties.SetHelpText(this, tip);
@@ -477,7 +476,7 @@ public sealed class PDRing : FrameworkElement
         }
         if (PDLook.AppIcon is { } icon)
         {
-            var side = s * 0.56;
+            var side = s * 0.6;
             d.DrawImage(icon, new Rect((s - side) / 2, (s - side) / 2, side, side));
         }
     }

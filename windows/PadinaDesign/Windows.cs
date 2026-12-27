@@ -25,7 +25,14 @@ public class PDWindow : Window
         if (height <= 0)
         {
             (SizeToContent, ResizeMode) = (SizeToContent.WidthAndHeight, ResizeMode.NoResize);
-            Content = new Border { Child = content, Width = width };
+            var room = SystemParameters.WorkArea;
+            // It grows with what is in it ("the server refused…"), but never over the screen's edge.
+            Content = new ScrollViewer { Content = new Border { Child = content, Width = width }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+            MaxHeight = room.Height;
+            SizeChanged += (_, _) =>
+            {
+                if (Top + ActualHeight > room.Bottom) Top = Math.Max(room.Top, room.Bottom - ActualHeight);
+            };
         }
         else
         {
@@ -213,6 +220,9 @@ public class PDPanelWindow : Window
         Deactivated += (_, _) => { if (StaysOpen?.Invoke() != true) Close(); };
     }
 
+    /// <summary>Only as high as what is in it, up to the height given: it grows upwards.</summary>
+    public bool Fits { get; init; }
+
     /// <summary>true while it must not close by itself: a question of its own is open.</summary>
     public Func<bool>? StaysOpen { get; init; }
 
@@ -230,8 +240,18 @@ public class PDPanelWindow : Window
     public void ShowAtTray()
     {
         var room = SystemParameters.WorkArea;
-        Height = Math.Min(Height, room.Height - 24);
-        (Left, Top) = (room.Right - Width - 12, room.Bottom - Height - 12);
+        Left = room.Right - Width - 12;
+        if (Fits)
+        {
+            MaxHeight = Math.Min(Height, room.Height - 24);
+            (Height, SizeToContent) = (double.NaN, SizeToContent.Height);
+            SizeChanged += (_, _) => Top = room.Bottom - ActualHeight - 12;
+        }
+        else
+        {
+            Height = Math.Min(Height, room.Height - 24);
+            Top = room.Bottom - Height - 12;
+        }
         Show();
         Activate();
         Native.Front(this);
