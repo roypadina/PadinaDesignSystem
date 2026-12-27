@@ -123,7 +123,7 @@ public sealed class PDSettings : Grid
             var glyph = PD.Box(icon, open ? PDColor.Accent : PDColor.Track, 13);
             (glyph.Width, glyph.Height) = (26, 26);
             var count = p.Count?.Invoke() ?? 0;
-            var row = PD.Fill(PD.Text(p.Title, PDFont.BodyStrong), left: glyph.Margin(0, 0, 10), right: count > 0 ? PD.Text($"{count}", PDFont.SmallStrong, PDColor.Accent).Margin(8, 0, 4) : null);
+            var row = PD.Fill(PD.Text(p.Title, PDFont.BodyStrong with { Weight = open ? FontWeights.Bold : FontWeights.SemiBold }), left: glyph.Margin(0, 0, 10), right: count > 0 ? PD.Text($"{count}", PDFont.SmallStrong, PDColor.Accent).Margin(8, 0, 4) : null);
             row.Height = 32;
             Add(row.Margin(6, 0, 6), p.Title, p.Title, "", count > 0 ? $"{p.Title}, {count}" : p.Title);
             if (open) _list.SelectedIndex = _list.Items.Count - 1;
@@ -500,7 +500,7 @@ public sealed class PDStepper : PDLine
         public Control(string title, int value, int least, int most, int step, Func<int, string> words, Action<int> changed)
         {
             var text = PD.Text(words(value), PDFont.Body);
-            (text.MinWidth, text.TextAlignment) = (44, TextAlignment.Center);
+            (text.MinWidth, text.TextAlignment, text.Margin) = (44, TextAlignment.Center, new Thickness(0, 0, 0, 2));  // level with − and +
             AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
             PDButton? less = null, more = null;
             void By(int d)
@@ -1109,7 +1109,7 @@ public sealed class PDSetupSheet : DockPanel
     public PDSetupSheet(string title, string text, UIElement? content, IEnumerable<UIElement> buttons, UIElement? leading = null, bool scrolls = false, UIElement? sign = null)
     {
         UIElement words = PD.V(4, PD.Text(title, PDFont.Sentence with { Size = 21 }, wrap: true).Heading(1), text.Length > 0 ? PD.Text(text, PDFont.Body, PDColor.SecondaryInk, wrap: true) : null);
-        var top = new Border { Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 0, 16, 0) }), Padding = new Thickness(24, 10, 24, 18) };
+        var top = new Border { Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 0, 16, 0) }), Padding = new Thickness(24, 14, 24, 15) };
         top.SetResourceReference(Border.BackgroundProperty, PDColor.Hero);
         var foot = new Border { Child = PD.Fill(leading ?? new Border(), right: PD.H(8, [.. buttons])), Padding = new Thickness(24, 14, 24, 18) };
         if (scrolls)

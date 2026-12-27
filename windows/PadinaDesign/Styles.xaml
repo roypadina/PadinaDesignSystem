@@ -33,7 +33,7 @@
     </pd:PDCapsule>
     <ControlTemplate.Triggers>
       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Opacity" Value="0.75" /></Trigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Pill" Property="Opacity" Value="0.5" /></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Pill" Property="Opacity" Value="0.6" /></Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
   <Style x:Key="PD.Quiet" TargetType="ButtonBase">
