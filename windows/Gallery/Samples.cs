@@ -1,0 +1,114 @@
+using System.Windows;
+using System.Windows.Controls;
+using PadinaDesign;
+using static PadinaDesign.PD;
+
+namespace Gallery;
+
+internal static class Samples
+{
+    /// <summary>Name, content, width, height (0 = its own), title bar.</summary>
+    public static readonly (string Name, Func<FrameworkElement> Make, double Width, double Height, string? Title)[] All =
+    [
+        ("settings", () => Settings("General"), 780, 620, "Harbor Settings"),
+        ("settings-three-columns", () => Settings("Topics"), 900, 560, "Harbor Settings"),
+        ("panel", Panel, 420, 640, null),
+        ("panel-states", States, 420, 0, null),
+        ("window", MainWindow, 1000, 600, "Harbor"),
+        ("sheet", Sheet, 480, 0, "Harbor"),
+        ("ask", () => new PDSetupSheet("Remove this topic?", "Harbor stops listening to it and deletes its messages.", null, [Quiet("Cancel"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger)]), 420, 0, "Harbor"),
+        ("parts", Parts, 640, 0, null),
+        ("glyphs", Glyphs, 640, 0, null),
+    ];
+
+    private static void Nothing() { }
+    private static void Nothing<T>(T _) { }
+    private static PDButton Quiet(string s, bool small = false) => new(s, Nothing, s, small: small);
+
+    private static FrameworkElement Settings(string open)
+    {
+        PDPage[] pages =
+        [
+            new("General", PDGlyph.Gear, () => new PDPane(
+                new PDGroup("", "Harbor keeps running when its window is closed.", null,
+                    new PDToggle("Start with Windows", true, Nothing), new PDToggle("Show in the tray", true, Nothing, "Off: open Harbor from the Start menu")),
+                new PDGroup("Checking", new PDPicker<int>("Look for news", [(15, "Every 15 minutes"), (60, "Every hour")], 60, Nothing), new PDStepper("Warn at", 80, 50, 95, 5, v => $"{v}%", Nothing)),
+                new PDGroup("Server", "The key is kept encrypted for your Windows account and sent only to this server. Ask whoever runs the server for one.", null,
+                    new PDField("Address", "https://harbor.example", Nothing), new PDSecret("Key", Nothing, "optional")),
+                new PDGroup("Shortcut", "", null, new PDShortcut("Open Harbor", "Ctrl+Alt+H", Nothing), new PDShortcut("Look for news now", "", Nothing)),
+                new PDGroup("Notifications", new PDLine("Allowed by Windows", control: H(8, new PDPill("Allowed", PDGlyph.Check, PDRole.Ready), Quiet("Send a test", true)))))),
+            new("People", PDGlyph.People, () => new Border()),
+            new("Topics", PDGlyph.Bell, Topics),
+            new("About", PDGlyph.Info, () => new Border()),
+        ];
+        return new PDSettings(pages, open);
+    }
+
+    private static UIElement Topics()
+    {
+        var list = new PDList("Topics", Nothing, "Add a topic", Nothing, "Remove this topic", Nothing) { Width = 216, Margin = new Thickness(24, 4, 0, 24) };
+        list.Set([new("1", "Garden", "Notification, copies text", PDGlyph.Bell), new("2", "Kitchen", "Notification", PDGlyph.Bell), new("3", "בית ספר", "Off", PDGlyph.BellOff, true)], "1");
+        var bar = new PDSaveBar(Quiet("Revert"), new PDButton("Save", Nothing, "", PDButtonKind.Filled));
+        bar.Say("Another topic has this name", PDRole.Fix);
+        var name = new PDField("Name", "Garden", Nothing) { Problem = "Another topic has this name" };
+        return Fill(Fill(new PDPane(
+            new PDGroup("Topic", name, new PDPicker<string>("Sound", [("bell", "Bell"), ("none", "None")], "bell", Nothing)),
+            new PDGroup("Quiet hours", "Messages still arrive in the panel.", null, new PDToggle("No notifications at night", true, Nothing), new PDToggle("Also on weekends", false, Nothing))), bottom: bar), left: list);
+    }
+
+    private static PDRow Row(PDSign sign, string title, string kind, string kindColor, string rest, UIElement pill, UIElement? trailing, UIElement? details = null) =>
+        new(sign, title, line: Runs(PDFont.Meta, (kind, kindColor, true), (rest, PDColor.SecondaryInk, false)), status: trailing is null ? [pill] : null, actions: trailing is null ? null : [pill], trailing: trailing, details: details);
+
+    private static FrameworkElement Panel() => Fill(
+        new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = V(7,
+                Row(new PDSign(PDMark.Circle, PDGlyph.People), "Compare the code with Maya", "Connection", PDColor.MarkInk(PDMark.Circle), " · Takes a few seconds", new PDPill("Only you can confirm", PDGlyph.Shield, PDRole.Turn, true), null,
+                    new PDStepBox("First: check that you both see the same code", new PDButton("Compare…", Nothing, "", PDButtonKind.Filled, glyph: PDGlyph.Shield))),
+                Row(new PDSign(PDMark.Bubble, PDGlyph.Chat, isNew: true), "Which boat sails on Friday?", "Question", PDColor.MarkInk(PDMark.Bubble), " · Noam · 5 min ago", new PDPill("Waits for you", PDGlyph.Clock, PDRole.Turn), new PDButton("Answer", Nothing, "", PDButtonKind.Tinted, small: true)),
+                Row(new PDSign(PDMark.Square, PDGlyph.File), "Invoice for the new sails", "Invoice", PDColor.MarkInk(PDMark.Square), " · Dana · yesterday", new PDPill("Paid", PDGlyph.Check, PDRole.Ready), Quiet("Open", true)),
+                new PDFold("3 more need nothing", [])).Margin(14, 12, 14, 12),
+        },
+        top: new PDHeader("2 of 6 need you", [new(PDRole.Turn, 2, "your turn"), new(PDRole.Waiting, 4, "waiting")], "2 min ago · 3 new", refresh: Nothing, more: () => []),
+        bottom: new Border { Child = H(7, Quiet("Open Harbor"), Quiet("Settings")), Padding = new Thickness(14, 10, 14, 11), BorderThickness = new Thickness(0, 1, 0, 0) }.Color(Border.BorderBrushProperty, PDColor.Stroke));
+
+    private static FrameworkElement States() => V(12,
+        new PDHeader("Nothing open", [], "Offline · from 20 min ago", true, Nothing),
+        V(10, new PDBanner("Connection lost. News comes in once it is back.", PDGlyph.Offline, action: Quiet("Try now", true)), new PDBanner("Garden is muted until 14:30.", PDGlyph.BellOff, PDRole.Waiting, Quiet("Unmute", true)),
+            H(6, new PDChip("All", Nothing, "", chosen: true), new PDChip("Unread", Nothing, "", 2), new PDChip("All topics", Nothing, "", chevron: true)),
+            new PDEmpty("No messages yet", "Messages from your topics show up here.", PDGlyph.Inbox, PDRole.News, new PDButton("Add a topic", Nothing, "", PDButtonKind.Filled)),
+            new PDUndo("Deleted: Invoice for the new sails", "", Nothing)).Margin(14, 0, 14, 14));
+
+    private static FrameworkElement MainWindow()
+    {
+        var list = V(4, new PDRow(new PDSign(PDMark.Bubble, PDGlyph.Chat), "Sails for the regatta", line: Text("Dana · 9:31", PDFont.Meta, PDColor.SecondaryInk), status: [new PDPill("Active · 2 people", "", PDRole.News)]) { Selected = true },
+            new PDRow(new PDSign(PDMark.Bubble, PDGlyph.Chat), "Friday's checklist", line: Text("Noam · yesterday", PDFont.Meta, PDColor.SecondaryInk), status: [new PDPill("Nobody answered yet", "", PDRole.Turn)]));
+        PDRow Said(string who, string letters, PDMark mark, string text, string when) => new(new PDSign(mark, PDIcon.Initials(letters)), who, when: when, line: new PDSelectable(text, PDFont.Body), details: Text("Seen 9:20", PDFont.Small, PDColor.SecondaryInk));
+        var talk = Fill(V(10, Said("You", "RO", PDMark.Circle, "The mast order is in. Can you check the length again?", "9:14").Margin(70), Said("Dana", "DA", PDMark.Bubble, "12.4 m, measured twice. נבדק שוב הבוקר.", "9:22").Margin(0, 0, 70)).Margin(24, 16, 24),
+            top: Fill(V(1, Text("Sails for the regatta", PDFont.Headline), Text("Dana · since Monday", PDFont.Meta, PDColor.SecondaryInk)), right: H(8, new PDButton("Send", Nothing, "", PDButtonKind.Filled, glyph: PDGlyph.Send), Quiet("Edit…"))).Margin(24, 16, 20, 14));
+        PDPage[] pages = [new("Talks", PDGlyph.Chat, () => Fill(talk, left: new Border { Width = 270, Child = list, Padding = new Thickness(10, 12, 10, 12), BorderThickness = new Thickness(0, 0, 1, 0) }.Color(Border.BorderBrushProperty, PDColor.Stroke)), () => 2),
+            new("People", PDGlyph.People, () => new Border(), () => 1), new("Log", PDGlyph.Clock, () => new Border())];
+        return new PDSettings(pages, titles: false, foot: new PDButton("Settings", Nothing, "", PDButtonKind.OnHero, glyph: PDGlyph.Gear) { HorizontalAlignment = HorizontalAlignment.Left });
+    }
+
+    private static FrameworkElement Sheet() => new PDSetupSheet("Compare the code", "Call Maya. Both of you must see the same eight numbers.",
+        V(16, new PDCode("0928 8758"), new PDGroup("", new PDToggle("Remember this computer", true, Nothing))), [Quiet("They differ"), new PDButton("Same code", Nothing, "", PDButtonKind.Filled)]);
+
+    private static FrameworkElement Parts()
+    {
+        PDButton Off(PDButton b) { b.IsEnabled = false; return b; }
+        return V(16,
+            H(8, new PDButton("Next step", Nothing, "", PDButtonKind.Filled), new PDButton("Next step", Nothing, "", PDButtonKind.Tinted), Quiet("Other"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger), Off(new PDButton("Off", Nothing, "", PDButtonKind.Filled)), new PDButton("Plain", Nothing, "", PDButtonKind.Plain)),
+            H(8, new PDButton("Copy", Nothing, "", PDButtonKind.Tinted, true, PDGlyph.Copy), Quiet("Mark Read", true), PDButton.OnlyIcon(PDGlyph.Add, "Add", Nothing, PDButtonKind.Quiet), PDMenu.Button(() => [])),
+            new PDFlow(6, [.. Enum.GetValues<PDRole>().Select(r => new PDPill(r.ToString(), PDGlyph.Bell, r))]),
+            new PDFlow(6, [.. Enum.GetValues<PDRole>().Select(r => new PDPill(r.ToString(), PDGlyph.Bell, r, true))]),
+            H(10, [.. Enum.GetValues<PDRole>().Select(r => new PDSign(r, PDGlyph.Bell)), .. Enum.GetValues<PDMark>().Select(m => new PDSign(m, PDGlyph.Chat, isNew: true))]),
+            new PDRow(new PDSign(PDRole.News, PDGlyph.Text), "חבילה הגיעה לנקודת האיסוף", over: "Garden", when: "18:03", isNew: true, line: Said("אפשר לאסוף עד יום חמישי. Bring an ID.", PDFont.Body, PDColor.SecondaryInk, lines: 2), actions: [Quiet("Copy", true)]),
+            new PDRow(new PDSign(PDRole.News, PDGlyph.Text), "A very long title that a script made from a whole sentence and that has no room on one line of the card", over: "Kitchen", when: "Yesterday 18:03",
+                line: Text("And then words that go on for a while, so that the second line of them ends in three dots because there is no more room here for all of it, only when the card opens in place.", PDFont.Body, PDColor.SecondaryInk, lines: 2)),
+            new PDGroup("Excluded folders", new PDNothing("No folders yet.", PDGlyph.Folder, Quiet("Add a folder…", true)))).Margin(20, 20, 20, 20);
+    }
+
+    private static FrameworkElement Glyphs() => new PDFlow(10, [.. typeof(PDGlyph).GetFields().Select(f => new Border { Width = 92, Child = V(4, Icon((string)f.GetValue(null)!, 22), Text(f.Name, PDFont.Small, PDColor.SecondaryInk)) })]).Margin(16, 16, 16, 16);
+}

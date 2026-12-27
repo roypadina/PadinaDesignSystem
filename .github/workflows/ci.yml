@@ -32,3 +32,17 @@ jobs:
           printf 'import PadinaDesignSystem\nprint(PDSentence.needsYou(1, of: 2))\n' > "$RUNNER_TEMP/use.swift"
           swiftc -target arm64-apple-macos14 -I "$RUNNER_TEMP/arm64" -L "$RUNNER_TEMP/arm64" -lPadinaDesignSystem "$RUNNER_TEMP/use.swift" -o "$RUNNER_TEMP/use"
           test "$("$RUNNER_TEMP/use")" = "1 of 2 needs you"
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run --project windows/Gallery -c Release -- pictures
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-pictures
+          path: pictures

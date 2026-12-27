@@ -4,6 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Windows: the same look as a WPF library in `windows/`, with its own gallery. Nothing changes for Mac apps.
+
 ## [0.1.9] - 2026-12-26
 
 ### Fixed

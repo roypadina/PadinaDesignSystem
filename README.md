@@ -134,6 +134,10 @@ The pictures here follow your light or dark mode. See every part in every state,
 swift run Gallery build/gallery
 ```
 
+## Windows
+
+The same look for WPF apps: [windows/](windows/README.md).
+
 ## Versions
 
 Apps pin an exact version. A release counts as **breaking** when an app has to change its code, or when any part looks different: another colour, size, spacing or wording. Before 1.0 a breaking release raises the middle number (0.1 to 0.2) and any other release the last one (0.1.0 to 0.1.1). The changelog says what to look at.

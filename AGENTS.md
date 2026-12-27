@@ -32,3 +32,4 @@ swift run Gallery docs/pictures panel header chips kinds undo rows row-open fold
 - A new or changed part needs a sample in the gallery and a line in `CHANGELOG.md`. A changed look is breaking (README, "Versions").
 - No dependencies, no resource files, nothing newer than macOS 14 without `#available`: apps built with plain `swiftc` use it too.
 - Tests that read what VoiceOver gets are in `VoiceOverTests.swift`; hover cannot be tested offscreen.
+- `windows/` is the WPF twin: its rules are in `windows/README.md`. A colour that changes here changes in `windows/PadinaDesign/Look.cs` too.

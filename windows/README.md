@@ -1,0 +1,49 @@
+# The same look for Windows apps
+
+A WPF library (.NET 10, no packages) with the parts of this package for Windows: the same colours, cards, header, pills, sidebar and sheets, on Windows' own controls, Segoe UI Variable, Segoe Fluent Icons and Windows' title bar. [The guide](../docs/guide.md) applies here too: which part when, what the colours mean, how words read.
+
+![Settings](pictures/settings-light.png)
+![A panel](pictures/panel-dark.png)
+
+## Use it
+
+Pin it as source, at a commit:
+
+```
+git submodule add https://github.com/roypadina/PadinaDesignSystem external/PadinaDesignSystem
+```
+
+```xml
+<ProjectReference Include="..\..\external\PadinaDesignSystem\windows\PadinaDesign\PadinaDesign.csproj" />
+```
+
+```csharp
+using static PadinaDesign.PD;
+
+PDLook.Start(app, "Harbor", new PDAccent(0x2F66A8, 0xA3CBF5), icon);   // once; follows light, dark and contrast themes from then on
+var pages = new[] { new PDPage("General", PDGlyph.Gear, () => new PDPane(
+    new PDGroup("Startup", new PDToggle("Start with Windows", on, Save)))) };
+new PDWindow("Harbor Settings", new PDSettings(pages), 860, 640).Bring();
+```
+
+Parts are plain WPF elements made in code. Colours are resources (`PDColor`), so what an app draws itself follows light and dark too: `Text("Hi", PDFont.Body)`, `element.SetResourceReference(…, PDColor.Soft)`.
+
+| For | Parts |
+|---|---|
+| Words, icons, layout | `PD.Text`, `PD.Said` (words from outside, in their own direction), `PD.V`, `PD.H`, `PD.Fill`, `PDFlow`, `PDGlyph` |
+| Items | `PDRow`, `PDSign` (a role's circle, a kind's tile, initials), `PDPill`, `PDStepBox`, `PDFold`, `PDCode`, `PDSelectable` |
+| Panels | `PDTray`, `PDPanelWindow`, `PDHeader`, `PDRing`, `PDChip`, `PDBanner`, `PDHeading`, `PDEmpty`, `PDUndo` |
+| Settings and other windows with pages | `PDWindow`, `PDSettings` with `PDPage`, `PDPane`, `PDGroup`, `PDLine` and its kin `PDToggle`, `PDPicker`, `PDStepper`, `PDField`, `PDSecret`, `PDShortcut`; `PDBlock`, `PDNothing`, `PDList`, `PDSaveBar` |
+| Sheets | `PDSetupSheet` in a `PDWindow`; `PDWindow.Ask` for "Are you sure?" |
+| Buttons and menus | `PDButton` (a tooltip is not optional), `PDMenu` |
+| Pictures | `PDPicture.Save`: draws any screen to a PNG without a window, also over ssh and in CI |
+
+What differs from the Mac: 14 pt words and 32 pt controls as in Windows 11, the title bar and its buttons are Windows', the panel stands at the lower right over the tray, the page is a rounded sheet beside the sidebar.
+
+## Change it
+
+```
+dotnet run --project windows/Gallery -- pictures            # on Windows; builds on macOS and Linux too
+```
+
+A new or changed part needs a sample in `Gallery/Samples.cs`. No app's names or words in here.

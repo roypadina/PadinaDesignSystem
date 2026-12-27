@@ -1,0 +1,714 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace PadinaDesign;
+
+// Settings and other windows with pages. The switches, drop-downs and fields are the system's own controls in this look.
+
+/// <summary>A page: its name and glyph in the sidebar, what it shows (usually a <see cref="PDPane"/>), and a count beside its name.</summary>
+public sealed record PDPage(string Title, string Glyph, Func<UIElement> Content, Func<int>? Count = null);
+
+/// <summary>
+/// A window's pages beside a sidebar; under the open page its groups when it has three or more with a title: a click or the arrow keys go there.
+/// One page: no sidebar. A page is built each time it opens: keep unsaved words outside of it.
+/// </summary>
+public sealed class PDSettings : Grid
+{
+    private readonly IReadOnlyList<PDPage> _pages;
+    private readonly Action<string>? _opened;
+    private readonly bool _titles;
+    private readonly ListBox _list = new() { Padding = new Thickness(9, 8, 9, 8) };
+    private readonly Border _content = new() { BorderThickness = new Thickness(1, 1, 0, 0), CornerRadius = new CornerRadius(PDRadius.Group, 0, 0, 0) };
+    private bool _filling;
+
+    /// <param name="open">The page to show; an unknown name shows the first.</param>
+    /// <param name="opened">Keep the name, so the window opens where it was left.</param>
+    /// <param name="titles">The page's name in big letters over it. Off when pages bring their own top.</param>
+    /// <param name="foot">Under the pages, at the bottom of the sidebar.</param>
+    public PDSettings(IReadOnlyList<PDPage> pages, string open = "", Action<string>? opened = null, bool titles = true, UIElement? foot = null)
+    {
+        (_pages, _opened, _titles) = (pages, opened, titles);
+        SetResourceReference(BackgroundProperty, PDColor.Hero);
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pages.Count > 1 ? 216 : 0) });
+        ColumnDefinitions.Add(new ColumnDefinition());
+        if (pages.Count == 1) (_content.CornerRadius, _content.BorderThickness) = (new CornerRadius(0), new Thickness(0, 1, 0, 0));
+        _content.SetResourceReference(Border.BackgroundProperty, PDColor.Window);
+        _content.SetResourceReference(Border.BorderBrushProperty, PDColor.Stroke);
+        SetColumn(_content, 1);
+        Children.Add(_content);
+        if (pages.Count > 1)
+        {
+            _list.SetResourceReference(StyleProperty, "PD.List");
+            _list.Named("Pages");
+            _list.SelectionChanged += (_, _) =>
+            {
+                if (_filling || _list.SelectedItem is not ListBoxItem { Tag: (string page, string group) }) return;
+                if (page != Open) Go(page);
+                else if (group.Length > 0) Jump(group);
+            };
+            // A click on the group that is already chosen goes there again.
+            _list.PreviewMouseLeftButtonUp += (_, e) =>
+            {
+                if ((e.OriginalSource as FrameworkElement)?.TemplatedParent is not null || e.OriginalSource is TextBlock)
+                    if (_list.SelectedItem is ListBoxItem { Tag: (string page, string { Length: > 0 } group) } && page == Open) Jump(group);
+            };
+            Children.Add(PD.Fill(_list, bottom: foot is null ? null : new Border { Child = foot, Padding = new Thickness(12, 6, 12, 12) }));
+        }
+        Go(pages.Any(p => p.Title == open) ? open : pages[0].Title);
+    }
+
+    public string Open { get; private set; } = "";
+
+    /// <summary>Opens a page, and one of its groups.</summary>
+    public void Go(string title, string group = "")
+    {
+        var page = _pages.First(p => p.Title == title);
+        var changed = Open != title;
+        Open = title;
+        Show(page);
+        if (changed) _opened?.Invoke(title);
+        if (group.Length > 0) Dispatcher.BeginInvoke(() => Jump(group), DispatcherPriority.Loaded);
+    }
+
+    /// <summary>The open page again, after what it shows changed.</summary>
+    public void Refresh() => Show(_pages.First(p => p.Title == Open));
+
+    private void Show(PDPage page)
+    {
+        var body = page.Content();
+        _content.Child = _titles ? PD.Fill(body, top: PD.Text(page.Title, PDFont.Page).Heading(1).Margin(28, 16, 28, 8)) : body;
+        FillList(Groups(body).Select(g => g.Title).Where(t => t.Length > 0).ToList());
+    }
+
+    /// <summary>The sidebar's counts again.</summary>
+    public void Recount() => FillList(_groups);
+
+    private List<string> _groups = [];
+
+    private void FillList(List<string> groups)
+    {
+        _groups = groups;
+        if (_pages.Count < 2) return;
+        var focused = _list.IsKeyboardFocusWithin;
+        _filling = true;
+        _list.Items.Clear();
+        foreach (var p in _pages)
+        {
+            var open = p.Title == Open;
+            var glyph = PD.Box(PD.Icon(p.Glyph, 14, open ? PDColor.OnAccent : PDColor.Accent), open ? PDColor.Accent : PDColor.Track, 13);
+            (glyph.Width, glyph.Height) = (26, 26);
+            var count = p.Count?.Invoke() ?? 0;
+            var row = PD.Fill(PD.Text(p.Title, open ? PDFont.BodyStrong : PDFont.Body), left: glyph.Margin(0, 0, 10), right: count > 0 ? PD.Text($"{count}", PDFont.SmallStrong, PDColor.Accent).Margin(8, 0, 4) : null);
+            row.Height = 34;
+            Add(row.Margin(6, 0, 6), p.Title, p.Title, "", count > 0 ? $"{p.Title}, {count}" : p.Title);
+            if (open) _list.SelectedIndex = _list.Items.Count - 1;
+            if (!open || groups.Count < 3) continue;
+            foreach (var g in groups)
+            {
+                var name = PD.Text(g, PDFont.Meta, PDColor.SecondaryInk, wrap: true);
+                Add(new Border { Child = name, MinHeight = 27, Padding = new Thickness(42, 3, 6, 4) }, p.Title, p.Title, g, g);
+            }
+        }
+        _filling = false;
+        if (focused) (_list.SelectedItem as ListBoxItem)?.Focus();
+
+        void Add(UIElement content, string id, string page, string group, string said)
+        {
+            var item = new ListBoxItem { Content = content, Tag = (page, group) };
+            item.SetResourceReference(StyleProperty, "PD.SidebarItem");
+            _list.Items.Add(item.Named(said, group.Length > 0 ? $"Goes to this part of {id}" : ""));
+        }
+    }
+
+    private void Jump(string title)
+    {
+        if (Groups(_content.Child).FirstOrDefault(g => g.Title == title) is not { } group) return;
+        if (Pane(group) is { } pane)
+        {
+            var at = group.TransformToAncestor((Visual)pane.Content).Transform(new Point(0, 0)).Y;
+            pane.ScrollToVerticalOffset(at - 4);
+        }
+        group.Point();
+    }
+
+    private static ScrollViewer? Pane(DependencyObject? from)
+    {
+        for (; from is not null; from = LogicalTreeHelper.GetParent(from))
+            if (from is ScrollViewer s) return s;
+        return null;
+    }
+
+    private static IEnumerable<PDGroup> Groups(DependencyObject? root)
+    {
+        if (root is null) yield break;
+        if (root is PDGroup g) { yield return g; yield break; }
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach (var found in Groups(child)) yield return found;
+    }
+}
+
+/// <summary>A page's groups, one under another; it scrolls when the window is lower.</summary>
+public sealed class PDPane : ScrollViewer
+{
+    public PDPane(params UIElement?[] groups)
+    {
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        Focusable = false;
+        var stack = PD.V(22, groups);
+        stack.Margin = new Thickness(24, 4, 24, 24);
+        Content = stack;
+    }
+}
+
+/// <summary>Settings that belong together: a title, a line about them, and the settings (<see cref="PDLine"/> and its kin) with hairlines between them.</summary>
+public sealed class PDGroup : StackPanel
+{
+    private readonly Border _box;
+    private readonly PDLines _lines;
+    private readonly TextBlock? _caption;
+    public string Title { get; }
+
+    /// <param name="caption">Explains the settings; it stands above them.</param>
+    /// <param name="trailing">One small button at the right of the title ("Add…").</param>
+    public PDGroup(string title, string caption, UIElement? trailing, params UIElement?[] lines)
+    {
+        Title = title;
+        if (title.Length > 0) Children.Add(PD.Fill(PD.Text(title, PDFont.Title).Heading(2), right: trailing).Margin(4, 0, 4, caption.Length > 0 ? 1 : 7));
+        if (caption.Length > 0) Children.Add((_caption = PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true)).Margin(4, 0, 4, 8));
+        _lines = new PDLines(lines);
+        _box = PD.Box(_lines, PDColor.Soft, PDRadius.Group, 0, 3);
+        _box.BorderThickness = new Thickness(PDLook.HighContrast ? 1 : 0);
+        _box.SetResourceReference(Border.BorderBrushProperty, PDColor.Stroke);
+        Children.Add(_box);
+    }
+
+    public PDGroup(string title, params UIElement?[] lines) : this(title, "", null, lines) { }
+
+    /// <summary>Other words above the settings, once they matter.</summary>
+    public string Caption { set { if (_caption is not null) _caption.Text = value; } }
+
+    /// <summary>Other settings in it.</summary>
+    public void Set(params UIElement?[] lines) => _box.Child = new PDLines(lines);
+
+    /// <summary>Pointed at from the sidebar: an outline for a moment, seen also when nothing scrolled.</summary>
+    internal void Point()
+    {
+        var ring = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(PDRadius.Group), IsHitTestVisible = false, Margin = new Thickness(0, -3, 0, -3) };
+        ring.SetResourceReference(Border.BorderBrushProperty, PDColor.Accent);
+        var lines = _box.Child;
+        _box.Child = null;
+        var both = new Grid();
+        both.Children.Add(lines);
+        both.Children.Add(ring);
+        _box.Child = both;
+        new PDLater(TimeSpan.FromSeconds(1.2), () =>
+        {
+            if (_box.Child != both) return;
+            both.Children.Clear();
+            _box.Child = lines;
+        }).Start();
+    }
+}
+
+/// <summary>Lines with a hairline between the ones that show.</summary>
+internal sealed class PDLines : Panel
+{
+    public PDLines(IEnumerable<UIElement?> lines)
+    {
+        foreach (var l in lines)
+        {
+            if (l is null) continue;
+            Children.Add(l);
+            l.IsVisibleChanged += (_, _) => InvalidateVisual();
+        }
+    }
+
+    protected override Size MeasureOverride(Size room)
+    {
+        double y = 0, w = 0;
+        foreach (UIElement c in InternalChildren)
+        {
+            c.Measure(new Size(room.Width, double.PositiveInfinity));
+            y += c.DesiredSize.Height;
+            w = Math.Max(w, c.DesiredSize.Width);
+        }
+        return new Size(double.IsInfinity(room.Width) ? w : room.Width, y);
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        double y = 0;
+        foreach (UIElement c in InternalChildren)
+        {
+            c.Arrange(new Rect(0, y, size.Width, c.DesiredSize.Height));
+            y += c.DesiredSize.Height;
+        }
+        InvalidateVisual();
+        return size;
+    }
+
+    protected override void OnRender(DrawingContext d)
+    {
+        double y = 0;
+        foreach (UIElement c in InternalChildren)
+        {
+            if (c.DesiredSize.Height <= 0) continue;
+            if (y > 0) d.DrawRectangle((Brush)FindResource(PDColor.Stroke), null, new Rect(16, Math.Round(y), Math.Max(0, ActualWidth - 32), 1));
+            y += c.DesiredSize.Height;
+        }
+    }
+}
+
+/// <summary>
+/// One setting: its name, a few words under it when the name is not enough, and its control at the right; the control goes under the name when both do not fit.
+/// Ready ones: <see cref="PDToggle"/>, <see cref="PDPicker{T}"/>, <see cref="PDStepper"/>, <see cref="PDField"/>, <see cref="PDSecret"/>.
+/// </summary>
+public class PDLine : Panel
+{
+    private const double PadX = 16, Apart = 14, Least = 170;
+    private readonly PDStack _words;
+    private readonly FrameworkElement? _control;
+    private readonly TextBlock _problem;
+    private readonly DockPanel _problemRow;
+    private readonly string _title;
+    private bool _under;
+
+    /// <param name="strong">An item in a list ("Fix the build"), not a setting.</param>
+    public PDLine(string title, string caption = "", FrameworkElement? control = null, string? glyph = null, bool strong = false, bool said = false)
+    {
+        _title = title;
+        _control = control;
+        _problem = PD.Text("", PDFont.Caption with { Weight = FontWeights.SemiBold }, PDColor.RoleInk(PDRole.Fix), wrap: true);
+        AutomationProperties.SetLiveSetting(_problem, AutomationLiveSetting.Assertive);
+        _problemRow = PD.Fill(_problem, left: PD.Icon(PDGlyph.Warning, 12, PDColor.RoleInk(PDRole.Fix)).Margin(0, 0, 6));
+        _problemRow.Visibility = Visibility.Collapsed;
+        _words = PD.V(1, PD.Text(title, strong ? PDFont.BodyStrong : PDFont.Body), caption.Length > 0 ? PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true) : null, _problemRow);
+        UIElement words = glyph is null ? _words : PD.Fill(_words, left: PD.Icon(glyph, 16, PDColor.SecondaryInk).Margin(0, 0, 12));
+        Children.Add(words);
+        if (control is not null)
+        {
+            Children.Add(control);
+            if (!said && AutomationProperties.GetName(control).Length == 0) control.Named(title, caption);
+        }
+        IsEnabledChanged += (_, _) => Opacity = IsEnabled ? 1 : 0.6;
+    }
+
+    /// <summary>What is wrong with this setting, in its place under the name; "" when nothing is.</summary>
+    public string Problem
+    {
+        get => _problem.Text;
+        set
+        {
+            _problem.Text = value;
+            _problemRow.Visibility = value.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_control is not null) AutomationProperties.SetItemStatus(_control, value);
+        }
+    }
+
+    protected override Size MeasureOverride(Size room)
+    {
+        var width = double.IsInfinity(room.Width) ? 520 : room.Width;
+        var words = InternalChildren[0];
+        double inside = Math.Max(0, width - 2 * PadX);
+        if (_control is null)
+        {
+            words.Measure(new Size(inside, double.PositiveInfinity));
+            return new Size(width, Math.Max(44, words.DesiredSize.Height + 18));
+        }
+        _control.Measure(new Size(inside, double.PositiveInfinity));
+        var control = _control.DesiredSize;
+        words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        _under = inside - control.Width - Apart < Math.Min(Least, words.DesiredSize.Width);
+        words.Measure(new Size(_under ? inside : inside - control.Width - Apart, double.PositiveInfinity));
+        return new Size(width, _under ? words.DesiredSize.Height + control.Height + 26 : Math.Max(44, Math.Max(words.DesiredSize.Height + 18, control.Height + 12)));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var words = InternalChildren[0];
+        double inside = Math.Max(0, size.Width - 2 * PadX);
+        if (_control is null)
+        {
+            words.Arrange(new Rect(PadX, 0, inside, size.Height));
+            Middle(words, size.Height, inside);
+            return size;
+        }
+        var c = _control.DesiredSize;
+        if (_under)
+        {
+            words.Arrange(new Rect(PadX, 9, inside, words.DesiredSize.Height));
+            _control.Arrange(new Rect(PadX + inside - Math.Min(c.Width, inside), 9 + words.DesiredSize.Height + 8, Math.Min(c.Width, inside), c.Height));
+        }
+        else
+        {
+            Middle(words, size.Height, inside - c.Width - Apart);
+            _control.Arrange(new Rect(PadX + inside - c.Width, (size.Height - c.Height) / 2, c.Width, c.Height));
+        }
+        return size;
+    }
+
+    private static void Middle(UIElement e, double height, double width) => e.Arrange(new Rect(PadX, (height - e.DesiredSize.Height) / 2 - 0.5, width, e.DesiredSize.Height));
+
+    protected string Title => _title;
+}
+
+/// <summary>A setting that is on or off. Name it by what is so when it is on: "Start with Windows". The whole line can be clicked.</summary>
+public sealed class PDToggle : PDLine
+{
+    private readonly CheckBox _box;
+    private bool _setting;
+
+    public PDToggle(string title, bool on, Action<bool> changed, string caption = "") : this(title, on, changed, caption, new CheckBox()) { }
+
+    private PDToggle(string title, bool on, Action<bool> changed, string caption, CheckBox box) : base(title, caption, box)
+    {
+        _box = box;
+        box.SetResourceReference(StyleProperty, "PD.Switch");
+        box.IsChecked = on;
+        box.Checked += (_, _) => { if (!_setting) changed(true); };
+        box.Unchecked += (_, _) => { if (!_setting) changed(false); };
+        Background = Brushes.Transparent;
+        MouseLeftButtonUp += (_, e) =>
+        {
+            if (!e.Handled && box.IsEnabled) box.IsChecked = box.IsChecked != true;
+        };
+    }
+
+    /// <summary>Sets it without telling the app: what was asked for did not work.</summary>
+    public bool On
+    {
+        get => _box.IsChecked == true;
+        set { _setting = true; _box.IsChecked = value; _setting = false; }
+    }
+}
+
+/// <summary>One of several values, in a drop-down.</summary>
+public sealed class PDPicker<T> : PDLine
+{
+    public ComboBox Box { get; }
+
+    public PDPicker(string title, IEnumerable<(T Value, string Words)> options, T value, Action<T> changed, string caption = "") : this(title, options, value, changed, caption, new ComboBox()) { }
+
+    private PDPicker(string title, IEnumerable<(T Value, string Words)> options, T value, Action<T> changed, string caption, ComboBox box) : base(title, caption, box)
+    {
+        Box = box;
+        foreach (var (v, words) in options)
+        {
+            box.Items.Add(new ComboBoxItem { Content = words, Tag = v });
+            if (EqualityComparer<T>.Default.Equals(v, value)) box.SelectedIndex = box.Items.Count - 1;
+        }
+        box.MaxWidth = 300;
+        box.SelectionChanged += (_, _) => { if (box.SelectedItem is ComboBoxItem { Tag: T v }) changed(v); };
+    }
+}
+
+/// <summary>A number with small steps, with the value as people say it: "80%".</summary>
+public sealed class PDStepper : PDLine
+{
+    public PDStepper(string title, int value, int least, int most, int step, Func<int, string> words, Action<int> changed, string caption = "")
+        : base(title, caption, new Control(title, value, least, most, step, words, changed), said: true) { }
+
+    private sealed class Control : Border
+    {
+        public Control(string title, int value, int least, int most, int step, Func<int, string> words, Action<int> changed)
+        {
+            var text = PD.Text(words(value), PDFont.Body);
+            (text.MinWidth, text.TextAlignment) = (44, TextAlignment.Center);
+            AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
+            PDButton? less = null, more = null;
+            void By(int d)
+            {
+                value = Math.Clamp(value + d, least, most);
+                text.Text = words(value);
+                (less!.IsEnabled, more!.IsEnabled) = (value > least, value < most);
+                changed(value);
+            }
+            less = PDButton.OnlyIcon(PDGlyph.Remove, $"{title}: less", () => By(-step), PDButtonKind.Quiet, 12);
+            more = PDButton.OnlyIcon(PDGlyph.Add, $"{title}: more", () => By(step), PDButtonKind.Quiet, 12);
+            (less.IsEnabled, more.IsEnabled) = (value > least, value < most);
+            Child = PD.H(6, less, text, more);
+        }
+    }
+}
+
+/// <summary>Words the user types. An error goes to <see cref="PDLine.Problem"/>, a button beside it in <c>button</c>.</summary>
+public sealed class PDField : PDLine
+{
+    public TextBox Box { get; }
+
+    /// <param name="hint">An example, or what an empty field means.</param>
+    /// <param name="changed">At every key.</param>
+    public PDField(string title, string text, Action<string> changed, string hint = "", string caption = "", double width = 270, bool mono = false, UIElement? button = null)
+        : this(title, text, changed, hint, caption, width, mono, button, new TextBox()) { }
+
+    private PDField(string title, string text, Action<string> changed, string hint, string caption, double width, bool mono, UIElement? button, TextBox box)
+        : base(title, caption, button is null ? box : PD.H(8, box, button), said: true)
+    {
+        Box = box;
+        (box.Width, box.Text) = (width, text);
+        if (mono) (box.FontFamily, box.FontSize) = (PDFont.MonoFamily, 13);
+        PDHint.SetText(box, hint);
+        box.Named(title, caption.Length > 0 ? caption : hint);
+        box.FlowDirection = mono ? FlowDirection.LeftToRight : PD.Direction(text);
+        box.TextChanged += (_, _) =>
+        {
+            if (!mono) box.FlowDirection = PD.Direction(box.Text);
+            changed(box.Text);
+        };
+    }
+}
+
+/// <summary>A password or a key. The saved one is never shown: <c>hint</c> says that there is one.</summary>
+public sealed class PDSecret : PDLine
+{
+    public PasswordBox Box { get; }
+
+    public PDSecret(string title, Action<string> changed, string hint = "", string caption = "", double width = 270) : this(title, changed, hint, caption, width, new PasswordBox()) { }
+
+    private PDSecret(string title, Action<string> changed, string hint, string caption, double width, PasswordBox box) : base(title, caption, box)
+    {
+        Box = box;
+        box.Width = width;
+        PDHint.SetText(box, hint);
+        AutomationProperties.SetHelpText(box, hint);
+        box.PasswordChanged += (_, _) => changed(box.Password);
+    }
+}
+
+/// <summary>A keyboard shortcut that works everywhere: click, press it, done. "Ctrl+Alt+Shift+C"; "" = none.</summary>
+public sealed class PDShortcut : PDLine
+{
+    /// <param name="recording">true while keys are read: the app turns its own shortcuts off, so the same one can be pressed again.</param>
+    public PDShortcut(string title, string value, Action<string> changed, Action<bool>? recording = null, string caption = "") : base(title, caption, new Recorder(title, value, changed, recording), said: true) { }
+
+    private sealed class Recorder : Border
+    {
+        private readonly PDButton _button, _clear;
+        private string _value;
+        private bool _on;
+        private readonly Action<bool>? _recording;
+
+        public Recorder(string title, string value, Action<string> changed, Action<bool>? recording)
+        {
+            (_value, _recording) = (value, recording);
+            _button = new PDButton("", () => Record(!_on), "Click, then press the new shortcut", small: true) { MinWidth = 150 };
+            _clear = PDButton.OnlyIcon(PDGlyph.Close, "Remove the shortcut", () => { _value = ""; changed(""); Show(); }, size: 11);
+            Child = PD.H(4, _button, _clear);
+            _button.PreviewKeyDown += (_, e) =>
+            {
+                if (!_on) return;
+                e.Handled = true;
+                var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                if (key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None) { Record(false); return; }
+                if (key == Key.Tab && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift) { Record(false); e.Handled = false; return; }
+                if (Words(key) is not { } name)
+                {
+                    _button.Label(Held() is { Length: > 0 } held ? held + "…" : "Press the shortcut");
+                    return;
+                }
+                if (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift) { _button.Label("Add Ctrl, Alt or Win"); return; }
+                _value = Held() + name;
+                Record(false);
+                changed(_value);
+            };
+            _button.PreviewKeyUp += (_, e) =>
+            {
+                if (!_on) return;
+                e.Handled = true;  // Space or Enter would click the button again
+                if (Keyboard.Modifiers == ModifierKeys.None) _button.Label("Press the shortcut");
+            };
+            _button.LostKeyboardFocus += (_, _) => Record(false);
+            Title = title;
+            Show();
+        }
+
+        private string Title { get; }
+
+        private void Record(bool on)
+        {
+            if (_on == on) return;
+            _on = on;
+            _recording?.Invoke(on);
+            Show();
+        }
+
+        private void Show()
+        {
+            _button.Label(_on ? "Press the shortcut" : _value.Length > 0 ? _value.Replace("+", " + ") : "Record shortcut");
+            _button.SetResourceReference(StyleProperty, _on ? "PD.Tinted" : "PD.Quiet");
+            _button.Named($"{Title}: {(_value.Length > 0 ? _value : "none")}", "Click, then press the new shortcut. Escape keeps the old one.");
+            _clear.Visibility = _value.Length > 0 && !_on ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private static string Held()
+        {
+            var m = Keyboard.Modifiers;
+            var win = Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin);
+            return (m.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "") + (m.HasFlag(ModifierKeys.Alt) ? "Alt+" : "") + (m.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + (win ? "Win+" : "");
+        }
+
+        private static string? Words(Key k) => k switch
+        {
+            >= Key.A and <= Key.Z or >= Key.F1 and <= Key.F24 => k.ToString(),
+            >= Key.D0 and <= Key.D9 => k.ToString()[1..],
+            >= Key.NumPad0 and <= Key.NumPad9 => k.ToString(),
+            Key.Space or Key.Insert or Key.Delete or Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Left or Key.Up or Key.Right or Key.Down or Key.Pause => k == Key.PageDown ? "PageDown" : k.ToString(),
+            _ => null,
+        };
+    }
+}
+
+/// <summary>Anything else in a group, between hairlines: an editor, a row of buttons.</summary>
+public sealed class PDBlock : Border
+{
+    public PDBlock(UIElement content)
+    {
+        Child = content;
+        Padding = new Thickness(16, 9, 16, 10);
+    }
+}
+
+/// <summary>Nothing in a group yet: what would be here and the button that adds the first one.</summary>
+public sealed class PDNothing : Border
+{
+    public PDNothing(string text, string? glyph = null, UIElement? action = null)
+    {
+        if (glyph is null) { Child = PD.Fill(PD.Text(text, PDFont.Body, PDColor.SecondaryInk, wrap: true), right: action); Padding = new Thickness(16, 10, 12, 11); return; }
+        var words = PD.Text(text, PDFont.Body, PDColor.SecondaryInk, wrap: true);
+        words.TextAlignment = TextAlignment.Center;
+        Child = PD.V(10, PD.Icon(glyph, 22, PDColor.Accent), words, action is null ? null : new Border { Child = action, HorizontalAlignment = HorizontalAlignment.Center });
+        Padding = new Thickness(16, 20, 16, 20);
+    }
+}
+
+/// <summary>A row of a <see cref="PDList"/>: a glyph (grey while off), a title and up to two lines about it.</summary>
+public sealed record PDListItem(string Id, string Title, string Text = "", string? Glyph = null, bool Off = false);
+
+/// <summary>A list to select in, with + and − under it: beside an editor (it fills the height), or in a group.</summary>
+public sealed class PDList : Border
+{
+    private readonly ListBox _list = new() { Padding = new Thickness(0, 5, 0, 5) };
+    private readonly PDButton _remove;
+    private readonly Func<string, bool> _removable;
+    private bool _filling;
+
+    /// <param name="selected">The chosen item's id.</param>
+    /// <param name="removable">false for an item that is in use: − is off, with <paramref name="inUseTip"/>.</param>
+    public PDList(string name, Action<string> selected, string addTip, Action add, string removeTip, Action<string> remove, Func<string, bool>? removable = null, string inUseTip = "")
+    {
+        _removable = removable ?? (_ => true);
+        _list.SetResourceReference(StyleProperty, "PD.List");
+        _list.Named(name);
+        _remove = PDButton.OnlyIcon(PDGlyph.Remove, removeTip, () => { if (Selected is { } id) remove(id); }, PDButtonKind.Quiet, 13);
+        (_removeTip, _inUseTip) = (removeTip, inUseTip.Length > 0 ? inUseTip : removeTip);
+        _list.SelectionChanged += (_, _) =>
+        {
+            if (_filling) return;
+            Update();
+            if (Selected is { } id) selected(id);
+        };
+        _list.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Delete || !_remove.IsEnabled || Selected is not { } id) return;
+            e.Handled = true;
+            remove(id);
+        };
+        var bar = new Border { Child = PD.H(8, PDButton.OnlyIcon(PDGlyph.Add, addTip, add, PDButtonKind.Quiet, 13), _remove), Padding = new Thickness(12, 9, 12, 10), BorderThickness = new Thickness(0, 1, 0, 0) };
+        bar.SetResourceReference(BorderBrushProperty, PDColor.Stroke);
+        Child = PD.Fill(_list, bottom: bar);
+        CornerRadius = new CornerRadius(PDRadius.Group);
+        SetResourceReference(BackgroundProperty, PDColor.Soft);
+        Update();
+    }
+
+    private readonly string _removeTip, _inUseTip;
+
+    public string? Selected => (_list.SelectedItem as ListBoxItem)?.Tag as string;
+
+    /// <summary>Fills it again, without telling the app about the selection.</summary>
+    public void Set(IEnumerable<PDListItem> items, string? selected)
+    {
+        var focused = _list.IsKeyboardFocusWithin;
+        _filling = true;
+        _list.Items.Clear();
+        foreach (var i in items)
+        {
+            var words = PD.V(1, PD.Text(i.Title, PDFont.BodyStrong, i.Off ? PDColor.SecondaryInk : PDColor.Ink), i.Text.Length > 0 ? PD.Text(i.Text, PDFont.Small, PDColor.SecondaryInk, lines: 2) : null);
+            var item = new ListBoxItem { Tag = i.Id, Content = i.Glyph is null ? words : PD.Fill(words, left: PD.Icon(i.Glyph, 15, i.Off ? PDColor.SecondaryInk : PDColor.Accent).Margin(1, 0, 10)) };
+            item.SetResourceReference(StyleProperty, "PD.CardItem");
+            _list.Items.Add(item.Named(i.Title, i.Text));
+            if (i.Id == selected) _list.SelectedItem = item;
+        }
+        _filling = false;
+        Update();
+        if (focused) (_list.SelectedItem as ListBoxItem)?.Focus();
+    }
+
+    private void Update()
+    {
+        var ok = Selected is { } id && _removable(id);
+        _remove.IsEnabled = ok;
+        _remove.Tip(Selected is null || ok ? _removeTip : _inUseTip);
+    }
+}
+
+/// <summary>At the bottom of an editor that has its own Save: what is wrong or what happened at the left, the buttons at the right.</summary>
+public sealed class PDSaveBar : Border
+{
+    private readonly PDStack _said = PD.H(7);
+    private readonly TextBlock _words = PD.Text("", PDFont.BodyStrong with { Size = 13 }, wrap: true);
+
+    public PDSaveBar(params UIElement?[] buttons)
+    {
+        AutomationProperties.SetLiveSetting(_words, AutomationLiveSetting.Polite);
+        Child = PD.Fill(_said, right: PD.H(8, buttons).Margin(12));
+        Padding = new Thickness(24, 12, 24, 13);
+        BorderThickness = new Thickness(0, 1, 0, 0);
+        SetResourceReference(BorderBrushProperty, PDColor.Stroke);
+    }
+
+    /// <summary>In words: a problem (coral), something that worked (green), or what goes on (grey, no role).</summary>
+    public void Say(string words, PDRole? role = null)
+    {
+        _said.Children.Clear();
+        _words.Text = words;
+        if (words.Length == 0) return;
+        var ink = role is { } r ? PDColor.RoleInk(r) : PDColor.SecondaryInk;
+        _words.SetResourceReference(TextBlock.ForegroundProperty, ink);
+        if (role is not null) _said.Children.Add(PD.Icon(role == PDRole.Ready ? PDGlyph.Check : PDGlyph.Warning, 13, ink));
+        _said.Children.Add(_words);
+    }
+}
+
+/// <summary>
+/// What sets something up, or asks: a title and a line on the header's colours, the settings, and the buttons at the bottom, the main one last and filled.
+/// The content of a <see cref="PDWindow"/>, or of <see cref="PDWindow.Ask"/>.
+/// </summary>
+public sealed class PDSetupSheet : DockPanel
+{
+    public PDSetupSheet(string title, string text, UIElement? content, IEnumerable<UIElement> buttons, UIElement? leading = null, bool scrolls = false, UIElement? sign = null)
+    {
+        UIElement words = PD.V(4, PD.Text(title, PDFont.Sentence with { Size = 21 }, wrap: true).Heading(1), text.Length > 0 ? PD.Text(text, PDFont.Body, PDColor.SecondaryInk, wrap: true) : null);
+        var top = new Border { Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 0, 16, 0) }), Padding = new Thickness(24, 10, 24, 18) };
+        top.SetResourceReference(Border.BackgroundProperty, PDColor.Hero);
+        var foot = new Border { Child = PD.Fill(leading ?? new Border(), right: PD.H(8, [.. buttons])), Padding = new Thickness(24, 14, 24, 18) };
+        if (scrolls)
+        {
+            foot.BorderThickness = new Thickness(0, 1, 0, 0);
+            foot.SetResourceReference(Border.BorderBrushProperty, PDColor.Stroke);
+        }
+        SetResourceReference(BackgroundProperty, PDColor.Window);
+        SetDock(top, Dock.Top);
+        SetDock(foot, Dock.Bottom);
+        Children.Add(top);
+        Children.Add(foot);
+        var body = new Border { Child = content, Padding = new Thickness(24, 18, 24, scrolls ? 18 : 4) };
+        Children.Add(scrolls ? new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } : body);
+    }
+}
