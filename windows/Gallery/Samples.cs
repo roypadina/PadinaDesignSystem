@@ -31,6 +31,11 @@ internal static class Samples
             new PDGroup("Alerts", new PDPair(new PDToggle("Calls", true, _ => { }), new PDToggle("Messages", false, _ => { }, "Also while a call is on.")),
                 new PDSecret("Key", _ => { }, "Saved. Type to replace it", button: new PDButton("Check", Nothing, "Ask the server", small: true)) { Problem = "The server does not know this key. Copy it again from its Settings page." },
                 new PDField("Folder", "C:\\Harbor", _ => { }, button: new PDButton("Choose…", Nothing, "Pick a folder", small: true)))).Margin(20, 20, 20, 20), 660, 0, null),
+        ("checks", () => V(16,
+            new PDGroup("Rules", [.. new (string Words, bool? On, bool Can)[] { ("All boats · over 5 knots", true, true), ("Some of them", null, true), ("Only at night", false, true), ("Needs a mast", true, false), ("Needs an oar", false, false) }
+                .Select(c => (UIElement)new PDBlock(new CheckBox { Content = Text(c.Words, PDFont.Body), IsThreeState = c.On is null, IsChecked = c.On, IsEnabled = c.Can }.Named(c.Words)))]),
+            H(14, new RadioButton { Content = Text("Warning", PDFont.Body), IsChecked = true }.Named("Warning"), new RadioButton { Content = Text("Critical", PDFont.Body) }.Named("Critical"),
+                new RadioButton { Content = Text("Not here", PDFont.Body), IsEnabled = false }.Named("Not here"), new CheckBox { IsChecked = true }.Named("In a table"))).Margin(20, 20, 20, 20), 440, 0, null),
         ("window-bar", () => PDWindow.Frame(new PDWindowBar("1 of 3 needs you", [new(PDRole.Turn, 1, "your turn"), new(PDRole.Waiting, 2, "waiting")], "1 to answer", new PDChip("Talks", Nothing, "", 2, chosen: true), new PDChip("People", Nothing, "", 2, isNew: true), new PDChip("Log", Nothing, "")), Talks()), 940, 560, null),
         ("sheet", Sheet, 480, 0, "Harbor"),
         ("ask", () => new PDSetupSheet("Remove this topic?", "Harbor stops listening to it and deletes its messages.", null, [Quiet("Cancel"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger)]), 420, 0, "Harbor"),

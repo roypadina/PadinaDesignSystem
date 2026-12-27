@@ -35,7 +35,7 @@ Parts are plain WPF elements made in code. Colours are resources (`PDColor`), so
 | A main window | `PDWindow` with a `PDWindowBar`: ring, sentence and chips in the title bar's row |
 | Panels | `PDTray`, `PDPanelWindow`, `PDHeader`, `PDPanelList` (the header shrinks as the list scrolls), `PDRing`, `PDChip`, `PDBanner`, `PDHeading`, `PDEmpty`, `PDUndo` |
 | Notifications | `PDPopup.Show` with a `PDPopupContent`: a small window that takes no focus, `PDPopup.MakeContent` for pictures |
-| Settings and other windows with pages | `PDWindow`, `PDSettings` with `PDPage`, `PDPane`, `PDGroup`, `PDLine` and its kin `PDToggle`, `PDPicker`, `PDStepper`, `PDSegments`, `PDPair`, `PDField`, `PDSecret`, `PDShortcut`; `PDBlock`, `PDNothing`, `PDList`, `PDSaveBar` |
+| Settings and other windows with pages | `PDWindow`, `PDSettings` with `PDPage`, `PDPane`, `PDGroup`, `PDLine` and its kin `PDToggle`, `PDPicker`, `PDStepper`, `PDSegments`, `PDPair`, `PDField`, `PDSecret`, `PDShortcut`; `PDBlock`, `PDNothing`, `PDList`, `PDSaveBar`; a plain `CheckBox` or `RadioButton` for a choice in a row or a table |
 | Sheets | `PDSetupSheet` in a `PDWindow`; `PDWindow.Ask` for "Are you sure?" |
 | Buttons and menus | `PDButton` (a tooltip is not optional), `PDMenu` |
 | Pictures | `PDPicture.Save`: draws any screen to a PNG without a window, also over ssh and in CI |

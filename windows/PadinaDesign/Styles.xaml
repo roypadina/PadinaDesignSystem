@@ -193,6 +193,77 @@
     </Setter>
   </Style>
 
+  <!-- A check box and a radio button in the accent, for choices in a row or a table; a setting on a line of its own is a PDToggle. Give them words or any content, or none in a table. -->
+  <Style x:Key="PD.Mark" TargetType="ToggleButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource PD.Focus}" />
+    <Setter Property="FontFamily" Value="{StaticResource PD.TextFont}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource PD.Ink}" />
+    <Setter Property="Background" Value="{DynamicResource PD.Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PD.ControlEdge}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="7,0,0,1" />
+  </Style>
+  <Style TargetType="CheckBox" BasedOn="{StaticResource PD.Mark}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid x:Name="Root" Background="Transparent">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" VerticalAlignment="Center" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+              <Path x:Name="Sign" Data="M0,3.5 L3,6.5 L8.5,0.5" Visibility="Hidden" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{DynamicResource PD.OnAccent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+            </Border>
+            <ContentPresenter x:Name="Words" Grid.Column="1" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" RecognizesAccessKey="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="HasContent" Value="False"><Setter TargetName="Words" Property="Visibility" Value="Collapsed" /></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource PD.Accent}" /></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource PD.Accent}" />
+              <Setter TargetName="Box" Property="BorderThickness" Value="0" />
+              <Setter TargetName="Sign" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="{x:Null}">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource PD.Accent}" />
+              <Setter TargetName="Box" Property="BorderThickness" Value="0" />
+              <Setter TargetName="Sign" Property="Data" Value="M0,0 H8" />
+              <Setter TargetName="Sign" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45" /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="RadioButton" BasedOn="{StaticResource PD.Mark}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid x:Name="Root" Background="Transparent">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <Border x:Name="Box" Width="18" Height="18" CornerRadius="9" BorderThickness="1.5" VerticalAlignment="Center" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}">
+              <Ellipse x:Name="Sign" Width="7" Height="7" Visibility="Hidden" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{DynamicResource PD.OnAccent}" />
+            </Border>
+            <ContentPresenter x:Name="Words" Grid.Column="1" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" RecognizesAccessKey="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="HasContent" Value="False"><Setter TargetName="Words" Property="Visibility" Value="Collapsed" /></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource PD.Accent}" /></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Box" Property="Background" Value="{DynamicResource PD.Accent}" />
+              <Setter TargetName="Box" Property="BorderThickness" Value="0" />
+              <Setter TargetName="Sign" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value="0.45" /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Fields. The Hint attached property is the example in an empty one. -->
   <Style x:Key="PD.FieldBase" TargetType="Control">
     <Setter Property="FontFamily" Value="{StaticResource PD.TextFont}" />
