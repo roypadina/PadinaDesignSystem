@@ -119,6 +119,11 @@ internal static class ShellChecks
         chips.Set(options.Reverse());
         isEqual("refresh keeps the chosen chip", "b", chips.Selected);
 
+        chips.Set([new("a", "All"), new("b", "Recent deliveries from the harbour office"), new("c", "Mail")]);
+        chips.Selected = "a";
+        Layout(chips, 260);
+        isEqual("a shorter chip does not jump over one that did not fit", "b, c", string.Join(", ", chips.MenuEntries().Take(2).Select(entry => entry!.Title == "Mail" ? "c" : "b")));
+
         var capsule = new PDChips("Collection", choices.Add, capsule: true);
         capsule.Set(options);
         capsule.Selected = "c";

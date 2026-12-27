@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media.Effects;
 using Calendar = System.Windows.Controls.Calendar;
 using static PadinaDesign.PD;
 
@@ -434,9 +435,9 @@ internal static class PDInputFeedback
 /// <summary>A local date and time setting, with a calendar and a lower bound on the instant.</summary>
 public sealed class PDDateTime : PDLine
 {
-    /// <summary>Calendar labels and draft problems. In an automation name, {0} is the setting's title.</summary>
+    /// <summary>Calendar labels and draft problems. In an automation name, {0} is the setting's title; in the words for a wrong time it is an example.</summary>
     public sealed record Words(string Calendar = "Open calendar", string Previous = "Previous", string Next = "Next",
-        string InvalidDate = "Enter a date within the available range.", string InvalidTime = "Enter a time in the format shown.",
+        string InvalidDate = "That date is not available. The last one was kept.", string InvalidTime = "Enter a time such as {0}.",
         string DateName = "{0} date", string TimeName = "{0} time");
 
     private readonly DatePicker _date;
@@ -484,7 +485,14 @@ public sealed class PDDateTime : PDLine
             AutomationProperties.SetItemStatus(_date, Problem);
             PDInputFeedback.Say(_date, Problem);
         };
-        _time.Invalid += invalid => Problem = invalid ? words.InvalidTime : "";
+        // The field is back at the last good date by now: the words go when the user returns to it.
+        _date.GotKeyboardFocus += (_, _) =>
+        {
+            if (Problem != words.InvalidDate) return;
+            Problem = "";
+            AutomationProperties.SetItemStatus(_date, "");
+        };
+        _time.Invalid += invalid => Problem = invalid ? PDTimeBox.Example(words.InvalidTime) : "";
         _time.Chosen += (time, days) => Choose(Local(_value).Date, time, days);
         Unloaded += (_, _) => { _date.IsDropDownOpen = false; Value = _value; };
     }
@@ -542,8 +550,8 @@ public sealed class PDTime : PDLine
 {
     private readonly PDTimeBox _time;
 
-    /// <summary>Makes a time field, with caller-supplied wording for an invalid draft if needed.</summary>
-    public PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption = "", string invalid = "Enter a time in the format shown.")
+    /// <summary>Makes a time field, with caller-supplied wording for an invalid draft if needed; {0} in it is an example.</summary>
+    public PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption = "", string invalid = "Enter a time such as {0}.")
         : this(title, value, changed, caption, invalid, new PDTimeBox(title)) { }
 
     private PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption, string invalid, PDTimeBox time)
@@ -551,7 +559,7 @@ public sealed class PDTime : PDLine
     {
         _time = time;
         Value = value;
-        time.Invalid += wrong => Problem = wrong ? invalid : "";
+        time.Invalid += wrong => Problem = wrong ? PDTimeBox.Example(invalid) : "";
         time.Chosen += (chosen, _) =>
         {
             var before = Value;
@@ -633,6 +641,7 @@ internal sealed class PDTimeBox : TextBox
 
     internal TimeOnly Draft => Parse(out var time) ? time : _value;
     private bool Parse(out TimeOnly time) => TimeOnly.TryParseExact(Text, _patterns, _culture, DateTimeStyles.AllowWhiteSpaces, out time);
+    internal static string Example(string words) => string.Format(CultureInfo.CurrentCulture, words, new TimeOnly(17, 45).ToString("t", CultureInfo.CurrentCulture));
     private string Format(TimeOnly time) => time.ToString("t", _culture);
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -702,8 +711,9 @@ internal static class PDInputCalendar
         var popup = Part<Popup>("PART_Popup");
         popup.SetValue(UIElement.FocusableProperty, false);
         popup.SetValue(Popup.StaysOpenProperty, false);
+        popup.SetValue(Popup.AllowsTransparencyProperty, true);
         popup.SetValue(Popup.PlacementProperty, PlacementMode.Bottom);
-        popup.SetValue(Popup.VerticalOffsetProperty, 3d);
+        popup.SetValue(Popup.VerticalOffsetProperty, 2d);
         popup.SetBinding(Popup.PlacementTargetProperty, new Binding { RelativeSource = RelativeSource.TemplatedParent });
         root.AppendChild(popup);
         var date = Part<DatePickerTextBox>("PART_TextBox");
@@ -725,6 +735,8 @@ internal static class PDInputCalendar
         face.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         face.SetValue(Border.CornerRadiusProperty, new CornerRadius(PDRadius.Chip));
         face.SetValue(Border.PaddingProperty, new Thickness(8));
+        face.SetValue(FrameworkElement.MarginProperty, new Thickness(8, 2, 8, 10));
+        face.SetValue(UIElement.EffectProperty, new DropShadowEffect { BlurRadius = 12, ShadowDepth = 3, Direction = 270, Opacity = 0.22 });
         var item = Part<CalendarItem>("PART_CalendarItem");
         item.SetValue(FrameworkElement.StyleProperty, new Style(typeof(CalendarItem))
         {
@@ -790,8 +802,6 @@ internal static class PDInputCalendar
         style.Setters.Add(new Setter(FrameworkElement.MinHeightProperty, 30d));
         style.Setters.Add(new Setter(FrameworkElement.MinWidthProperty, type == typeof(CalendarDayButton) ? 30d : 52d));
         Paint(UIElement.IsMouseOverProperty, Border.BackgroundProperty, PDColor.SoftHover);
-        Paint(selected, Border.BackgroundProperty, PDColor.AccentPale);
-        Paint(selected, Border.BorderBrushProperty, PDColor.Accent);
         if (type == typeof(CalendarDayButton))
         {
             Paint(CalendarDayButton.IsInactiveProperty, Control.ForegroundProperty, PDColor.SecondaryInk, null);
@@ -800,6 +810,9 @@ internal static class PDInputCalendar
             Paint(CalendarDayButton.IsBlackedOutProperty, Control.ForegroundProperty, PDColor.SecondaryInk, null);
         }
         Paint(UIElement.IsKeyboardFocusedProperty, Border.BorderBrushProperty, PDColor.ControlEdge);
+        Paint(selected, Border.BackgroundProperty, PDColor.Accent);
+        Paint(selected, Border.BorderBrushProperty, PDColor.Accent);
+        Paint(selected, Control.ForegroundProperty, PDColor.OnAccent, null);
         template.Triggers.Add(new Trigger { Property = UIElement.IsEnabledProperty, Value = false, Setters = { new Setter(UIElement.OpacityProperty, 0.5, "Face") } });
         return style;
 

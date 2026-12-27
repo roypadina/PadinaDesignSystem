@@ -19,7 +19,7 @@ internal static class Program
             var app = new Application();
             PDLook.Start(app, "Harbor", icon: Anchor(), dark: args.Contains("dark"));
             var sample = Samples.All.First(s => s.Name == one);
-            return app.Run(new PDWindow("Harbor", sample.Make(), sample.Width, sample.Height > 0 ? sample.Height : 600));
+            return app.Run(new PDWindow("Harbor", sample.Make(), sample.Width, sample.Height > 0 ? sample.Height : 820));
         }
         var folder = args.Length > 0 ? args[0] : "pictures";
         Directory.CreateDirectory(folder);

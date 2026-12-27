@@ -140,10 +140,11 @@ public sealed class PDChips : Panel
         if (_picker is not null) return [_picker];
         var used = Length(_more) + (_chosen is null ? 0 : Length(_chosen));
         var visible = new List<Slot>();
+        var fits = true;  // the first one that does not fit ends the row: a shorter one further on would jump the order
         foreach (var slot in _options)
         {
             if (slot == _chosen) visible.Add(slot);
-            else if (used + slot.DesiredSize.Width <= room + 0.5)
+            else if (fits &= used + slot.DesiredSize.Width <= room + 0.5)
             {
                 visible.Add(slot);
                 used += Length(slot);

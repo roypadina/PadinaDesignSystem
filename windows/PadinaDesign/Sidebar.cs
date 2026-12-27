@@ -271,7 +271,8 @@ public sealed class PDSidebar : ScrollViewer
             AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Polite);
         }
 
-        protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
+        // Not the Preview event: WPF then still takes the keyboard for the last device and shows the outline of the keys.
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             Focus();
             Act();
