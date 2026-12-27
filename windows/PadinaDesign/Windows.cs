@@ -15,7 +15,7 @@ public class PDWindow : Window
 {
     public PDWindow(string title, UIElement content, double width, double height = 0, bool resizes = true)
     {
-        (Title, Content) = (title, content);
+        Title = title;
         if (PDLook.AppIcon is not null) Icon = PDLook.AppIcon;
         SetResourceReference(BackgroundProperty, PDColor.Window);
         FontFamily = PDFont.TextFamily;
@@ -29,6 +29,7 @@ public class PDWindow : Window
         }
         else
         {
+            Content = content;
             var room = SystemParameters.WorkArea;
             (Width, Height) = (Math.Min(width, room.Width), Math.Min(height, room.Height));
             (MinWidth, MinHeight) = (Math.Min(width * 0.8, room.Width), Math.Min(420, room.Height));
