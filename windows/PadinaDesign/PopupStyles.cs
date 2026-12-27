@@ -24,9 +24,9 @@ public sealed partial class PDPopup
         return Notice(content, expanded, close, answer, menuOpen, pin);
     }
 
-    private static void ReleasePreviewElements(PDPopupContent content)
+    private static void ReleaseElements(PDPopupContent content)
     {
-        // The settings preview and the next popup can use the same supplied elements.
+        // The settings preview and the next popup, or a notification and what it says next, can use the same supplied elements.
         Detach(content.Sign);
         Detach(content.Pill);
         Detach(content.Line);
@@ -114,10 +114,68 @@ public sealed partial class PDPopup
         return (surface, heading, Expand);
     }
 
-    private static PDFlow? Actions(PDPopupContent c, Action<Action> answer, Action<bool> menuOpen, bool plain = false, int skip = 0)
+    private static FrameworkElement? Actions(PDPopupContent c, Action<Action> answer, Action<bool> menuOpen, bool plain = false, int skip = 0)
     {
-        if (c.Buttons.Count == skip) return null;
-        return new PDFlow(7, [.. c.Buttons.Skip(skip).Select(b => ActionButton(b, answer, menuOpen, plain))]);
+        var line = c.Progress is { } progress ? ProgressLine(progress, answer, menuOpen) : null;
+        if (c.Progress is { Phase: not PDPopupPhase.Waiting } || c.Buttons.Count == skip) return line;
+        var buttons = new ActionRow(c.Buttons.Skip(skip), b => ActionButton(b, answer, menuOpen, plain));
+        return line is null ? buttons : PD.V(8, line, buttons);
+    }
+
+    private static DockPanel ProgressLine(PDPopupProgress p, Action<Action> answer, Action<bool> menuOpen)
+    {
+        var (glyph, sign, ink) = p.Phase switch
+        {
+            PDPopupPhase.Waiting => (PDGlyph.Clock, PDColor.SecondaryInk, PDColor.Ink),
+            PDPopupPhase.Running => (PDGlyph.Refresh, PDColor.RoleInk(PDRole.Ready), PDColor.SecondaryInk),
+            _ => (PDGlyph.Warning, PDColor.RoleInk(PDRole.Fix), PDColor.RoleInk(PDRole.Fix)),
+        };
+        var words = PD.Said(p.Text, PDFont.BodyStrong with { Size = 13 }, ink, lines: 2).Tip(p.Text);
+        AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
+        var line = PD.Fill(words, left: PD.Icon(p.Glyph ?? glyph, 13, sign).Margin(1, 0, 8),
+            right: p.Buttons.Count == 0 ? null : PD.H(7, [.. p.Buttons.Select(b => ActionButton(b, answer, menuOpen, plain: false))]).Margin(10));
+        line.MinHeight = 26;
+        return line;
+    }
+
+    /// <summary>The buttons on one line. Without room for all words the last ones that have an icon show only that, the filled one never; then they go on a second line.</summary>
+    private sealed class ActionRow : Decorator
+    {
+        private readonly List<(PDButton Words, PDButton? Icon)> _all;
+
+        public ActionRow(IEnumerable<PDPopupButton> buttons, Func<PDPopupButton, PDButton> make)
+        {
+            _all = [.. buttons.Select(b => (make(b), b is { Glyph: not null, Kind: not PDButtonKind.Filled } ? Small(b) : null))];
+            Child = new PDFlow(7, [.. _all.SelectMany(b => new[] { b.Words, b.Icon })]);
+
+            PDButton Small(PDPopupButton b)
+            {
+                var button = make(b);
+                button.Label("", b.Glyph);
+                return button.Named(b.Text);
+            }
+        }
+
+        protected override Size MeasureOverride(Size room)
+        {
+            static double Wide(PDButton b)
+            {
+                b.Visibility = Visibility.Visible;
+                b.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return b.DesiredSize.Width;
+            }
+            var over = _all.Sum(b => Wide(b.Words)) + 7 * (_all.Count - 1) - room.Width;
+            // A second line comes anyway: then in words.
+            if (over > _all.Sum(b => b.Icon is null ? 0 : b.Words.DesiredSize.Width - Wide(b.Icon))) over = 0;
+            foreach (var (words, icon) in Enumerable.Reverse(_all))
+            {
+                if (icon is null) continue;
+                var small = over > 0;
+                if (small) over -= words.DesiredSize.Width - icon.DesiredSize.Width;
+                (words.Visibility, icon.Visibility) = small ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+            }
+            return base.MeasureOverride(room);
+        }
     }
 
     private static PDButton ActionButton(PDPopupButton b, Action<Action> answer, Action<bool> menuOpen, bool plain)

@@ -26,6 +26,10 @@ internal static class Samples
             Note = "Allow once lasts until the talk ends.", Pill = new PDPill("Needs you", PDGlyph.Shield, PDRole.Turn, true), More = "+1 more waiting",
             Buttons = [new("Allow once", Nothing, PDButtonKind.Filled), new("Allow for…", Items: []), new("Always allow", Nothing), new("Deny", Nothing), new("Copy ID", Nothing, Glyph: PDGlyph.Copy, Keeps: true), new("Later", Nothing)],
         }), 400, 0, null),
+        ("popup-waiting", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Waiting, "Starts at 14:30 · Draft an answer", null, new PDPopupButton("Start now", Nothing), new PDPopupButton("Cancel", Nothing)))), 420, 0, null),
+        ("popup-running", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Running, "Sending your answer", PDGlyph.Send)) with { Look = PDPopupLook.Card }), 400, 0, null),
+        ("popup-failed", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Failed, "Could not send your answer: the server did not reply"))), 420, 0, null),
+        ("popup-short", () => PDPopup.MakeContent(Asked(null)), 330, 0, null),
         ("popup-news", () => PDPopup.MakeContent(new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), "A parcel arrived") { Text = "Pick it up at the front desk by Friday." }), 400, 0, null),
         ("popup-capsule", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Capsule)), 420, 0, null),
         ("popup-capsule-open", () => PDPopup.MakeContent(DockNotice(PDPopupLook.Capsule), expanded: true), 420, 0, null),
@@ -56,6 +60,13 @@ internal static class Samples
         ("glyphs", Glyphs, 640, 0, null),
         ("emoji", Emoji, 460, 0, null),
     ];
+
+    private static PDPopupContent Asked(PDPopupProgress? progress) => new(new PDSign(PDMark.Bubble, PDGlyph.Chat, 40), "Dana asked you a question")
+    {
+        Look = PDPopupLook.Island, Text = "Can you bring the blue folder tomorrow?", Line = Runs(PDFont.Meta, ("Message", PDColor.MarkInk(PDMark.Bubble), true), (" · Messages", PDColor.SecondaryInk, false)),
+        Pill = new PDPill("Question", PDGlyph.Chat, PDRole.Turn, true), Progress = progress,
+        Buttons = [new("Reply", Nothing, PDButtonKind.Filled, PDGlyph.Send), new("Open", Nothing, Glyph: PDGlyph.Open), new("Remind me", Items: [], Glyph: PDGlyph.Clock), new("Mark read", Nothing, Glyph: PDGlyph.Check)],
+    };
 
     private static void Nothing() { }
     private static void Nothing<T>(T _) { }

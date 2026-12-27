@@ -100,6 +100,9 @@ internal static class Checks
         return failed;
     }
 
+    private static IEnumerable<string> Texts(DependencyObject from) =>
+        LogicalTreeHelper.GetChildren(from).OfType<DependencyObject>().SelectMany(c => c is TextBlock t ? [t.Text] : Texts(c));
+
     private static void Popups(Action<string, object?, object?> isEqual)
     {
         var placed = new Dictionary<PDPopup, (FrameworkElement View, Rect Bounds)>();
@@ -109,7 +112,7 @@ internal static class Checks
         PDPopupGroupRow Row(string title) => new(new PDSign(PDRole.News, PDGlyph.Inbox, 26), title, "Ready to collect.");
         void Wait() => Application.Current.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         IEnumerable<PDButton> Buttons(DependencyObject root) =>
-            LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(child => child is PDButton button ? [button] : Buttons(child));
+            LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(child => child is PDButton { Visibility: Visibility.Visible } button ? [button] : Buttons(child));
         PDButton? FindButton(FrameworkElement view, string name) => Buttons(view).FirstOrDefault(b => AutomationProperties.GetName(b) == name);
         void Click(FrameworkElement view, string name) =>
             (FindButton(view, name) ?? throw new InvalidOperationException($"Missing button: {name}")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -160,6 +163,27 @@ internal static class Checks
             isEqual("a pinned Capsule has no running timer", null, real.TimerInterval);
             Click(placed[real].View, "Close");
             isEqual("the close button dismisses a pinned Capsule", true, real.Finished);
+
+            string Said(PDPopup popup) => placed[popup].View is { } view ? string.Join("|", Texts(view)) : "";
+            var work = PDPopup.Show(Notice(PDPopupLook.Island) with { Buttons = [new("Start", Glyph: PDGlyph.Check)] }, 30);
+            Wait();
+            var sending = Notice() with { Progress = new(PDPopupPhase.Running, "Tying it up") };
+            work.Hover(true);
+            work.Update(sending);
+            Wait();
+            isEqual("a change waits while the pointer is on it", false, Said(work).Contains("Tying it up"));
+            work.Hover(false);
+            Wait();
+            isEqual("and comes when the pointer has left", true, Said(work).Contains("Tying it up"));
+            isEqual("work that runs takes the buttons' place", null, FindButton(placed[work].View, "Start"));
+            work.Hover(true);
+            work.Update(Notice() with { Progress = new(PDPopupPhase.Failed, "The rope broke") }, now: true);
+            Wait();
+            isEqual("what its own button did shows at once", true, Said(work).Contains("The rope broke"));
+            var runs = 0;
+            work.WhenFree(() => runs++);
+            work.Close();
+            isEqual("a change that waited is not lost when it closes", 1, runs);
         }
         finally
         {

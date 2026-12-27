@@ -26,6 +26,11 @@ public enum PDPopupCloseReason
 /// <summary>A button of a notification. <c>Items</c>: it opens a menu instead ("Allow for…"). <c>Keeps</c>: the notification stays ("Copy ID").</summary>
 public sealed record PDPopupButton(string Text, Action? Run = null, PDButtonKind Kind = PDButtonKind.Quiet, string? Glyph = null, IReadOnlyList<PDMenuEntry?>? Items = null, bool Keeps = false);
 
+public enum PDPopupPhase { Waiting, Running, Failed }
+
+/// <summary>A line about work that belongs to a notification. While it waits its own buttons ("Start now", "Cancel") stand beside it, over the others; running or failed it takes the buttons' place.</summary>
+public sealed record PDPopupProgress(PDPopupPhase Phase, string Text, string? Glyph = null, params IReadOnlyList<PDPopupButton> Buttons);
+
 /// <summary>What a notification says. Only the sign and the title are needed.</summary>
 public sealed record PDPopupContent(PDSign Sign, string Title)
 {
@@ -50,6 +55,8 @@ public sealed record PDPopupContent(PDSign Sign, string Title)
     public string More { get; init; } = "";
     /// <summary>At most one filled.</summary>
     public IReadOnlyList<PDPopupButton> Buttons { get; init; } = [];
+    /// <summary>What goes on about it: "Starts at 14:30", "Sending your answer". Change it with <see cref="PDPopup.Update"/>.</summary>
+    public PDPopupProgress? Progress { get; init; }
 }
 
 /// <summary>A notification at the lower right of the primary work area. It leaves keyboard focus with the user's current window.</summary>
@@ -63,12 +70,15 @@ public sealed partial class PDPopup
     private static bool _held;
     private static DispatcherOperation? _layout;
 
-    private readonly FrameworkElement _content;
-    private readonly TextBlock _announcement;
+    private FrameworkElement _content = null!;
+    private TextBlock _announcement = null!;
+    private PDPopupContent? _said;
     private readonly Action<PDPopupCloseReason>? _closed;
     private readonly DispatcherTimer? _timer;
-    private readonly Action<bool, bool>? _expand;
+    private Action<bool, bool>? _expand;
     private readonly bool _card;
+    private readonly List<Action> _waiting = [];
+    private DispatcherTimer? _patience;
     private readonly PDPopupGroup.GroupView? _group;
     private Action? _releasePreview;
     private Window? _window;
@@ -89,25 +99,7 @@ public sealed partial class PDPopup
         (_closed, _remaining) = (closed, TimeSpan.FromSeconds(seconds));
         _group = group;
         _card = content?.Look == PDPopupLook.Card;
-        if (content is not null)
-        {
-            (_content, _announcement, _expand) = MakeView(content, false, Dismiss,
-                action => Finish(PDPopupCloseReason.Answered, action), MenuOpen, Pin);
-            if (content.Buttons.Count == 0)
-            {
-                var pressed = false;
-                _content.Cursor = Cursors.Hand;
-                _content.MouseLeftButtonDown += (_, _) => pressed = true;
-                _content.MouseLeave += (_, _) => pressed = false;
-                _content.MouseLeftButtonUp += (_, e) =>
-                {
-                    if (!pressed) return;
-                    pressed = false;
-                    e.Handled = true;
-                    Finish(content.Clicked is null ? PDPopupCloseReason.Dismissed : PDPopupCloseReason.Answered, content.Clicked);
-                };
-            }
-        }
+        if (content is not null) Say(content);
         else (_content, _announcement) = (group!, group!.Heading);
         if (seconds == 0) return;
         _timer = new DispatcherTimer(DispatcherPriority.Background);
@@ -131,13 +123,77 @@ public sealed partial class PDPopup
         return popup;
     }
 
+    private void Say(PDPopupContent content)
+    {
+        _said = content;
+        (_content, _announcement, _expand) = MakeView(content, false, Dismiss,
+            action => Finish(PDPopupCloseReason.Answered, action), MenuOpen, Pin);
+        if (content.Buttons.Count > 0 || content.Progress is not null) return;
+        var pressed = false;
+        _content.Cursor = Cursors.Hand;
+        _content.MouseLeftButtonDown += (_, _) => pressed = true;
+        _content.MouseLeave += (_, _) => pressed = false;
+        _content.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            e.Handled = true;
+            Finish(content.Clicked is null ? PDPopupCloseReason.Dismissed : PDPopupCloseReason.Answered, content.Clicked);
+        };
+    }
+
+    /// <summary>
+    /// Says something else in the same place, in the same look. While the pointer is on it the change waits, so that no button moves away from under it;
+    /// <paramref name="now"/> for what one of its own buttons did.
+    /// </summary>
+    /// <param name="seconds">It stays at least this long from now, when it has a time at all.</param>
+    public void Update(PDPopupContent content, int seconds = 0, bool now = false)
+    {
+        if (now) Change();
+        else WhenFree(Change);
+
+        void Change()
+        {
+            if (Finished || _said is null) return;
+            ReleaseElements(_said);
+            Say(content with { Look = _said.Look });
+            if (_window is { } window) window.Content = _content;
+            _expand?.Invoke(_hovered || _pinned || _menuOpen, _pinned);
+            Extend(seconds);
+            ScheduleReflow();
+            if (_shown) UIElementAutomationPeer.CreatePeerForElement(_announcement)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
+    /// <summary>Runs a change now, or once the pointer has left the notification: after ten seconds in any case.</summary>
+    public void WhenFree(Action change)
+    {
+        Application.Current.Dispatcher.VerifyAccess();
+        if (Finished || !Holding) { change(); return; }
+        _waiting.Add(change);
+        if (_patience is null)
+        {
+            _patience = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(10) };
+            _patience.Tick += (_, _) => RunWaiting();
+        }
+        _patience.Start();
+    }
+
+    private void RunWaiting()
+    {
+        _patience?.Stop();
+        Action[] changes = [.. _waiting];
+        _waiting.Clear();
+        foreach (var change in changes) change();
+    }
+
     /// <summary>Shows a sample by itself until it closes, another preview replaces it, or a real notification arrives.</summary>
     public static PDPopup Preview(PDPopupContent content, int seconds)
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
         _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
-        var popup = new PDPopup(content, seconds, null) { _releasePreview = () => ReleasePreviewElements(content) };
+        var popup = new PDPopup(content, seconds, null) { _releasePreview = () => ReleaseElements(content) };
         _preview = popup;
         StartLayout();
         return popup;
@@ -319,6 +375,7 @@ public sealed partial class PDPopup
         _hovered = inside;
         UpdateTimers();
         UpdateCapsule();
+        if (!Holding) RunWaiting();
     }
 
     private void MenuOpen(bool open)
@@ -326,6 +383,7 @@ public sealed partial class PDPopup
         _menuOpen = open;
         UpdateTimers();
         UpdateCapsule();
+        if (!Holding) RunWaiting();
     }
 
     private void Pin()
@@ -405,6 +463,7 @@ public sealed partial class PDPopup
             if (Popups.Count == 0 && _preview is null) _check?.Stop();
             else ScheduleReflow();
             _closed?.Invoke(reason);
+            RunWaiting();
         }
     }
 
