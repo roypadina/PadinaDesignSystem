@@ -4,6 +4,8 @@
     <RootNamespace>Gallery</RootNamespace>
     <!-- Runs on whichever .NET 10 or later is there. -->
     <RollForward>Major</RollForward>
+    <!-- PerMonitorV2, as an app of ours has it: Windows corrects the numbers of a program without it. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PadinaDesign\PadinaDesign.csproj" />

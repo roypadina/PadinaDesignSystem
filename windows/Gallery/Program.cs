@@ -22,7 +22,26 @@ internal static class Program
             var sample = Samples.All.First(s => s.Name == one);
             if (args.Contains("tray"))
             {
-                new PDPanelWindow(sample.Width, sample.Height) { Content = sample.Make(), StaysOpen = () => !args.Contains("closes") }.ShowAtTray();
+                PDPanelWindow Open()
+                {
+                    var panel = new PDPanelWindow(sample.Width, sample.Height) { Content = sample.Make(), StaysOpen = () => !args.Contains("closes") };
+                    panel.ShowAtTray();
+                    return panel;
+                }
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var open = Open();
+                if (args.Contains("again"))
+                {
+                    // A new panel every five seconds, with what Windows and the library say of the room: for a change of the scale.
+                    var often = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                    often.Tick += (_, _) =>
+                    {
+                        open.Close();
+                        open = Open();
+                        File.AppendAllText("room.txt", $"{DateTime.Now:HH:mm:ss} room {PDScreen.Room()} · Windows said at the start {SystemParameters.WorkArea} · panel {open.Left},{open.Top} {open.ActualWidth}×{open.ActualHeight}\n");
+                    };
+                    often.Start();
+                }
                 _ = app.Dispatcher.InvokeAsync(async () =>
                 {
                     await Task.Delay(1500);
