@@ -406,9 +406,10 @@ public static class PDMenu
     }
 
     /// <summary>Opens below <paramref name="from"/>, its right edges in line when <paramref name="right"/>.</summary>
-    public static void Below(FrameworkElement from, IEnumerable<PDMenuEntry?> entries, bool right = false)
+    public static void Below(FrameworkElement from, IEnumerable<PDMenuEntry?> entries, bool right = false, Action? closed = null)
     {
         var menu = Make(entries);
+        menu.Closed += (_, _) => closed?.Invoke();
         menu.PlacementTarget = from;
         menu.Placement = PlacementMode.Custom;
         // The menu has an 8 pt invisible edge for its shadow.

@@ -32,7 +32,9 @@ Parts are plain WPF elements made in code. Colours are resources (`PDColor`), so
 |---|---|
 | Words, icons, layout | `PD.Text`, `PD.Said` (words from outside, in their own direction), `PD.V`, `PD.H`, `PD.Fill`, `PDFlow`, `PDGlyph` |
 | Items | `PDRow`, `PDSign` (a role's circle, a kind's tile, initials), `PDPill`, `PDStepBox`, `PDFold`, `PDCode`, `PDSelectable` |
+| A main window | `PDWindow` with a `PDWindowBar`: ring, sentence and chips in the title bar's row |
 | Panels | `PDTray`, `PDPanelWindow`, `PDHeader`, `PDRing`, `PDChip`, `PDBanner`, `PDHeading`, `PDEmpty`, `PDUndo` |
+| Notifications | `PDPopup.Show` with a `PDPopupContent`: a small window that takes no focus, `PDPopup.MakeContent` for pictures |
 | Settings and other windows with pages | `PDWindow`, `PDSettings` with `PDPage`, `PDPane`, `PDGroup`, `PDLine` and its kin `PDToggle`, `PDPicker`, `PDStepper`, `PDField`, `PDSecret`, `PDShortcut`; `PDBlock`, `PDNothing`, `PDList`, `PDSaveBar` |
 | Sheets | `PDSetupSheet` in a `PDWindow`; `PDWindow.Ask` for "Are you sure?" |
 | Buttons and menus | `PDButton` (a tooltip is not optional), `PDMenu` |

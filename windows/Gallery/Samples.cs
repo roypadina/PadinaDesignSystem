@@ -15,6 +15,13 @@ internal static class Samples
         ("panel", Panel, 420, 640, null),
         ("panel-states", States, 420, 0, null),
         ("window", MainWindow, 1000, 600, "Harbor"),
+        ("popup", () => PDPopup.MakeContent(new(new PDSign(PDMark.Square, PDGlyph.Shield, 44), "Maya wants to join the talk")
+        {
+            Text = "“Sails for the regatta” with Dana", Line = Runs(PDFont.Meta, ("Request", PDColor.MarkInk(PDMark.Square), true), (" · from a phone", PDColor.SecondaryInk, false)), Code = "talk-0928-8758",
+            Note = "Allow once lasts until the talk ends.", Pill = new PDPill("Needs you", PDGlyph.Shield, PDRole.Turn, true), More = "+1 more waiting",
+            Buttons = [new("Allow once", Nothing, PDButtonKind.Filled), new("Allow for…", Items: []), new("Always allow", Nothing), new("Deny", Nothing), new("Copy ID", Nothing, Glyph: PDGlyph.Copy, Keeps: true), new("Later", Nothing)],
+        }), 400, 0, null),
+        ("popup-news", () => PDPopup.MakeContent(new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), "A parcel arrived") { Text = "Pick it up at the front desk by Friday." }), 400, 0, null),
         ("window-bar", () => PDWindow.Frame(new PDWindowBar("1 of 3 needs you", [new(PDRole.Turn, 1, "your turn"), new(PDRole.Waiting, 2, "waiting")], "1 to answer", new PDChip("Talks", Nothing, "", 2, chosen: true), new PDChip("People", Nothing, "", 2, isNew: true), new PDChip("Log", Nothing, "")), Talks()), 940, 560, null),
         ("sheet", Sheet, 480, 0, "Harbor"),
         ("ask", () => new PDSetupSheet("Remove this topic?", "Harbor stops listening to it and deletes its messages.", null, [Quiet("Cancel"), new PDButton("Remove", Nothing, "", PDButtonKind.Danger)]), 420, 0, "Harbor"),
