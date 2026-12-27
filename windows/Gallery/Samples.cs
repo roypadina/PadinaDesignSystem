@@ -16,6 +16,7 @@ internal static class Samples
         ("settings-three-columns", () => Settings("Topics"), 900, 560, "Harbor Settings"),
         ("list-accounts", Accounts, 540, 0, null),
         ("list-plain", PlainList, 280, 0, null),
+        ("list-controls", ListWithControls, 620, 0, null),
         ("panel", Panel, 420, 640, null),
         ("panel-rows", () => Rows(0), 420, 640, null),
         ("panel-rows-half", () => Rows(34), 420, 640, null),
@@ -174,6 +175,25 @@ internal static class Samples
             new("5", "Sasha and everyone who looks after the boats on the far side of the lake", Side: "Shared account", Pill: new("Ready", PDGlyph.Check, PDRole.Ready), Sign: Sign, Said: true),
             new("6", "Sam", "sam@example.com", Side: "Local account", Pill: new("Check details", PDGlyph.Warning, PDRole.Fix), Sign: Sign, Said: true),
         ], "1");
+        return list.Margin(16, 16, 16, 16);
+    }
+
+    private static FrameworkElement ListWithControls()
+    {
+        static UIElement Rank(string chosen)
+        {
+            var box = new ComboBox { Width = 116, SelectedIndex = 0 }.Named("Priority");
+            foreach (var words in new[] { chosen, "1", "2", "3" }) box.Items.Add(new ComboBoxItem { Content = words });
+            return box;
+        }
+        var list = new PDList("Accounts", Nothing, "Add an account", Nothing, "Remove from the list", Nothing,
+            moved: (_, _) => { }, opened: Nothing, menu: _ => [new("Rename…", Nothing), new("Move up", Nothing)])
+        { RowHeight = 60, End = H(8, new PDButton("Import 2 found", Nothing, "", small: true), new PDButton("Check sign-ins", Nothing, "", small: true)) };
+        list.Set([
+            new("1", "Work", "maya@example.com\nwork · C:\\Harbor\\work", Pill: new("Signed in", PDGlyph.Check, PDRole.Ready), Control: () => Rank("Default (1)")),
+            new("2", "Home", "home · C:\\Harbor\\home", Control: () => H(8, new PDButton("Sign in…", Nothing, "", small: true), Rank("Default (1)"))),
+            new("3", "תצלומי הגינה", "photos · C:\\Harbor\\a folder with a rather long name in it", Said: true, Pill: new("No key", PDGlyph.Warning, PDRole.Turn), Control: () => Rank("Default (10)")),
+        ], "2");
         return list.Margin(16, 16, 16, 16);
     }
 
@@ -342,7 +362,7 @@ internal static class Samples
         var wrong = new PDNumber("Reminders", 4, 1, 8, "per day", Nothing);
         wrong.Box.Text = "24";
         var badTime = new PDTime("Last collection from the parcel desk", new TimeOnly(17, 45), Nothing);
-        badTime.Children.OfType<TextBox>().Single().Text = "28:45";
+        badTime.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBox>()).Single().Text = "28:45";
         return new PDGroup("",
             new PDNumber("Parcels", 12, 1, 60, "per trip", Nothing, allowsNone: true),
             new PDNumber("Letters", null, 1, 60, "per trip", Nothing, allowsNone: true), wrong,

@@ -236,13 +236,9 @@ public sealed class PDNumber : PDLine
             TextAlignment = TextAlignment.Right, FlowDirection = FlowDirection.LeftToRight,
             Padding = new Thickness(9, 5, 26, 6)
         }.Named(title);
-        _more = Arrow(PDGlyph.Up, words.Increase, 1);
-        _less = Arrow(PDGlyph.Down, words.Decrease, -1);
-        var steps = V(0, _more, _less).Margin(0, 0, 3);
-        (steps.HorizontalAlignment, steps.VerticalAlignment) = (HorizontalAlignment.Right, VerticalAlignment.Center);
-        var field = new Grid { FlowDirection = FlowDirection.LeftToRight };
-        field.Children.Add(Box);
-        field.Children.Add(steps);
+        _more = PDSteps.Arrow(PDGlyph.Up, string.Format(_culture, words.Increase, title), () => Step(1));
+        _less = PDSteps.Arrow(PDGlyph.Down, string.Format(_culture, words.Decrease, title), () => Step(-1));
+        var field = PDSteps.Field(Box, _more, _less);
         _finite = new PDFlow(6, field, unit.Length > 0 ? new Border { Child = Said(unit, PDFont.Body, wrap: true), MinHeight = 32 } : null);
         if (mode is not null)
         {
@@ -279,13 +275,6 @@ public sealed class PDNumber : PDLine
         IsEnabledChanged += (_, _) => { if (!IsEnabled) Set(_value, format: true); };
         Unloaded += (_, _) => Set(_value, format: true);
 
-        PDButton Arrow(string glyph, string label, int by)
-        {
-            var name = string.Format(_culture, label, title);
-            var arrow = PDButton.OnlyIcon(glyph, name, () => Step(by), size: 9);
-            (arrow.Width, arrow.Height, arrow.Focusable) = (19, 14, false);
-            return arrow;
-        }
     }
 
     /// <summary>The last accepted value. Assigning a value clamps it and leaves the callback silent.</summary>
@@ -540,17 +529,37 @@ public sealed class PDDateTime : PDLine
     }
 }
 
-/// <summary>A time of day in the user's short time format. Up and Down step the part at the caret.</summary>
+/// <summary>Two small arrows at the right end of a field. The keys do the same, so Tab passes them.</summary>
+internal static class PDSteps
+{
+    public static PDButton Arrow(string glyph, string name, Action step)
+    {
+        var arrow = PDButton.OnlyIcon(glyph, name, step, size: 9);
+        (arrow.Width, arrow.Height, arrow.Focusable) = (19, 14, false);
+        return arrow;
+    }
+
+    public static Grid Field(TextBox box, PDButton up, PDButton down)
+    {
+        var steps = V(0, up, down).Margin(0, 0, 3);
+        (steps.HorizontalAlignment, steps.VerticalAlignment) = (HorizontalAlignment.Right, VerticalAlignment.Center);
+        return new Grid { FlowDirection = FlowDirection.LeftToRight, Children = { box, steps } };
+    }
+}
+
+/// <summary>A time of day in the user's short time format. Up and Down, or the arrows, step the part at the caret; the hour when the field has no caret.</summary>
 public sealed class PDTime : PDLine
 {
     private readonly PDTimeBox _time;
 
     /// <summary>Makes a time field, with caller-supplied wording for an invalid draft if needed; {0} in it is an example.</summary>
-    public PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption = "", string invalid = "Enter a time such as {0}.")
-        : this(title, value, changed, caption, invalid, new PDTimeBox(title)) { }
+    public PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption = "", string invalid = "Enter a time such as {0}.",
+        string later = "Later: {0}", string earlier = "Earlier: {0}")
+        : this(title, value, changed, caption, invalid, new PDTimeBox(title) { Padding = new Thickness(9, 5, 26, 6) }, later, earlier) { }
 
-    private PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption, string invalid, PDTimeBox time)
-        : base(title, caption, time)
+    private PDTime(string title, TimeOnly value, Action<TimeOnly> changed, string caption, string invalid, PDTimeBox time, string later, string earlier)
+        : base(title, caption, PDSteps.Field(time, PDSteps.Arrow(PDGlyph.Up, string.Format(CultureInfo.CurrentCulture, later, title), () => time.Step(1)),
+            PDSteps.Arrow(PDGlyph.Down, string.Format(CultureInfo.CurrentCulture, earlier, title), () => time.Step(-1))))
     {
         _time = time;
         Value = value;

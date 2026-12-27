@@ -691,9 +691,10 @@ public sealed class PDNothing : Border
     }
 }
 
-/// <summary>A row of a <see cref="PDList"/>. Sign makes a fresh visual in place of Glyph. Said gives the title its own writing direction.</summary>
+/// <summary>A row of a <see cref="PDList"/>. Sign makes a fresh visual in place of Glyph. Said gives the title its own writing direction.
+/// Control makes what the user can press at the right: a small button, a drop-down. Keep both functions in a field: a new one makes the row again.</summary>
 public sealed record PDListItem(string Id, string Title, string Text = "", string? Glyph = null, bool Off = false,
-    string Side = "", PDPill? Pill = null, Func<UIElement?>? Sign = null, bool Said = false)
+    string Side = "", PDPill? Pill = null, Func<UIElement?>? Sign = null, bool Said = false, Func<UIElement?>? Control = null)
 {
     public void Deconstruct(out string id, out string title, out string text, out string? glyph, out bool off) =>
         (id, title, text, glyph, off) = (Id, Title, Text, Glyph, Off);
@@ -710,6 +711,7 @@ public sealed class PDList : Border
     private readonly Func<string, IReadOnlyList<PDMenuEntry?>>? _menu;
     private readonly Action<string>? _opened;
     private readonly string _removeTip, _inUseTip;
+    private readonly Border _end = new();
     private bool _filling;
 
     private readonly Border _dropLine = new() { Height = 2, Visibility = Visibility.Collapsed, SnapsToDevicePixels = true };
@@ -744,12 +746,12 @@ public sealed class PDList : Border
         };
         _list.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Delete || !_remove.IsEnabled || Selected is not { } id) return;
+            if (e.Key != Key.Delete || OnControl(e) || !_remove.IsEnabled || Selected is not { } id) return;
             e.Handled = true;
             remove(id);
         };
         if (moved is not null || menu is not null || opened is not null)
-            _list.PreviewKeyDown += (_, e) => e.Handled = Press(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+            _list.PreviewKeyDown += (_, e) => e.Handled = !OnControl(e) && Press(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
         if (menu is not null)
             _list.PreviewMouseRightButtonUp += (_, e) =>
             {
@@ -761,13 +763,19 @@ public sealed class PDList : Border
 
         var plus = PDButton.OnlyIcon(PDGlyph.Add, addTip, addMenu is null ? add : () => { }, PDButtonKind.Quiet, 13);
         if (addMenu is not null) plus.Click += (_, _) => ShowMenu(plus, addMenu(), PlacementMode.Bottom);
-        var bar = new Border { Child = PD.H(8, plus, _remove), Padding = new Thickness(12, 9, 12, 10), BorderThickness = new Thickness(0, 1, 0, 0) };
+        var bar = new Border { Child = PD.Fill(PD.H(8, plus, _remove), right: _end), Padding = new Thickness(12, 9, 12, 10), BorderThickness = new Thickness(0, 1, 0, 0) };
         bar.SetResourceReference(BorderBrushProperty, PDColor.Stroke);
         Child = PD.Fill(moved is null ? _list : WithDrag(), bottom: bar);
         CornerRadius = new CornerRadius(PDRadius.Group);
         SetResourceReference(BackgroundProperty, PDColor.Soft);
         Update();
     }
+
+    /// <summary>The least height of a row; 0: as high as its words.</summary>
+    public double RowHeight { get; init; }
+
+    /// <summary>At the right of + and −: small buttons for the whole list.</summary>
+    public UIElement? End { get => _end.Child; set => _end.Child = value; }
 
     internal void FocusSelected() => (_list.SelectedItem as ListBoxItem)?.Focus();
 
@@ -819,7 +827,7 @@ public sealed class PDList : Border
         {
             var data = next[i];
             var at = available.FindIndex(row => row.Data.Id == data.Id);
-            order[i] = at < 0 ? new Item() : available[at];
+            order[i] = at < 0 ? new Item { MinHeight = RowHeight } : available[at];
             if (at >= 0) available.RemoveAt(at);
             if (order[i].Data != data) order[i].DetachPill();
         }
@@ -908,8 +916,33 @@ public sealed class PDList : Border
     private Item? Hit(MouseEventArgs e) => e.OriginalSource is DependencyObject source
         ? ItemsControl.ContainerFromElement(_list, source) as Item : null;
 
+    /// <summary>It happened on what the user can press in a row, also in the list that a drop-down opened.</summary>
+    private static bool OnControl(RoutedEventArgs e)
+    {
+        for (var at = e.OriginalSource as DependencyObject; at is not null and not Item; at = (at is Visual ? VisualTreeHelper.GetParent(at) : null) ?? LogicalTreeHelper.GetParent(at))
+            if (at is ControlPlace) return true;
+        return false;
+    }
+
+    private sealed class ControlPlace : Border;
+
+    // With controls in the rows Tab goes from the chosen row to its own control, then out of the list.
+    private void Tabs()
+    {
+        var any = _rows.Any(row => row.Place is not null);
+        KeyboardNavigation.SetTabNavigation(_list, any ? KeyboardNavigationMode.Local : KeyboardNavigationMode.Once);
+        _list.IsTabStop = !any;
+        var stop = _list.SelectedItem as Item ?? _rows.FirstOrDefault();
+        foreach (var row in _rows)
+        {
+            row.IsTabStop = !any || row == stop;
+            if (row.Place is { } place) KeyboardNavigation.SetTabNavigation(place, row == stop ? KeyboardNavigationMode.Continue : KeyboardNavigationMode.None);
+        }
+    }
+
     private void PointerDown(object sender, MouseButtonEventArgs e)
     {
+        if (OnControl(e)) { _pressed = null; return; }
         _pressed = Hit(e);
         _pressPoint = e.GetPosition(_list);
         if (e.ClickCount != 2 || _opened is null || _pressed is not { } row) return;
@@ -1014,12 +1047,14 @@ public sealed class PDList : Border
         if (!Equals(_remove.ReadLocalValue(IsEnabledProperty), ok)) _remove.IsEnabled = ok;
         var tip = Selected is null || ok ? _removeTip : _inUseTip;
         if (!Equals(_remove.ToolTip, tip)) _remove.Tip(tip);
+        Tabs();
     }
 
     private sealed class Item : ListBoxItem
     {
         public PDListItem Data { get; private set; } = null!;
         private Border? _pill;
+        public ControlPlace? Place { get; private set; }
 
         public Item() => SetResourceReference(StyleProperty, "PD.CardItem");
 
@@ -1051,7 +1086,8 @@ public sealed class PDList : Border
                 };
             }
             _pill = data.Pill is null ? null : new Border { Child = data.Pill, VerticalAlignment = VerticalAlignment.Center }.Margin(8);
-            Content = leading is null && _pill is null ? main : PD.Fill(main, left: leading, right: _pill);
+            Place = data.Control?.Invoke() is { } control ? new ControlPlace { Child = control, VerticalAlignment = VerticalAlignment.Center }.Margin(8) : null;
+            Content = leading is null && _pill is null && Place is null ? main : PD.Fill(main, left: leading, right: Place is null ? _pill : PD.H(0, _pill, Place));
 
             var pillText = (data.Pill?.Child as PDStack)?.Children.OfType<TextBlock>().LastOrDefault();
             var pillWords = pillText is null ? "" : AutomationProperties.GetName(pillText);

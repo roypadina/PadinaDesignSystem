@@ -258,6 +258,15 @@ internal static class Checks
         var box = ((DockPanel)list.Child).Children.OfType<Grid>().Single().Children.OfType<ListBox>().Single();
         list.Set([first, second, third], "b");
         var chosen = box.SelectedItem;
+        var made = 0;
+        Func<UIElement?> make = () => { made++; return new PDButton("Pay", () => { }, ""); };
+        var rich = new PDList("Bills", _ => { }, "Add", () => { }, "Remove", _ => { }, opened: _ => { }) { RowHeight = 60 };
+        var bills = ((DockPanel)rich.Child).Children.OfType<ListBox>().Single();
+        rich.Set([new("a", "Rope", Control: make), new("b", "Paint", Control: make)], "b");
+        rich.Set([new("a", "Rope", Control: make), new("b", "Paint", Control: make)], "b");
+        isEqual("a control stays when its row does", 2, made);
+        isEqual("only the chosen row is a Tab stop", "False,True", string.Join(",", bills.Items.OfType<ListBoxItem>().Select(row => row.IsTabStop)));
+        isEqual("rows are as high as asked", true, bills.Items.OfType<ListBoxItem>().All(row => row.MinHeight == 60));
         list.Set([first with { }, second, third], "b");
         isEqual("an unchanged list keeps its rows", 1, signs);
         isEqual("an unchanged list keeps the selected container", chosen, box.SelectedItem);
