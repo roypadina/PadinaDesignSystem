@@ -45,6 +45,7 @@ A list whose rows open, under a header that shrinks:
 ```csharp
 rows.Set(items.Select(i => new PDRow(sign, i.Title, when: i.Age, hover: open) { Key = i.Id, Details = () => new PDDetails(i.Step, buttons: […], facts: […]), Launch = () => Open(i), Menu = … }));
 var body = new PDPanelList(rows) { Header = new PDHeader(…), Bar = chips };   // set Header again for new words; rows.Selected has the chosen keys
+rows.Focus();                                                                // when the panel opened
 ```
 
 What differs from the Mac: 14 pt words and 32 pt controls as in Windows 11, the title bar and its buttons are Windows', the panel stands at the lower right over the tray, the page is a rounded sheet beside the sidebar.
@@ -53,6 +54,7 @@ What differs from the Mac: 14 pt words and 32 pt controls as in Windows 11, the 
 
 ```
 dotnet run --project windows/Gallery -- pictures            # on Windows; builds on macOS and Linux too
+dotnet run --project windows/Gallery -- show panel-rows     # one sample in a window, to try it
 ```
 
 A new or changed part needs a sample in `Gallery/Samples.cs`, and what a picture does not show a line in `Gallery/Checks.cs`: every drawing runs them. No app's names or words in here.

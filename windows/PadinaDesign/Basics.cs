@@ -20,6 +20,9 @@ public static class PDGlyph
 /// <summary>Building blocks. <c>using static PadinaDesign.PD;</c> makes a screen read like its picture.</summary>
 public static class PD
 {
+    /// <summary>At 125% a line's width is rounded to whole pixels, often down: without this its last letter loses its edge.</summary>
+    internal static readonly Thickness Spare = new(0, 0, 1, 0);
+
     /// <summary>Words in one of the look's fonts and colours. One line that ends in "…", or as many lines as needed with <paramref name="wrap"/>.</summary>
     public static TextBlock Text(string text, PDFont font, string color = PDColor.Ink, bool wrap = false, int lines = 0)
     {
@@ -33,6 +36,7 @@ public static class PD
             t.LineHeight = Math.Ceiling(font.Size * 1.36);
             t.MaxHeight = t.LineHeight * lines + 1;  // rounded to whole pixels at 125% a line can be a hair higher
         }
+        else if (!wrap) t.Padding = Spare;
         t.SetResourceReference(TextBlock.ForegroundProperty, color);
         PDEmoji.Fill(t, text);
         return t;
@@ -351,8 +355,8 @@ public class PDButton : Button
     public void Label(string text, string? glyph = null)
     {
         AutomationProperties.SetName(this, text);
-        if (glyph is null && !_menu) { Content = text; return; }
-        Content = PD.H(text.Length > 0 ? 7 : 0, glyph is null ? null : Glyph(glyph, _small ? 12 : 13), text.Length > 0 ? new TextBlock { Text = text } : null, _menu ? Glyph(PDGlyph.Down, 10) : null);
+        var words = text.Length > 0 ? new TextBlock { Text = text, Padding = PD.Spare } : null;
+        Content = glyph is null && !_menu ? words : PD.H(words is null ? 0 : 7, glyph is null ? null : Glyph(glyph, _small ? 12 : 13), words, _menu ? Glyph(PDGlyph.Down, 10) : null);
     }
 
     /// <summary>Only an icon: <paramref name="name"/> is its tooltip and what a screen reader says.</summary>

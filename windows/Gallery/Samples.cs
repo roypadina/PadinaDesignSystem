@@ -94,24 +94,28 @@ internal static class Samples
     /// <summary>Rows that open and are selected, under a header that shrinks: drawn as if scrolled by <paramref name="offset"/>.</summary>
     private static FrameworkElement Rows(double offset)
     {
+        PDPanelList body = null!;
+        PDHeader Head(string sentence) => new(sentence, [new(PDRole.Turn, 9, "your turn"), new(PDRole.Waiting, 3, "waiting")], "2 min ago · 3 new", refresh: Nothing, refreshTip: "Look now (Ctrl+R)", more: () => []);
         PDRow Item(string key, string title, string kind, string rest, PDPill pill, string when)
         {
             var pay = new PDButton("Pay", Nothing, "Pay it", PDButtonKind.Tinted, small: true);
             return new(new PDSign(PDMark.Square, PDGlyph.File), title, when: when, line: Runs(PDFont.Meta, (kind, PDColor.MarkInk(PDMark.Square), true), (rest, PDColor.SecondaryInk, false)),
             actions: [pill], trailing: pay, hover: PDButton.OnlyIcon(PDGlyph.Open, "Open in the browser", Nothing))
             {
-                Key = key, Launch = Nothing, Menu = () => [new("Open", Nothing)], Opened = open => pay.Visibility = open ? Visibility.Collapsed : Visibility.Visible,
+                Key = key, Launch = () => body.Header = Head($"Opened {key}"), Menu = () => [new("Open", Nothing, "Enter")], Opened = open => pay.Visibility = open ? Visibility.Collapsed : Visibility.Visible,
                 Details = () => new PDDetails("Pay it by Friday", buttons: [new PDButton("Pay", Nothing, "Pay it", PDButtonKind.Filled), Quiet("Open"), Quiet("Remind me…")],
                     facts: [new("Latest", "Dana sent it yesterday, with the delivery note."), new("For", "12.4 m of rope", "Two sails, repaired"), new("הערה", "לשלם עד יום שישי")]),
             };
         }
         var rows = new PDRows();
-        rows.Set([new PDHeading("Yours", Quiet("Mark Read", true)), .. Enumerable.Range(1, 9).Select(i => Item($"{i}", i == 2 ? "Invoice for the new sails, the mast and everything else that came with them" : $"Invoice {1040 + i}", "Invoice", " · Print shop", new PDPill("Your turn", PDGlyph.Clock, PDRole.Turn), $"{i}h"))]);
+        rows.Set([new PDHeading("Yours", Quiet("Mark Read", true)), .. Enumerable.Range(1, 9).Select(i => Item($"{i}", i == 2 ? "Invoice for the new sails, the mast and everything else that came with them" : $"Invoice {1040 + i}", "Invoice", " · Print shop", new PDPill("Your turn", PDGlyph.Clock, PDRole.Turn), $"{i}h")),
+            new PDFold("2 waiting on others", [.. new[] { "A", "B" }.Select(k => Item(k, $"Invoice {k}", "Invoice", " · Boat yard", new PDPill("Waiting", PDGlyph.Clock, PDRole.Waiting), "2d"))], glyph: PDGlyph.Clock)]);
         rows.Select("2", open: true);
         rows.Press(System.Windows.Input.Key.Down, System.Windows.Input.ModifierKeys.Shift);
-        return new PDPanelList(rows.Margin(14, 6, 14, 12))
+        rows.Loaded += (_, _) => rows.Focus();
+        return body = new PDPanelList(rows.Margin(14, 6, 14, 12))
         {
-            Header = new PDHeader("9 of 12 need you", [new(PDRole.Turn, 9, "your turn"), new(PDRole.Waiting, 3, "waiting")], "2 min ago · 3 new", refresh: Nothing, refreshTip: "Look now (Ctrl+R)", more: () => []),
+            Header = Head("9 of 12 need you"),
             Bar = H(6, new PDChip("All", Nothing, "", chosen: true), new PDChip("Unread", Nothing, "", 2)).Margin(14, 10, 14, 4), Offset = offset,
         };
     }

@@ -11,7 +11,7 @@ namespace PadinaDesign;
 /// <summary>
 /// A list of <see cref="PDRow"/>s, with headings and folds between them, that the keys and the mouse select in. A click selects a row and opens or closes it, with Ctrl
 /// it adds or removes the row, with Shift it selects up to it. The arrows, Home and End move (Shift selects on the way), Space, Left and Right open and close, Enter opens the item
-/// itself, Ctrl+A selects all. Which rows are selected and open stays through <see cref="Set"/>, by their <see cref="PDRow.Key"/>.
+/// itself, Ctrl+A selects all. Give it the keys with <c>Focus()</c> when its panel opens. Which rows are selected and open stays through <see cref="Set"/>, by their <see cref="PDRow.Key"/>.
 /// </summary>
 public sealed class PDRows : Decorator
 {
@@ -201,7 +201,7 @@ public sealed class PDRows : Decorator
         _busy = true;
         row.Focus();
         _busy = false;
-        row.BringIntoView();
+        View(row);
         // Over the first row there may be a heading, and the full header.
         if (row == Rows[0]) Scroll()?.ScrollToTop();
     }
@@ -209,14 +209,24 @@ public sealed class PDRows : Decorator
     /// <summary>What was opened at the end of the view comes into it.</summary>
     private void Follow(PDRow row)
     {
-        if (row.IsOpen) Dispatcher.BeginInvoke(() => row.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (row.IsOpen) Dispatcher.BeginInvoke(() => View(row), System.Windows.Threading.DispatcherPriority.Loaded);
     }
+
+    /// <summary>Not flush with the edge: a little of what is next to it, too.</summary>
+    private static void View(PDRow row) => row.BringIntoView(new Rect(0, -8, row.ActualWidth, row.ActualHeight + 16));
 
     private ScrollViewer? Scroll()
     {
         for (DependencyObject? up = this; up is not null; up = VisualTreeHelper.GetParent(up))
             if (up is ScrollViewer s) return s;
         return null;
+    }
+
+    /// <summary>The list has the keys: its row has them, for the outline and for screen readers.</summary>
+    protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
+    {
+        base.OnGotKeyboardFocus(e);
+        if (e.NewFocus == this && Row(_at) is { Selected: true } row) row.Focus();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

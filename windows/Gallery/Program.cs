@@ -7,12 +7,20 @@ using static PadinaDesign.PD;
 
 namespace Gallery;
 
-/// <summary>Draws every part to PNG files, light and dark, with invented data: <c>Gallery &lt;folder&gt; [name …]</c>. No window opens.</summary>
+/// <summary>Draws every part to PNG files, light and dark, with invented data: <c>Gallery &lt;folder&gt; [name …]</c>. No window opens.
+/// <c>Gallery show &lt;name&gt; [dark]</c> opens one in a window, to try it with the mouse and the keys.</summary>
 internal static class Program
 {
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["show", var one, ..])
+        {
+            var app = new Application();
+            PDLook.Start(app, "Harbor", icon: Anchor(), dark: args.Contains("dark"));
+            var sample = Samples.All.First(s => s.Name == one);
+            return app.Run(new PDWindow("Harbor", sample.Make(), sample.Width, sample.Height > 0 ? sample.Height : 600));
+        }
         var folder = args.Length > 0 ? args[0] : "pictures";
         Directory.CreateDirectory(folder);
         
