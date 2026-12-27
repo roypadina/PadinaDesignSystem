@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Controls;
 using PadinaDesign;
 using static PadinaDesign.PD;
+using System.Globalization;
+using System.Windows.Markup;
 
 namespace Gallery;
 
@@ -59,6 +61,17 @@ internal static class Samples
         ("parts", Parts, 640, 0, null),
         ("glyphs", Glyphs, 640, 0, null),
         ("emoji", Emoji, 460, 0, null),
+        ("data-usage", DataUsage, 390, 0, null),
+        ("data-copy", DataCopy, 350, 0, null),
+        ("data-table", () => DataTable(empty: false), 620, 320, null),
+        ("data-table-empty", () => DataTable(empty: true), 620, 0, null),
+        ("data-table-off", () => DataTable(empty: false, off: true), 620, 154, null),
+        ("data-editor", DataEditor, 470, 0, null),
+        ("inputs-choices", InputChoices, 560, 0, null),
+        ("inputs-fields", InputFields, 420, 0, null),
+        ("inputs-hebrew", HebrewInputs, 420, 0, null),
+        ("shell", () => Shell(false), 1000, 460, "Collections"),
+        ("shell-narrow", () => Shell(true), 536, 460, "Collections"),
     ];
 
     private static PDPopupContent Asked(PDPopupProgress? progress) => new(new PDSign(PDMark.Bubble, PDGlyph.Chat, 40), "Dana asked you a question")
@@ -260,4 +273,149 @@ internal static class Samples
         Text("💾 Save the list, close the door 🚪 and cancel the old reminder ❌. The family 👨‍👩‍👧 can find the new list on the fridge.", PDFont.Body, wrap: true),
         Said("התוכנית לסוף השבוע 🇮🇱 אושרה 👍🏽. מתחילים במשימה 1️⃣ ועוברים על הרשימה יחד.", PDFont.Title, wrap: true),
         Text("✅ The checklist is saved 💾 and ready for everyone to read 👍🏽", PDFont.Meta).Margin(0, 0, 190, 0)).Margin(20, 20, 20, 20);
+
+    private static FrameworkElement DataUsage()
+    {
+        FrameworkElement Meter(string label, double percent, PDRole role, string surface, double? tick = null) =>
+            Box(V(6, Said(label, PDFont.Body, wrap: true), new PDUsageBar(percent, role) { Tick = tick }.Margin(0, 2, 0, 2)), surface, PDRadius.Card, 12, 9);
+        return V(6,
+            Meter("62% used", 62, PDRole.Waiting, PDColor.Surface, 0.8),
+            Meter("0% used", 0, PDRole.Quiet, PDColor.Soft),
+            Meter("100% used. Remove some old entries to make room for new ones.", 100, PDRole.Fix, PDColor.Hero, 0.8),
+            Meter("פחות מאחוז אחד בשימוש", 0.5, PDRole.Ready, PDColor.Hero)).Margin(16, 16, 16, 16);
+    }
+
+    private static FrameworkElement DataCopy() => V(8,
+        new PDCopyRow("print --preview", "Copy the example command"),
+        new PDCopyRow("print --include-notes --include-attachments --double-sided --sort-by-section --show-page-count --preview", "Copy the full command"),
+        new PDCopyRow("הדפס --תצוגה-מקדימה", "העתקת הפקודה") { CopyLabel = "העתקה", CopiedLabel = "הועתק", RetryLabel = "ניסיון חוזר" },
+        new PDCopyRow("print --draft", "Copy when a draft is ready") { IsEnabled = false },
+        new PDCopyRow("print --summary", "Copy the summary command again") { CopyLabel = "Try again" },
+        new PDCopyRow("print --contents", "Copy the contents command") { CopyLabel = "Copied" }).Margin(16, 16, 16, 16);
+
+    private static FrameworkElement DataTable(bool empty, bool off = false)
+    {
+        var table = new PDTable("Activity", new("Time", 64), new("Result", 86), new("Item", 116), new("Change"), new("Total", 60))
+        {
+            Empty = new PDEmpty("No activity yet", "Changes will appear here as they happen.", PDGlyph.Clock),
+            IsEnabled = !off,
+        };
+        if (!empty)
+        {
+            table.Set([ ["09:42", "Failed", "Checklist", "The original draft is longer than the available room for this column.", "—"],
+                ["09:38", "Ready", "רשימת ציוד", "הקובץ מוכן לבדיקה", "12"],
+                .. Enumerable.Range(0, 240).Select(i => (IReadOnlyList<string>)["09:30", "Saved", "Supplies", "Counted and recorded", $"{i}"])]);
+        }
+        return table.Margin(16, 16, 16, 16);
+    }
+
+    private static FrameworkElement DataEditor() => V(12,
+        new PDEditor("Checklist", "Rope\r\nPaint", Nothing, height: 68, hint: "One item per line")
+        { Limit = 40, Preview = text => string.Join(" · ", text.Split("\r\n")), Done = Nothing },
+        new PDEditor("Stock note", "This note is long enough to wrap and is too long for the label that will be printed.", Nothing, height: 68, code: false)
+        { Limit = 30, Problem = "Shorten the note before printing the label." },
+        new PDEditor("הערות", "", Nothing, height: 68, code: false, hint: "הוסיפו פריט לרשימה")
+        { Limit = 150, LimitWords = (count, limit) => $"תווים: {count} מתוך {limit}" },
+        new PDEditor("Saved note", "הפתק נשמר\r\nהפריטים מוכנים", Nothing, height: 68, code: false) { IsEnabled = false }).Margin(16, 16, 16, 16);
+
+    private static FrameworkElement InputChoices() => new PDGroup("",
+        new PDBlock(new PDRadios<int>("Delivery", [new(0, "Each delivery", "As soon as a parcel is ready."), new(1, "Daily summary"),
+            new(2, "Only parcels that need a signature or special handling at the collection desk", "This includes deliveries held for an inspection.")], 0, Nothing)),
+        new PDBlock(new PDRadios<int>("Unavailable choices", [new(0, "Hold for collection"), new(1, "Leave at the desk")], 0, Nothing) { IsEnabled = false }),
+        new PDLine("Delivery method", control: new PDRadios<int>("Delivery method", [new(0, "At the door"), new(1, "At the desk")], 0, Nothing))
+        { Problem = "Door delivery is unavailable for oversized parcels." },
+        new PDBlock(new PDChecks("Include", [new("Parcels", true), new("Some letters", null), new("Notices", false),
+            new("Items that need a signature from the person who collects them", true), new("Oversized items", false, false)], (_, _) => { })),
+        new PDLine("Collection", "Choose at least one location.", new PDChecks("Locations", [new("Front desk", false), new("Side entrance", false)], (_, _) => { }))
+        { Problem = "Choose a location to continue." }).Margin(12, 12, 12, 12);
+
+    private static FrameworkElement InputFields()
+    {
+        var day = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
+        var wrong = new PDNumber("Reminders", 4, 1, 8, "per day", Nothing);
+        wrong.Box.Text = "24";
+        var badTime = new PDTime("Last collection from the parcel desk", new TimeOnly(17, 45), Nothing);
+        badTime.Children.OfType<TextBox>().Single().Text = "28:45";
+        return new PDGroup("",
+            new PDNumber("Parcels", 12, 1, 60, "per trip", Nothing, allowsNone: true),
+            new PDNumber("Letters", null, 1, 60, "per trip", Nothing, allowsNone: true), wrong,
+            new PDDateTime("First collection", day, day.AddDays(-1), Nothing),
+            new PDDateTime("The final collection before the entrance closes", day.AddDays(1), day, Nothing,
+                "The collection desk closes early on public holidays.") { IsEnabled = false },
+            new PDDateTime("Requested collection", day, day, Nothing) { Problem = "Collections start on this date." },
+            new PDTime("Opens at", new TimeOnly(8, 30), Nothing),
+            badTime, new PDTime("Closes at", new TimeOnly(17, 45), Nothing) { IsEnabled = false },
+            new PDDays("Collection days", new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Wednesday, DayOfWeek.Friday }, Nothing,
+                "Choose the days the collection desk is open."),
+            new PDDays("Days for oversized parcels that need a separate delivery", new HashSet<DayOfWeek>(), Nothing)
+            { Problem = "Choose at least one day." },
+            new PDDays("Holiday hours", new HashSet<DayOfWeek>(), Nothing) { IsEnabled = false }).Margin(12, 12, 12, 12);
+    }
+
+    private static FrameworkElement HebrewInputs()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("he-IL");
+            var day = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
+            return new PDGroup("",
+                new PDBlock(new PDRadios<int>("איסוף", [new(0, "כל חבילה", "ברגע שהיא מוכנה לאיסוף"), new(1, "סיכום יומי")], 1, Nothing)),
+                new PDBlock(new PDChecks("תכולה", [new("חבילות", true), new("מכתבים", null), new("הודעות", false)], (_, _) => { })),
+                new PDNumber("חבילות", 5, 1, 20, "בכל נסיעה", Nothing, allowsNone: true,
+                    words: new("לכל היותר", "ללא הגבלה", "הגדלת {0}", "הקטנת {0}")),
+                new PDDateTime("איסוף ראשון", day, day, Nothing, words: new("פתיחת לוח שנה", "הקודם", "הבא", "יש לבחור תאריך זמין", "יש להזין שעה", "תאריך {0}", "שעת {0}")),
+                new PDTime("שעת פתיחה", new TimeOnly(8, 30), Nothing, invalid: "יש להזין שעה"),
+                new PDDays("ימי איסוף", new HashSet<DayOfWeek> { DayOfWeek.Sunday, DayOfWeek.Tuesday, DayOfWeek.Thursday }, Nothing))
+            {
+                Language = XmlLanguage.GetLanguage("he-IL"), FlowDirection = FlowDirection.RightToLeft
+            }.Margin(12, 12, 12, 12);
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    }
+
+    private static FrameworkElement Shell(bool narrow)
+    {
+        var sidebar = new PDSidebar("Folders", Nothing);
+        sidebar.Set([
+            new("shared", "Shared folders", [
+                new("garden", "Garden", PDGlyph.Folder, 3, IsNew: true, Menu: () => [new("Rename…", Nothing)]),
+                new("hebrew", "תיקיית תצלומים משותפת", PDGlyph.Picture, 12),
+                new("workshop", "Workshop", PDGlyph.Folder, Warning: "Connection lost"),
+                new("library", "Library", PDGlyph.Folder, Enabled: false),
+                new("notes", "Notes from the winter exhibition and everything we collected there", PDGlyph.File),
+            ]),
+            new("local", "On this device", [new("archive", "Archive", PDGlyph.Folder)], InitiallyOpen: false),
+        ]);
+        sidebar.Selected = "garden";
+
+        PDChipItem[] items = [
+            new("all", "All", 12),
+            new("garden", "Garden", 3, IsNew: true),
+            new("hebrew", "תצלומים חדשים", 2, IsNew: true),
+            new("workshop", "Workshop", Warning: "Connection lost"),
+            new("library", "Library", Enabled: false),
+            new("notes", "Notes from the winter exhibition", 7),
+        ];
+        var filters = new PDChips("Filters", Nothing, extra: () => [new("Manage folders…", Nothing)]);
+        filters.Set(items);
+        filters.Selected = "notes";
+        var picker = new PDChips("Collection", Nothing, capsule: true);
+        picker.Set(items[..^1]);
+        picker.Selected = "garden";
+
+        var rows = new PDRows();
+        string[] titles = ["Seed packets for spring", "תצלומים חדשים מהגינה", "Planting notes"];
+        void Search(string value) => rows.Set(titles.Where(t => t.Contains(value, StringComparison.CurrentCultureIgnoreCase))
+            .Select(t => new PDRow(new PDSign(PDRole.News, PDGlyph.File), t) { Key = t }));
+        var search = new PDSearch("Search notes", Search, "Search notes") { Next = rows, Value = narrow ? "תצלומים" : "" };
+        Search(search.Value);
+        var results = Fill(rows, top: search.Margin(0, 0, 0, 10)).Margin(12, 12, 12, 12);
+        var detail = V(12, filters, picker, new PDBanner("Connection lost. The last saved notes are available.", PDGlyph.Offline)).Margin(12, 12, 12, 12);
+        return new PDColumns("Collections", [new(sidebar, 130, 206, "Folder width"), new(results, 126, 230, "Results width"), new(detail, 172, 360, "Detail width")])
+        {
+            FlowDirection = narrow ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+        };
+    }
+
 }

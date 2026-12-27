@@ -212,8 +212,8 @@ public sealed class PDChip : Button
     {
         SetResourceReference(StyleProperty, "PD.Bare");
         var text = count is { } n ? $"{n} {title}" : title;
-        var box = PD.Box(PD.H(7, PD.Text(text, chosen ? PDFont.SmallStrong with { Size = 13 } : PDFont.Meta, count == 0 && !chosen ? PDColor.SecondaryInk : PDColor.Ink),
-            chevron ? PD.Icon(PDGlyph.Down, 10, PDColor.SecondaryInk) : null), PDColor.Soft, PDRadius.Chip, 10, 0);
+        var box = PD.Box(PD.Fill(PD.Text(text, chosen ? PDFont.SmallStrong with { Size = 13 } : PDFont.Meta, count == 0 && !chosen ? PDColor.SecondaryInk : PDColor.Ink),
+            right: chevron ? PD.Icon(PDGlyph.Down, 10, PDColor.SecondaryInk).Margin(7) : null), PDColor.Soft, PDRadius.Chip, 10, 0);
         box.Height = 30;
         box.BorderThickness = new Thickness(2);
         if (chosen) box.SetResourceReference(Border.BorderBrushProperty, PDColor.Accent);
@@ -406,6 +406,7 @@ public sealed class PDRow : Border
         if (details is not null) words.Children.Add(details);
         var buttons = actions?.ToList() ?? [];
         if (buttons.Count > 0 || trailing is not null) words.Children.Add(PD.Fill(new PDFlow(6, [.. buttons]) { VerticalAlignment = VerticalAlignment.Center }, right: trailing));
+        words.VerticalAlignment = VerticalAlignment.Center;  // one line alone: level with the sign
         Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 2, 11, 0) });
 
         FocusVisualStyle = null;  // the accent's outline shows where the keys are

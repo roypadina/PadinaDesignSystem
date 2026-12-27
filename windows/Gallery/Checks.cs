@@ -97,6 +97,9 @@ internal static class Checks
         Is("Home shows the whole header", 0.0, list.Offset);
         Popups(Is);
         SettingsList(Is);
+        DataChecks.Run(Is);
+        InputChecks.Run(Is);
+        ShellChecks.Check(Is);
         return failed;
     }
 
