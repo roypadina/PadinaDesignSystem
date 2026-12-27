@@ -13,6 +13,9 @@ internal static class Samples
         ("settings", () => Settings("General"), 780, 620, "Harbor Settings"),
         ("settings-three-columns", () => Settings("Topics"), 900, 560, "Harbor Settings"),
         ("panel", Panel, 420, 640, null),
+        ("panel-rows", () => Rows(0), 420, 640, null),
+        ("panel-rows-half", () => Rows(34), 420, 640, null),
+        ("panel-rows-small", () => Rows(200), 420, 640, null),
         ("panel-states", States, 420, 0, null),
         ("window", MainWindow, 1000, 600, "Harbor"),
         ("popup", () => PDPopup.MakeContent(new(new PDSign(PDMark.Square, PDGlyph.Shield, 44), "Maya wants to join the talk")
@@ -87,6 +90,31 @@ internal static class Samples
         },
         top: new PDHeader("2 of 6 need you", [new(PDRole.Turn, 2, "your turn"), new(PDRole.Waiting, 4, "waiting")], "2 min ago · 3 new", refresh: Nothing, more: () => []),
         bottom: new Border { Child = H(7, Quiet("Open Harbor"), Quiet("Settings")), Padding = new Thickness(14, 10, 14, 11), BorderThickness = new Thickness(0, 1, 0, 0) }.Color(Border.BorderBrushProperty, PDColor.Stroke));
+
+    /// <summary>Rows that open and are selected, under a header that shrinks: drawn as if scrolled by <paramref name="offset"/>.</summary>
+    private static FrameworkElement Rows(double offset)
+    {
+        PDRow Item(string key, string title, string kind, string rest, PDPill pill, string when)
+        {
+            var pay = new PDButton("Pay", Nothing, "Pay it", PDButtonKind.Tinted, small: true);
+            return new(new PDSign(PDMark.Square, PDGlyph.File), title, when: when, line: Runs(PDFont.Meta, (kind, PDColor.MarkInk(PDMark.Square), true), (rest, PDColor.SecondaryInk, false)),
+            actions: [pill], trailing: pay, hover: PDButton.OnlyIcon(PDGlyph.Open, "Open in the browser", Nothing))
+            {
+                Key = key, Launch = Nothing, Menu = () => [new("Open", Nothing)], Opened = open => pay.Visibility = open ? Visibility.Collapsed : Visibility.Visible,
+                Details = () => new PDDetails("Pay it by Friday", buttons: [new PDButton("Pay", Nothing, "Pay it", PDButtonKind.Filled), Quiet("Open"), Quiet("Remind me…")],
+                    facts: [new("Latest", "Dana sent it yesterday, with the delivery note."), new("For", "12.4 m of rope", "Two sails, repaired"), new("הערה", "לשלם עד יום שישי")]),
+            };
+        }
+        var rows = new PDRows();
+        rows.Set([new PDHeading("Yours", Quiet("Mark Read", true)), .. Enumerable.Range(1, 9).Select(i => Item($"{i}", i == 2 ? "Invoice for the new sails, the mast and everything else that came with them" : $"Invoice {1040 + i}", "Invoice", " · Print shop", new PDPill("Your turn", PDGlyph.Clock, PDRole.Turn), $"{i}h"))]);
+        rows.Select("2", open: true);
+        rows.Press(System.Windows.Input.Key.Down, System.Windows.Input.ModifierKeys.Shift);
+        return new PDPanelList(rows.Margin(14, 6, 14, 12))
+        {
+            Header = new PDHeader("9 of 12 need you", [new(PDRole.Turn, 9, "your turn"), new(PDRole.Waiting, 3, "waiting")], "2 min ago · 3 new", refresh: Nothing, refreshTip: "Look now (Ctrl+R)", more: () => []),
+            Bar = H(6, new PDChip("All", Nothing, "", chosen: true), new PDChip("Unread", Nothing, "", 2)).Margin(14, 10, 14, 4), Offset = offset,
+        };
+    }
 
     private static FrameworkElement States() => V(12,
         new PDHeader("Nothing open", [], "Offline · from 20 min ago", true, Nothing),

@@ -31,14 +31,21 @@ Parts are plain WPF elements made in code. Colours are resources (`PDColor`), so
 | For | Parts |
 |---|---|
 | Words, icons, layout | `PD.Text`, `PD.Said` (words from outside, in their own direction), `PD.V`, `PD.H`, `PD.Fill`, `PDFlow`, `PDGlyph` |
-| Items | `PDRow`, `PDSign` (a role's circle, a kind's tile, initials), `PDPill`, `PDStepBox`, `PDFold`, `PDCode`, `PDSelectable` |
+| Items | `PDRow` with its `PDDetails` and `PDFact`, `PDRows` (the list: arrow keys, selection with Ctrl and Shift, what is open stays open), `PDSign` (a role's circle, a kind's tile, initials), `PDPill`, `PDStepBox`, `PDFold`, `PDCode`, `PDSelectable` |
 | A main window | `PDWindow` with a `PDWindowBar`: ring, sentence and chips in the title bar's row |
-| Panels | `PDTray`, `PDPanelWindow`, `PDHeader`, `PDRing`, `PDChip`, `PDBanner`, `PDHeading`, `PDEmpty`, `PDUndo` |
+| Panels | `PDTray`, `PDPanelWindow`, `PDHeader`, `PDPanelList` (the header shrinks as the list scrolls), `PDRing`, `PDChip`, `PDBanner`, `PDHeading`, `PDEmpty`, `PDUndo` |
 | Notifications | `PDPopup.Show` with a `PDPopupContent`: a small window that takes no focus, `PDPopup.MakeContent` for pictures |
 | Settings and other windows with pages | `PDWindow`, `PDSettings` with `PDPage`, `PDPane`, `PDGroup`, `PDLine` and its kin `PDToggle`, `PDPicker`, `PDStepper`, `PDSegments`, `PDPair`, `PDField`, `PDSecret`, `PDShortcut`; `PDBlock`, `PDNothing`, `PDList`, `PDSaveBar` |
 | Sheets | `PDSetupSheet` in a `PDWindow`; `PDWindow.Ask` for "Are you sure?" |
 | Buttons and menus | `PDButton` (a tooltip is not optional), `PDMenu` |
 | Pictures | `PDPicture.Save`: draws any screen to a PNG without a window, also over ssh and in CI |
+
+A list whose rows open, under a header that shrinks:
+
+```csharp
+rows.Set(items.Select(i => new PDRow(sign, i.Title, when: i.Age, hover: open) { Key = i.Id, Details = () => new PDDetails(i.Step, buttons: […], facts: […]), Launch = () => Open(i), Menu = … }));
+var body = new PDPanelList(rows) { Header = new PDHeader(…), Bar = chips };   // set Header again for new words; rows.Selected has the chosen keys
+```
 
 What differs from the Mac: 14 pt words and 32 pt controls as in Windows 11, the title bar and its buttons are Windows', the panel stands at the lower right over the tray, the page is a rounded sheet beside the sidebar.
 
@@ -48,4 +55,4 @@ What differs from the Mac: 14 pt words and 32 pt controls as in Windows 11, the 
 dotnet run --project windows/Gallery -- pictures            # on Windows; builds on macOS and Linux too
 ```
 
-A new or changed part needs a sample in `Gallery/Samples.cs`. No app's names or words in here.
+A new or changed part needs a sample in `Gallery/Samples.cs`, and what a picture does not show a line in `Gallery/Checks.cs`: every drawing runs them. No app's names or words in here.

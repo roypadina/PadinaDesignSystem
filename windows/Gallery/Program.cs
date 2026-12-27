@@ -17,7 +17,7 @@ internal static class Program
         Directory.CreateDirectory(folder);
         
         PDLook.Start(new Application(), "Harbor", icon: Anchor(), dark: false);
-        var failed = PDContrast.Problems(PDAccent.Sky).Count;
+        var failed = PDContrast.Problems(PDAccent.Sky).Count + Checks.Failed();
         foreach (var dark in new[] { false, true })
         {
             PDLook.Use(dark);
