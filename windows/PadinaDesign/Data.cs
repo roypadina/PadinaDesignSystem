@@ -282,7 +282,7 @@ public sealed class PDTable : Border
         }
 
         protected override DependencyObject GetContainerForItemOverride() => new ListBoxItem()
-            .Color(StyleProperty, "PD.CardItem").Color(FocusVisualStyleProperty, "PD.Focus");
+            .Color(StyleProperty, "PD.CardItem");  // the chosen row has its outline: a second one for the keys would lie around it
 
         protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
         {
