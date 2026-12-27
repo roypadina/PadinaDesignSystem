@@ -76,8 +76,23 @@ public sealed class PDSettings : Grid
         if (group.Length > 0) Dispatcher.BeginInvoke(() => Jump(group), DispatcherPriority.Loaded);
     }
 
-    /// <summary>The open page again, after what it shows changed.</summary>
-    public void Refresh() => Show(_pages.First(p => p.Title == Open));
+    /// <summary>The open page again, after what it shows changed. It stays scrolled where it was, and the keys stay in its list.</summary>
+    /// <param name="fromTop">Something else is shown now: another item of the list.</param>
+    public void Refresh(bool fromTop = false)
+    {
+        var at = fromTop ? 0 : Find<PDPane>(_content)?.VerticalOffset ?? 0;
+        var inList = Find<PDList>(_content)?.IsKeyboardFocusWithin == true;
+        Show(_pages.First(p => p.Title == Open));
+        if (at > 0) Find<PDPane>(_content)?.ScrollToVerticalOffset(at);
+        if (inList) Dispatcher.BeginInvoke(() => Find<PDList>(_content)?.FocusSelected(), DispatcherPriority.Loaded);
+    }
+
+    private static T? Find<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            if ((child as T ?? Find<T>(child)) is { } found) return found;
+        return null;
+    }
 
     private void Show(PDPage page)
     {
@@ -628,6 +643,8 @@ public sealed class PDList : Border
     }
 
     private readonly string _removeTip, _inUseTip;
+
+    internal void FocusSelected() => (_list.SelectedItem as ListBoxItem)?.Focus();
 
     public string? Selected => (_list.SelectedItem as ListBoxItem)?.Tag as string;
 
