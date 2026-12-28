@@ -68,10 +68,13 @@ internal sealed class LocalFeed : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await stop.CancelAsync();
-        listener.Stop();
         try { await serving; }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        finally { stop.Dispose(); }
+        finally
+        {
+            listener.Stop();  // only after the loop: it may be about to accept
+            stop.Dispose();
+        }
     }
 
     private async Task Serve()
