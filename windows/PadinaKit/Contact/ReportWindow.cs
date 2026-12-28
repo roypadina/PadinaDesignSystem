@@ -67,7 +67,8 @@ public sealed class ReportWindow
         var detailsBox = new TextBox
         {
             Text = details, MaxLength = FeedbackClient.DetailsLimit, Height = 150, AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalContentAlignment = VerticalAlignment.Top
         }.Named("Details");
         var count = Text("", PDFont.Caption, PDColor.SecondaryInk);
         var kindBox = new ComboBox { ItemsSource = new[] { "Bug Report", "Feature Request" }, SelectedIndex = (int)kind }.Named("Kind");
@@ -78,7 +79,8 @@ public sealed class ReportWindow
             ? "This becomes a public issue on GitHub. No GitHub account needed. Leave out names and anything private."
             : "This opens GitHub's issue form in your browser, filled in. Leave out names and anything private.",
             PDFont.Meta, PDColor.SecondaryInk, wrap: true);
-        var fallback = new PDButton("Open on GitHub", () => OpenFallback(attached), "Open the prefilled report in your browser");
+        var fallback = new PDButton("Open on GitHub", () => OpenFallback(attached), "Open the prefilled report in your browser")
+            { HorizontalAlignment = HorizontalAlignment.Left };
         var status = result?.Failure is { } failure ? new PDBanner(FeedbackClient.Message(failure)) : null;
         var progress = sending ? Text("Sending…", PDFont.Meta, PDColor.SecondaryInk) : null;
         if (status is not null) Announce(status, AutomationLiveSetting.Assertive);

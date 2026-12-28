@@ -200,13 +200,12 @@ public sealed class ContactCards
     {
         var paper = V(6, AppIcon(24), Text($"{app.Name.ToUpperInvariant()} ★ RECEIPT", PDFont.Code, wrap: true).Heading(1),
             Text(date.ToLocalTime().ToString("MMM d, yyyy"), PDFont.Caption, PDColor.SecondaryInk));
-        foreach (var (label, value) in receipt.Lines)
+        foreach (var (label, value) in (ReadOnlySpan<(string, string)>)[.. receipt.Lines, ("TIP?", "☕ optional")])
         {
             var amount = Said(value, PDFont.Code, wrap: true);
             amount.TextAlignment = TextAlignment.Right;
             paper.Children.Add(Pair(Said(label, PDFont.Code, wrap: true), amount));
         }
-        paper.Children.Add(Pair(Text("TIP?", PDFont.Code), Text("☕ optional", PDFont.Code)));
         paper.Children.Add(Said(receipt.Headline, PDFont.BodyStrong, wrap: true));
         paper.Children.Add(Said(receipt.Pitch, PDFont.Meta, PDColor.SecondaryInk, wrap: true));
         var slot = Box(null, PDColor.Track, PDRadius.Group);
