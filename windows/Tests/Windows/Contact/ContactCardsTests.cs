@@ -3,6 +3,28 @@ namespace PadinaKit.Tests;
 public sealed class ContactCardsTests
 {
     [Fact]
+    public void VisibleCardsOfferTheTrayHeadingAndActionsInOrder()
+    {
+        var feedback = new List<FeedbackAnswer>();
+        var support = new List<SupportAnswer>();
+        var feedbackMenu = ContactCards.FeedbackEntries("Harbor", feedback.Add);
+        var supportMenu = ContactCards.SupportEntries("Harbor", support.Add);
+
+        Assert.Equal(["Feedback for Harbor", "Report a Bug…", "Request a Feature…", "Not Now", "Don't Ask Again"],
+            feedbackMenu.Select(entry => entry.Title));
+        Assert.Equal(["Support Harbor", "Tip a Coffee on Ko-fi ☕", "Ask Me in 2 Weeks", "Don't Ask Again"],
+            supportMenu.Select(entry => entry.Title));
+        Assert.False(feedbackMenu[0].Enabled);
+        Assert.Null(feedbackMenu[0].Run);
+        Assert.False(supportMenu[0].Enabled);
+        Assert.Null(supportMenu[0].Run);
+        foreach (var entry in feedbackMenu.Skip(1)) entry.Run!();
+        foreach (var entry in supportMenu.Skip(1)) entry.Run!();
+        Assert.Equal([FeedbackAnswer.ReportBug, FeedbackAnswer.RequestFeature, FeedbackAnswer.NotNow, FeedbackAnswer.Never], feedback);
+        Assert.Equal([SupportAnswer.Tip, SupportAnswer.Snooze, SupportAnswer.Never], support);
+    }
+
+    [Fact]
     public void TheAppsOwnSupportButtonKeepsTheCardAway() => Sta.Run(() =>
     {
         var (store, now) = (new KitStore(null), new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero));

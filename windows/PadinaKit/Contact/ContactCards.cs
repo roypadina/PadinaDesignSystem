@@ -1,5 +1,8 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using PadinaDesign;
 using static PadinaDesign.PD;
@@ -13,6 +16,12 @@ public sealed record SupportReceipt(string Headline, IReadOnlyList<(string Label
 public sealed class ContactCards
 {
     internal const double Width = 390;
+    // Paper is the same in light and dark, as on the Mac.
+    private const uint Paper = 0xFAF7ED, Ink = 0x292621, Muted = 0x5C544A, SlotInk = 0x171512;
+    private const uint KofiRed = 0xC8302D, KofiHover = 0xAB2926, OnKofi = 0xFFFFFF;
+    private const string PaperFill = "PD.Contact.Paper", PaperInk = "PD.Contact.PaperInk",
+        PaperMuted = "PD.Contact.PaperMuted";
+
     private readonly KitApp app;
     private readonly KitStore store;
     private readonly UsageData usage;
@@ -30,7 +39,7 @@ public sealed class ContactCards
 
     /// <summary>Creates the card presenter and its shared report window.</summary>
     public ContactCards(KitApp app, KitStore store, UsageData usage, Uri tipAddress, int build,
-        Func<IReadOnlyList<string>>? diagnostics = null, Func<DateTimeOffset>? clock = null)
+        Func<IReadOnlyList<string>>? diagnostics = null, Func<DateTimeOffset>? clock = null, string? supporterNote = null)
     {
         this.app = app;
         this.store = store;
@@ -43,7 +52,7 @@ public sealed class ContactCards
         {
             feedback.RecordBugSent(this.clock(), app.Version);
             feedback.Save(store);
-        });
+        }, supporterNote);
     }
 
     /// <summary>The same report window opened by the tray and feedback card.</summary>
@@ -80,7 +89,7 @@ public sealed class ContactCards
     /// <summary>Defers the current card when another app window needs the user's attention.</summary>
     public void Close()
     {
-        if (shownAt is not null) defer?.Invoke();
+        if (shownAt is not null && defer is { } giveUp) giveUp();
         else popup?.Close();
     }
 
@@ -103,8 +112,8 @@ public sealed class ContactCards
             if (answer is FeedbackAnswer.ReportBug or FeedbackAnswer.RequestFeature)
                 Report.Show(answer == FeedbackAnswer.ReportBug ? FeedbackKind.Bug : FeedbackKind.Feature);
         }
-        entries = FeedbackEntries(Answer);
-        Show(Feedback(app, entries, buildDate is { } built ? (int)(clock() - built).TotalDays : null),
+        entries = FeedbackEntries(app.Name, Answer);
+        Show(Feedback(app, Answer, buildDate is { } built ? (int)(clock() - built).TotalDays : null),
             $"{app.Name} is actively developed", () =>
             {
                 feedback.RecordShown(clock());
@@ -117,11 +126,11 @@ public sealed class ContactCards
         var current = ++presentation;
         void Answer(SupportAnswer answer)
         {
-            if (popup is null || presentation != current) return;
-            var answered = clock();
-            popup.Close();
+            if (popup is not { } active || card is not { } shown || presentation != current || defer is null) return;
             if (answer != SupportAnswer.Tip)
             {
+                var answered = clock();
+                active.Close();
                 support.Record(answer, answered, app.Version);
                 support.Save(store);
             }
@@ -131,14 +140,27 @@ public sealed class ContactCards
                 SupportAnswer.Snooze => UsageCounter.SupportSnooze,
                 _ => UsageCounter.SupportNever
             });
-            if (answer == SupportAnswer.Tip) OpenTip();
+            if (answer == SupportAnswer.Tip)
+            {
+                entries = [];
+                defer = null;
+                active.Update(PopupContent(SupportThanks(shown.ActualHeight), "Thank you! Opening Ko-fi…"), now: true);
+                OpenTip();
+                _ = CloseThanks(active);
+            }
         }
-        entries = SupportEntries(Answer);
-        Show(Support(app, receipt, entries, clock()), $"{app.Name} receipt", () =>
+        entries = SupportEntries(app.Name, Answer);
+        Show(Support(app, receipt, Answer, clock()), $"{app.Name} receipt", () =>
         {
             support.RecordShown(clock());
             support.Save(store);
         }, () => Answer(SupportAnswer.Snooze));
+    }
+
+    private static async Task CloseThanks(PDPopup active)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        active.Close();
     }
 
     private void Show(FrameworkElement body, string title, Action recordShown, Action giveUp)
@@ -159,10 +181,7 @@ public sealed class ContactCards
                 DesktopQuiet.SecondsSinceInput() > 120 || DesktopQuiet.MicrophoneInUse())
                 giveUp();
         };
-        popup = PDPopup.Show(new PDPopupContent(new PDSign(PDRole.Quiet, new PDIcon(PDGlyph.Info)), title)
-        {
-            Look = PDPopupLook.Own, Body = body
-        }, closed: _ =>
+        popup = PDPopup.Show(PopupContent(body, title), closed: _ =>
         {
             timer.Stop();
             popup = null;
@@ -173,22 +192,27 @@ public sealed class ContactCards
         });
     }
 
-    internal static IReadOnlyList<PDMenuEntry> FeedbackEntries(Action<FeedbackAnswer> answer) =>
+    private static PDPopupContent PopupContent(FrameworkElement body, string title) =>
+        new(new PDSign(PDRole.Quiet, new PDIcon(PDGlyph.Info)), title) { Look = PDPopupLook.Own, Body = body };
+
+    internal static IReadOnlyList<PDMenuEntry> FeedbackEntries(string appName, Action<FeedbackAnswer> answer) =>
     [
-        new("Report a Bug", () => answer(FeedbackAnswer.ReportBug)),
-        new("Request a Feature", () => answer(FeedbackAnswer.RequestFeature)),
+        new($"Feedback for {appName}", Enabled: false),
+        new("Report a Bug…", () => answer(FeedbackAnswer.ReportBug)),
+        new("Request a Feature…", () => answer(FeedbackAnswer.RequestFeature)),
         new("Not Now", () => answer(FeedbackAnswer.NotNow)),
         new("Don't Ask Again", () => answer(FeedbackAnswer.Never))
     ];
 
-    internal static IReadOnlyList<PDMenuEntry> SupportEntries(Action<SupportAnswer> answer) =>
+    internal static IReadOnlyList<PDMenuEntry> SupportEntries(string appName, Action<SupportAnswer> answer) =>
     [
-        new("Tip", () => answer(SupportAnswer.Tip)),
+        new($"Support {appName}", Enabled: false),
+        new("Tip a Coffee on Ko-fi ☕", () => answer(SupportAnswer.Tip)),
         new("Ask Me in 2 Weeks", () => answer(SupportAnswer.Snooze)),
         new("Don't Ask Again", () => answer(SupportAnswer.Never))
     ];
 
-    internal static FrameworkElement Feedback(KitApp app, IReadOnlyList<PDMenuEntry> actions, int? days = null)
+    internal static FrameworkElement Feedback(KitApp app, Action<FeedbackAnswer> answer, int? days = null)
     {
         var words = V(4, Text($"{app.Name} is actively developed", PDFont.Title, wrap: true).Heading(1),
             Text("Found a bug, or missing a feature? Tell me. Reports are very welcome, and fixes and new features usually ship fast.",
@@ -198,44 +222,147 @@ public sealed class ContactCards
                 0 => "Latest update: today", 1 => "Latest update: yesterday", _ => $"Latest update: {days} days ago"
             }, PDFont.Caption, PDColor.SecondaryInk) : null);
         return Surface(V(10, Fill(words, left: AppIcon(36).Margin(0, 0, 12)),
-            Pair(Button(actions[0], kind: PDButtonKind.Filled), Button(actions[1], kind: PDButtonKind.Tinted)),
-            Pair(Button(actions[2]), Button(actions[3])),
+            Pair(new PDButton("🐞  Report a Bug", () => answer(FeedbackAnswer.ReportBug), "Open a bug report",
+                    PDButtonKind.Filled, small: true).Named("Report a Bug"),
+                new PDButton("✨  Request a Feature", () => answer(FeedbackAnswer.RequestFeature), "Open a feature request",
+                    PDButtonKind.Filled, small: true).Named("Request a Feature")),
+            Pair(new PDButton("Not Now", () => answer(FeedbackAnswer.NotNow), "Dismiss this feedback card", small: true),
+                new PDButton("Don't Ask Again", () => answer(FeedbackAnswer.Never), "Turn off feedback prompts", small: true)),
             Text(app.FeedbackEndpoint is null ? "Opens GitHub in your browser. A GitHub account is needed."
                 : "No GitHub account needed. Your report becomes a public GitHub issue.", PDFont.Caption, PDColor.SecondaryInk, wrap: true)));
     }
 
-    internal static FrameworkElement Support(KitApp app, SupportReceipt receipt, IReadOnlyList<PDMenuEntry> actions, DateTimeOffset date)
+    internal static FrameworkElement Support(KitApp app, SupportReceipt receipt, Action<SupportAnswer> answer, DateTimeOffset date)
     {
-        var paper = V(6, AppIcon(24), Text($"{app.Name.ToUpperInvariant()} ★ RECEIPT", PDFont.Code, wrap: true).Heading(1),
-            Text(date.ToLocalTime().ToString("MMM d, yyyy"), PDFont.Caption, PDColor.SecondaryInk));
-        foreach (var (label, value) in (ReadOnlySpan<(string, string)>)[.. receipt.Lines, ("TIP?", "☕ optional")])
+        var icon = AppIcon(24);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        var paper = V(4, icon,
+            Center(Said($"{app.Name.ToUpperInvariant()} ★ RECEIPT", PDFont.Code with { Weight = FontWeights.Bold }, PaperInk, wrap: true)).Heading(1),
+            Center(Text(date.ToLocalTime().ToString("d"), PDFont.Code, PaperMuted, wrap: true)).Margin(0, 0, 0, 5));
+        foreach (var (label, value) in receipt.Lines) paper.Children.Add(ReceiptRow(label, value));
+        paper.Children.Add(Hairline().Color(Border.BackgroundProperty, PaperMuted).Margin(0, 2, 0, 2));
+        paper.Children.Add(ReceiptRow("TIP?", "☕ optional", tip: true));
+        paper.Children.Add(Center(Said(receipt.Headline, PDFont.BodyStrong, PaperInk, wrap: true)).Margin(0, 6));
+        paper.Children.Add(Center(Said(receipt.Pitch, PDFont.Meta, PaperMuted, wrap: true)));
+        paper.Children.Add(Barcode());
+
+        var slot = new Border { Height = 9, CornerRadius = new CornerRadius(5) };
+        Panel.SetZIndex(slot, 1);
+        var ticket = V(0, slot, V(0, Box(paper, PaperFill, 0, 14, 12), TornEdge()).Margin(8, -2, 8));
+        var tip = new PDButton("Tip a coffee ☕", () => answer(SupportAnswer.Tip), "Open Ko-fi in your browser", PDButtonKind.Filled);
+        var surface = Surface(V(6, ticket, tip,
+            Pair(new PDButton("Ask me in 2 weeks", () => answer(SupportAnswer.Snooze), "Remind me in two weeks", small: true),
+                new PDButton("Nope, don't ask again", () => answer(SupportAnswer.Never), "Turn off support prompts", small: true)),
+            Center(Said(receipt.QuietNote, PDFont.Caption, PDColor.SecondaryInk, wrap: true)).Margin(0, 3)));
+
+        void Paint()
         {
-            var amount = Said(value, PDFont.Code, wrap: true);
-            amount.TextAlignment = TextAlignment.Right;
-            paper.Children.Add(Pair(Said(label, PDFont.Code, wrap: true), amount));
+            var contrast = PDLook.HighContrast;
+            ticket.Resources[PaperFill] = contrast ? SystemColors.WindowBrush : Brush(Paper);
+            ticket.Resources[PaperInk] = contrast ? SystemColors.WindowTextBrush : Brush(Ink);
+            ticket.Resources[PaperMuted] = contrast ? SystemColors.WindowTextBrush : Brush(Muted);
+            slot.Background = contrast ? SystemColors.WindowTextBrush : Brush(SlotInk);
+            tip.Resources[PDColor.Accent] = contrast ? SystemColors.HighlightBrush : Brush(KofiRed);
+            tip.Resources[PDColor.AccentHover] = contrast ? SystemColors.HighlightBrush : Brush(KofiHover);
+            tip.Resources[PDColor.OnAccent] = contrast ? SystemColors.HighlightTextBrush : Brush(OnKofi);
         }
-        paper.Children.Add(Said(receipt.Headline, PDFont.BodyStrong, wrap: true));
-        paper.Children.Add(Said(receipt.Pitch, PDFont.Meta, PDColor.SecondaryInk, wrap: true));
-        var slot = Box(null, PDColor.Track, PDRadius.Group);
-        slot.Height = 7;
-        return Surface(V(10, V(0, slot, Box(paper, PDColor.Soft, PDRadius.Group, 14, 12).Margin(8, 0, 8)),
-            Button(actions[0], kind: PDButtonKind.Filled), Pair(Button(actions[1]), Button(actions[2])),
-            Said(receipt.QuietNote, PDFont.Caption, PDColor.SecondaryInk, wrap: true)));
+        Paint();
+        surface.Loaded += (_, _) => { Paint(); PDLook.Changed += Paint; };
+        surface.Unloaded += (_, _) => PDLook.Changed -= Paint;
+        return surface;
+    }
+
+    internal static Border SupportThanks(double height = 0)
+    {
+        var content = V(6, Icon("\uEB52", 30, PDColor.Accent),
+            Center(Text("Thank you!", PDFont.Headline)),
+            Center(Text("Opening Ko-fi…", PDFont.Meta, PDColor.SecondaryInk)));
+        content.VerticalAlignment = VerticalAlignment.Center;
+        var surface = Surface(content);
+        surface.MinHeight = height;
+        return surface;
+    }
+
+    private static Grid ReceiptRow(string label, string value, bool tip = false)
+    {
+        var font = tip ? PDFont.Code with { Weight = FontWeights.Bold } : PDFont.Code;
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var name = Said(label, font, PaperInk, wrap: true);
+        name.MaxWidth = 172;
+        var amount = Said(value, font, PaperInk, wrap: true);
+        amount.MaxWidth = 132;
+        amount.TextAlignment = TextAlignment.Right;
+        Grid.SetColumn(amount, 2);
+        row.Children.Add(name);
+        if (!tip)
+        {
+            var leader = new Line
+            {
+                X2 = 1, Stretch = Stretch.Fill, StrokeThickness = 1, StrokeDashArray = new DoubleCollection([1, 3]),
+                VerticalAlignment = VerticalAlignment.Bottom
+            }.Color(Shape.StrokeProperty, PaperMuted).Margin(5, 0, 5, 3);
+            Grid.SetColumn(leader, 1);
+            row.Children.Add(leader);
+        }
+        row.Children.Add(amount);
+        return row;
+    }
+
+    private static Path TornEdge()
+    {
+        const int teeth = 24;
+        var edge = new StreamGeometry();
+        using (var figure = edge.Open())
+        {
+            figure.BeginFigure(new Point(0, 0), isFilled: true, isClosed: true);
+            for (int tooth = 0; tooth < teeth; tooth++)
+            {
+                figure.LineTo(new Point(tooth + 0.5, 1), true, false);
+                figure.LineTo(new Point(tooth + 1, 0), true, false);
+            }
+        }
+        return new Path { Data = edge, Height = 8, Stretch = Stretch.Fill }.Color(Shape.FillProperty, PaperFill);
+    }
+
+    private static Path Barcode()
+    {
+        var bars = new GeometryGroup();
+        ReadOnlySpan<int> pattern = [2, 1, 1, 3, 2, 1, 3, 1, 1, 2, 1, 1, 2, 3, 1, 2];
+        for (int i = 0, x = 0; i < 72; i++)
+        {
+            var width = pattern[i % pattern.Length];
+            if (i % 2 == 0) bars.Children.Add(new RectangleGeometry(new Rect(x, 0, width, 1)));
+            x += width + 1;
+        }
+        return new Path { Data = bars, Height = 22, Stretch = Stretch.Fill }.Color(Shape.FillProperty, PaperInk).Margin(22, 6, 22);
+    }
+
+    private static SolidColorBrush Brush(uint rgb) => new(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+
+    private static TextBlock Center(TextBlock text)
+    {
+        text.TextAlignment = TextAlignment.Center;
+        return text;
     }
 
     private static Border Surface(UIElement content)
     {
-        var border = Box(content, PDColor.Hero, PDRadius.Window, 16, 16, PDColor.Stroke);
+        var border = Box(content, PDColor.Window, PDRadius.Window, 16, 16, PDColor.Stroke);
         border.Width = Width;
         return border;
     }
 
     private static FrameworkElement AppIcon(double size) => PDLook.AppIcon is { } icon
-        ? new Image { Source = icon, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left }
+        ? new DecorativeImage { Source = icon, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }
         : new PDSign(PDRole.News, new PDIcon(PDGlyph.Info), size);
 
-    private static PDButton Button(PDMenuEntry entry, PDButtonKind kind = PDButtonKind.Quiet) =>
-        new(entry.Title, () => entry.Run?.Invoke(), entry.Title, kind, small: true);
+    private sealed class DecorativeImage : Image
+    {
+        protected override AutomationPeer? OnCreateAutomationPeer() => null;
+    }
 
     private static Grid Pair(UIElement left, UIElement right)
     {

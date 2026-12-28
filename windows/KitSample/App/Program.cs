@@ -97,7 +97,8 @@ internal sealed class Sample : IDisposable
         usage = new(kit, store, Build, () => updater.ForUsageData);
         guide = new(kit, store, new GuideApp(Tour, [], () => busy));
         guide.OpenedByUser += news => usage.Count(news ? UsageCounter.WhatsNewOpened : UsageCounter.GuideOpened);
-        cards = new(kit, store, usage, new Uri("https://example.com/tip"), Build, () => [$"Pretends to be busy: {busy}"]);
+        cards = new(kit, store, usage, new Uri("https://example.com/tip"), Build, () => [$"Pretends to be busy: {busy}"],
+            supporterNote: "Tipped on Ko-fi? Add your Ko-fi name to your feature request.");
         installed = File.GetCreationTimeUtc(Path.Combine(kit.DataFolder, "settings.json"));
 
         // The setup's news first: a version that failed must not install itself again.

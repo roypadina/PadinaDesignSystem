@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using PadinaDesign;
 using static PadinaDesign.PD;
 
@@ -16,6 +17,7 @@ public sealed class ReportWindow
     private readonly FeedbackClient client;
     private readonly Func<IReadOnlyList<string>> diagnostics;
     private readonly Action? bugSent;
+    private readonly string? supporterNote;
     private readonly Stopwatch age = new();
     private PDWindow? window;
     private FeedbackKind kind;
@@ -24,10 +26,12 @@ public sealed class ReportWindow
     private FeedbackResult? result;
 
     /// <summary>Creates the presenter. Extra details are the app's non-identifying diagnostic lines.</summary>
-    public ReportWindow(KitApp app, int build, Func<IReadOnlyList<string>>? extraDetails = null, Action? bugSent = null)
+    public ReportWindow(KitApp app, int build, Func<IReadOnlyList<string>>? extraDetails = null, Action? bugSent = null,
+        string? supporterNote = null)
     {
         this.app = app;
         this.bugSent = bugSent;
+        this.supporterNote = supporterNote;
         client = new FeedbackClient(app);
         diagnostics = () => [FeedbackClient.SystemDetails(app, build), .. extraDetails?.Invoke() ?? []];
     }
@@ -54,12 +58,12 @@ public sealed class ReportWindow
     private void Refresh(bool focus = false)
     {
         if (window is null) return;
-        var view = result is { Number: not null } sent ? Sent(sent) : Form(focus);
+        var view = result is { Number: not null } sent ? Sent(sent) : Form(result?.Failure, focus);
         // Retain the design window's size-to-content scroll host.
         if (window.Content is ScrollViewer { Content: Border host }) host.Child = view;
     }
 
-    internal FrameworkElement Form(bool focus = false)
+    internal FrameworkElement Form(FeedbackFailure? failure = null, bool focus = false)
     {
         var attached = diagnostics();
         var intro = Text("", PDFont.Body, PDColor.SecondaryInk, wrap: true);
@@ -68,10 +72,18 @@ public sealed class ReportWindow
         {
             Text = details, MaxLength = FeedbackClient.DetailsLimit, Height = 150, AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalContentAlignment = VerticalAlignment.Top
+            VerticalContentAlignment = VerticalAlignment.Stretch
         }.Named("Details");
+        var detailsHint = new DetailsHint
+        {
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(9, 5, 9, 0),
+            FontFamily = PDFont.Body.Family, FontSize = PDFont.Body.Size,
+            TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false
+        }.Color(TextBlock.ForegroundProperty, PDColor.SecondaryInk);
+        var detailsField = new Grid { Children = { detailsBox, detailsHint } };
         var count = Text("", PDFont.Caption, PDColor.SecondaryInk);
-        var kindBox = new ComboBox { ItemsSource = new[] { "Bug Report", "Feature Request" }, SelectedIndex = (int)kind }.Named("Kind");
+        var note = string.IsNullOrWhiteSpace(supporterNote) ? null
+            : Said(supporterNote, PDFont.Meta, PDColor.SecondaryInk, wrap: true);
         var check = new CheckBox { Content = "Include app and system details", IsChecked = includeDetails };
         var attachment = Text(string.Join(" · ", attached), PDFont.Caption, PDColor.SecondaryInk, wrap: true);
         var relay = app.FeedbackEndpoint is not null;
@@ -79,9 +91,12 @@ public sealed class ReportWindow
             ? "This becomes a public issue on GitHub. No GitHub account needed. Leave out names and anything private."
             : "This opens GitHub's issue form in your browser, filled in. Leave out names and anything private.",
             PDFont.Meta, PDColor.SecondaryInk, wrap: true);
-        var fallback = new PDButton("Open on GitHub", () => OpenFallback(attached), "Open the prefilled report in your browser")
-            { HorizontalAlignment = HorizontalAlignment.Left };
-        var status = result?.Failure is { } failure ? new PDBanner(FeedbackClient.Message(failure)) : null;
+        var globe = Icon(PDGlyph.Globe, 14, PDColor.SecondaryInk).Margin(0, 2, 8);
+        globe.VerticalAlignment = VerticalAlignment.Top;
+        var fallback = new PDButton("Open on GitHub Instead", () => OpenFallback(attached),
+            "Open the prefilled report in your browser", PDButtonKind.Plain)
+            { Padding = new Thickness(0, 3, 6, 3) }.Color(Control.ForegroundProperty, PDColor.Accent);
+        var status = failure is { } reason ? new PDBanner(FeedbackClient.Message(reason)) : null;
         var progress = sending ? Text("Sending…", PDFont.Meta, PDColor.SecondaryInk) : null;
         if (status is not null) Announce(status, AutomationLiveSetting.Assertive);
         if (progress is not null) Announce(progress, AutomationLiveSetting.Polite);
@@ -94,32 +109,41 @@ public sealed class ReportWindow
             bool bug = kind == FeedbackKind.Bug;
             intro.Text = bug ? "Something not working as it should? Describe it and I'll look into it."
                 : "Missing something? Describe what you're trying to do. Good ideas usually ship fast.";
-            PDHint.SetText(titleBox, bug ? "Short summary, like “Alert didn't show”" : "Short summary of the idea");
-            PDHint.SetText(detailsBox, bug ? "What happened, and what did you expect instead? Steps to make it happen again help a lot."
-                : "What are you trying to do, and what would you like the app to do?");
+            var titleHint = bug ? "Short summary of the problem" : "Short summary of the idea";
+            PDHint.SetText(titleBox, titleHint);
+            AutomationProperties.SetHelpText(titleBox, titleHint);
+            detailsHint.Text = bug ? "What happened, and what did you expect instead? Steps to make it happen again help a lot."
+                : "What are you trying to do, and what would you like the app to do?";
+            AutomationProperties.SetHelpText(detailsBox, detailsHint.Text);
+            if (note is not null) note.Visibility = bug ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void UpdateFields()
         {
             titleBox.FlowDirection = Direction(title);
             detailsBox.FlowDirection = Direction(details);
+            detailsHint.Visibility = details.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             count.Text = $"{details.Length} of {FeedbackClient.DetailsLimit} characters";
             count.Visibility = details.Length > FeedbackClient.DetailsLimit - 500 ? Visibility.Visible : Visibility.Collapsed;
             send.IsEnabled = fallback.IsEnabled = !sending && !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(details);
         }
 
-        kindBox.SelectionChanged += (_, _) => { kind = (FeedbackKind)kindBox.SelectedIndex; UpdateKind(); };
+        var kindBox = new PDSegments<FeedbackKind>("Kind",
+            [(FeedbackKind.Bug, "Bug Report"), (FeedbackKind.Feature, "Feature Request")],
+            kind, value => { kind = value; UpdateKind(); });
         titleBox.TextChanged += (_, _) => { title = titleBox.Text; UpdateFields(); };
         detailsBox.TextChanged += (_, _) => { details = detailsBox.Text; UpdateFields(); };
         check.Checked += (_, _) => includeDetails = true;
         check.Unchecked += (_, _) => includeDetails = false;
-        foreach (var field in new Control[] { kindBox, titleBox, detailsBox, check }) field.IsEnabled = !sending;
+        foreach (var field in new FrameworkElement[] { kindBox, titleBox, detailsBox, check }) field.IsEnabled = !sending;
         UpdateKind();
         UpdateFields();
-        var body = V(10, kindBox, intro, titleBox, detailsBox, count, check, attachment, privacy, status);
+        var body = V(10, kindBox, intro, titleBox, detailsField, count, note, V(2, check, attachment.Margin(25)),
+            Fill(privacy, left: globe), status);
+        var footer = Fill(new Border(), left: sending ? progress : relay ? fallback : null, right: H(8, cancel, send));
         if (focus && !sending) titleBox.Loaded += (_, _) => titleBox.Focus();
-        return new PDSetupSheet($"{app.Name} Feedback", "", body, [cancel, send],
-            sending ? progress : relay ? fallback : null);
+        return new Border { Padding = new Thickness(24, 18, 24, 18), Child = V(14, body, footer) }
+            .Color(Border.BackgroundProperty, PDColor.Window);
     }
 
     private async void Submit(IReadOnlyList<string> attached)
@@ -165,9 +189,17 @@ public sealed class ReportWindow
     {
         var done = new PDButton("Done", () => window?.Close(), "Close the report window (Enter)", PDButtonKind.Filled)
             { IsDefault = true, IsCancel = true };
-        var view = new PDSetupSheet($"Thanks! Issue #{sent.Number} is open.",
-            "I can't reply to you directly. Follow the issue on GitHub for updates.", null,
-            [new PDButton("View Issue", () => ContactLinks.Open(sent.Link), "Open the issue in your browser"), done]);
+        var check = new PDSign(PDRole.Ready, new PDIcon(PDGlyph.Check), 40) { HorizontalAlignment = HorizontalAlignment.Center };
+        var heading = Text($"Thanks! Issue #{sent.Number} is open.", PDFont.Headline, wrap: true).Heading(1);
+        heading.TextAlignment = TextAlignment.Center;
+        Announce(heading, AutomationLiveSetting.Polite);
+        var follow = Text("I can't reply to you directly. Follow the issue on GitHub for updates.",
+            PDFont.Body, PDColor.SecondaryInk, wrap: true);
+        follow.TextAlignment = TextAlignment.Center;
+        var buttons = H(8, new PDButton("View Issue", () => ContactLinks.Open(sent.Link), "Open the issue in your browser"), done);
+        buttons.HorizontalAlignment = HorizontalAlignment.Center;
+        var view = new Border { Padding = new Thickness(28), Child = V(10, check, heading, follow, buttons.Margin(0, 4)) }
+            .Color(Border.BackgroundProperty, PDColor.Window);
         view.Loaded += (_, _) => { if (window?.IsVisible == true) done.Focus(); };
         return view;
     }
@@ -175,8 +207,16 @@ public sealed class ReportWindow
     private static void Announce(FrameworkElement element, AutomationLiveSetting setting)
     {
         AutomationProperties.SetLiveSetting(element, setting);
-        element.Loaded += (_, _) =>
-            UIElementAutomationPeer.CreatePeerForElement(element)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        element.Loaded += (_, _) => element.Dispatcher.InvokeAsync(() =>
+        {
+            if (element.IsLoaded && element.IsVisible)
+                UIElementAutomationPeer.CreatePeerForElement(element)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }, DispatcherPriority.Input);
+    }
+
+    private sealed class DetailsHint : TextBlock
+    {
+        protected override AutomationPeer? OnCreateAutomationPeer() => null;
     }
 }
 

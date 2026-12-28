@@ -29,6 +29,8 @@ Three build properties, fixed in the program: no setting can point a released ap
 | `KitUpdateKey` | The public Ed25519 key, base64 |
 | `KitFeedbackEndpoint` | Address of the report and usage relay |
 
+`ContactCards` and `ReportWindow` accept optional `supporterNote` text. The form shows it above the details checkbox for feature requests.
+
 ## Updates
 
 The app says whether it can stop:

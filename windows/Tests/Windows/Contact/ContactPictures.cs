@@ -1,11 +1,27 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
 using PadinaDesign;
 
 namespace PadinaKit.Tests;
 
 public sealed class ContactPictures
 {
+    private const string SupporterNote = "Tipped on Ko-fi? Add your Ko-fi name to your feature request.";
+    private static readonly KitApp Harbor = new()
+    {
+        Name = "Harbor", Slug = "harbor-windows", Version = "1.4.2", DataFolder = "",
+        Repo = new Uri("https://github.com/example/harbor"), FeedbackEndpoint = new Uri("https://example.invalid")
+    };
+    private static readonly DateTimeOffset ReceiptDate = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+    private static readonly SupportReceipt Receipt = new("14 alerts sent since Dec 4.\nEvery dock watched for you.",
+        [("Usage checks", "2,480"), ("Alerts sent", "14"), ("Docks watched", "5"), ("Price paid", "$0.00")],
+        "Harbor is free and made by one person. Tip the human behind the alerts?",
+        "I only ask after a calm look at your usage, at most 3× a year.");
+    private static readonly FeedbackResult Sent = new(41, new Uri("https://github.com/example/harbor/issues/41"));
+
     [Fact]
     public void ContactWindowsAndCardsInLightAndDark()
     {
@@ -15,31 +31,96 @@ public sealed class ContactPictures
         {
             var application = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             PDLook.Start(application, "Harbor", dark: false);
-            var app = new KitApp
-            {
-                Name = "Harbor", Slug = "harbor-windows", Version = "1.4.2", DataFolder = folder,
-                Repo = new Uri("https://github.com/example/harbor"), FeedbackEndpoint = new Uri("https://example.invalid")
-            };
-            var form = new ReportWindow(app, 42, () => ["Notifications: on"]);
-            var date = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
-            var receipt = new SupportReceipt("14 alerts sent since Dec 4.", [("Usage checks", "2,480"), ("Alerts sent", "14"), ("Price paid", "$0.00")],
-                "Harbor is free and made by one person. Tip the human behind the alerts?",
-                "I only ask after you handle an alert, at most 3× a year.");
-            var report = new FeedbackResult(41, new Uri("https://github.com/example/harbor/issues/41"));
+            var longName = Harbor with { Name = "Harbor Watch for the North Atlantic and the Great Lakes" };
             foreach (var dark in new[] { false, true })
             {
                 PDLook.Use(dark);
                 var theme = dark ? "dark" : "light";
                 void Save(string name, FrameworkElement view, double width, string? title = null) =>
                     PDPicture.Save(view, Path.Combine(folder, $"contact-{name}-{theme}.png"), width, title: title, rounded: true);
-                Save("report", form.Form(), ReportWindow.Width, "Harbor Feedback");
-                Save("sent", form.Sent(report), ReportWindow.Width, "Harbor Feedback");
-                Save("feedback-card", ContactCards.Feedback(app, ContactCards.FeedbackEntries(_ => { }), 2), ContactCards.Width);
-                Save("support-card", ContactCards.Support(app, receipt, ContactCards.SupportEntries(_ => { }), date), ContactCards.Width);
+                var report = new ReportWindow(Harbor, 42, () => ["Notifications: on"], supporterNote: SupporterNote);
+                var bug = report.Form();
+                FillDraft(bug);
+                Save("report", bug, ReportWindow.Width, "Harbor Feedback");
+
+                var feature = new ReportWindow(Harbor, 42, () => ["Notifications: on"], supporterNote: SupporterNote).Form();
+                Choice(feature, "Feature Request").IsChecked = true;
+                Save("report-feature", feature, ReportWindow.Width, "Harbor Feedback");
+                Save("sent", report.Sent(Sent), ReportWindow.Width, "Harbor Feedback");
+                Save("failed", report.Form(FeedbackFailure.Offline), ReportWindow.Width, "Harbor Feedback");
+                Save("feedback-card", ContactCards.Feedback(Harbor, _ => { }, 2), ContactCards.Width);
+                Save("support-card", ContactCards.Support(Harbor, Receipt, _ => { }, ReceiptDate), ContactCards.Width);
+                Save("feedback-card-long-name", ContactCards.Feedback(longName, _ => { }, 2), ContactCards.Width);
+                Save("support-card-long-name", ContactCards.Support(longName, Receipt, _ => { }, ReceiptDate), ContactCards.Width);
+                Save("support-thanks", ContactCards.SupportThanks(), ContactCards.Width);
                 Save("last-usage-report", UsageSettings.Body("""{"app":"harbor-windows","counts":{"launches":2}}""", () => { }),
                     UsageSettings.ReportWidth, "Last Usage Report");
             }
         });
+    }
+
+    [Fact]
+    public void SupporterNoteFollowsTheSelectedKindAndSentIsALiveRegion() => Sta.Run(() =>
+    {
+        var report = new ReportWindow(Harbor, 42, supporterNote: SupporterNote);
+        var form = report.Form();
+        var note = Assert.Single(Elements(form).OfType<TextBlock>(), text => text.Text == SupporterNote);
+        Assert.Equal(Visibility.Collapsed, note.Visibility);
+        Choice(form, "Feature Request").IsChecked = true;
+        Assert.Equal(Visibility.Visible, note.Visibility);
+        Choice(form, "Bug Report").IsChecked = true;
+        Assert.Equal(Visibility.Collapsed, note.Visibility);
+
+        var sent = Elements(report.Sent(Sent)).OfType<TextBlock>().Single(text => text.Text == "Thanks! Issue #41 is open.");
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(sent));
+    });
+
+    [Fact]
+    public void ReceiptInkAndTipMeetTextContrastInBothThemes() => Sta.Run(() =>
+    {
+        if (Application.Current is null)
+            PDLook.Start(new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }, Harbor.Name, dark: false);
+        var (wasDark, wasContrast) = (PDLook.Dark, PDLook.HighContrast);
+        try
+        {
+            foreach (var dark in new[] { false, true })
+            {
+                PDLook.Use(dark);
+                var card = ContactCards.Support(Harbor, Receipt, _ => { }, ReceiptDate);
+                card.Measure(new Size(ContactCards.Width, double.PositiveInfinity));
+                var headline = Elements(card).OfType<TextBlock>().Single(text => text.Text == Receipt.Headline);
+                var pitch = Elements(card).OfType<TextBlock>().Single(text => text.Text == Receipt.Pitch);
+                var paper = (Border)LogicalTreeHelper.GetParent(LogicalTreeHelper.GetParent(headline));
+                var tip = Elements(card).OfType<PDButton>().Single(button => AutomationProperties.GetName(button) == "Tip a coffee ☕");
+                Assert.True(PDContrast.Ratio(Rgb(headline.Foreground), Rgb(paper.Background)) >= 4.5);
+                Assert.True(PDContrast.Ratio(Rgb(pitch.Foreground), Rgb(paper.Background)) >= 4.5);
+                Assert.True(PDContrast.Ratio(Rgb(tip.Foreground), Rgb(tip.Background)) >= 4.5);
+            }
+        }
+        finally { PDLook.Use(wasDark, wasContrast); }
+
+        static uint Rgb(Brush brush)
+        {
+            var color = Assert.IsType<SolidColorBrush>(brush).Color;
+            return ((uint)color.R << 16) | ((uint)color.G << 8) | color.B;
+        }
+    });
+
+    private static RadioButton Choice(FrameworkElement form, string name) =>
+        Elements(form).OfType<RadioButton>().Single(button => AutomationProperties.GetName(button) == name);
+
+    private static void FillDraft(FrameworkElement form)
+    {
+        var fields = Elements(form).OfType<TextBox>().ToDictionary(box => AutomationProperties.GetName(box));
+        fields["Title"].Text = "Alert count stays at zero";
+        fields["Details"].Text = "After Windows wakes up, the count stays at zero until I click Refresh.";
+    }
+
+    private static IEnumerable<DependencyObject> Elements(DependencyObject root)
+    {
+        yield return root;
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach (var element in Elements(child)) yield return element;
     }
 
     [Fact]
