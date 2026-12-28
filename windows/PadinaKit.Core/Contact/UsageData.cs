@@ -31,6 +31,7 @@ public sealed class UsageData
     private readonly Func<IReadOnlyDictionary<string, string>>? appSettings;
     private readonly Func<Guid> newId;
     private readonly Func<string[]> installedApps;
+    private readonly bool sendsOtherApps;
     private readonly Uri? target;
     private State state;
     private bool started;
@@ -52,6 +53,7 @@ public sealed class UsageData
         this.newId = newId ?? Guid.NewGuid;
         var known = uninstallKeys?.Where(p => p.Key != app.Slug).ToArray() ?? [];
         installedApps = () => FindInstalled(known);
+        sendsOtherApps = known.Length > 0;
         target = ContactRelay.Target(app.FeedbackEndpoint, "events");
         state = PromptStore.Load<State>(store, Key);
         if (!HasEndpoint) return;
@@ -89,6 +91,14 @@ public sealed class UsageData
             }
         }
     }
+
+    /// <summary>What the switch in Settings says: only what this app really sends.</summary>
+    /// <param name="never">The app's own promise, a whole sentence: "Never names of your files."</param>
+    public string Explanation(string never) =>
+        "Once a day: app version, Windows version, how the app was installed, its update settings, " +
+        (appSettings is null ? "" : "which features are on, ") + "counts such as launches and Settings opened, " +
+        (sendsOtherApps ? "which of my other apps are installed, " : "") +
+        $"with a random ID that isn't tied to you or your PC. {never} Turning this off deletes the ID.";
 
     /// <summary>The exact JSON of the last accepted report, if available.</summary>
     public string? LastReport { get { lock (gate) return Enabled ? state.LastReport : null; } }
@@ -156,7 +166,7 @@ public sealed class UsageData
             counts = state.Counts.Where(pair => ValidKey(pair.Key)).ToDictionary();
             json = JsonSerializer.Serialize(new
             {
-                app = app.Slug, install = id, day, version = app.Version,
+                app = app.Slug, install = id, day, version = app.Version.Split('-')[0],  // the relay refuses "1.2.0-beta"
                 build = build.ToString(CultureInfo.InvariantCulture),
                 os = WindowsVersion(Environment.OSVersion.Version.Build), arch = ArchitectureName,
                 lang = Language(CultureInfo.CurrentCulture), installAge = InstallAge(installDate, now),
@@ -261,7 +271,7 @@ public sealed class UsageData
     internal static string Language(CultureInfo culture)
     {
         var lang = culture.TwoLetterISOLanguageName;
-        return lang.Length == 2 && lang.All(c => c is >= 'a' and <= 'z') ? lang : "en";
+        return culture.Name.Length > 0 && lang.Length is 2 or 3 && lang.All(c => c is >= 'a' and <= 'z') ? lang : "?";
     }
 
     internal static string InstallAge(DateTimeOffset? install, DateTimeOffset now) => (now - install)?.TotalDays switch

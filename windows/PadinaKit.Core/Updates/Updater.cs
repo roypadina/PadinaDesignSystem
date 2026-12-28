@@ -99,6 +99,9 @@ public sealed class Updater : IDisposable
         }
     }
 
+    /// <summary>The user's choices, for <see cref="UsageData"/>.</summary>
+    public UsageUpdateSettings ForUsageData => new(CheckAutomatically, InstallAutomatically, store.Text(Skipped) is not null);
+
     /// <summary>Reports changes on the app thread.</summary>
     public event Action<UpdateState>? Changed;
 

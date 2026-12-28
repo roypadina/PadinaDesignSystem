@@ -81,7 +81,7 @@ public sealed class UsageTests
         Assert.Equal("8-30", report.GetProperty("installAge").GetString());
         Assert.Matches("^(10|11)$", report.GetProperty("os").GetString()!);
         Assert.Matches("^(arm64|x86_64)$", report.GetProperty("arch").GetString()!);
-        Assert.Matches("^[a-z]{2}$", report.GetProperty("lang").GetString()!);
+        Assert.Matches(@"^([a-z]{2,3}|\?)$", report.GetProperty("lang").GetString()!);
         Assert.Empty(report.GetProperty("otherApps").EnumerateArray());
         var settings = report.GetProperty("settings");
         Assert.Equal("direct", settings.GetProperty("installSource").GetString());
@@ -96,6 +96,36 @@ public sealed class UsageTests
         using var second = JsonDocument.Parse(reports[1]);
         Assert.Empty(second.RootElement.GetProperty("counts").EnumerateObject());
         Assert.Equal(reports[1], data.LastReport);
+    }
+
+    [Fact]
+    public async Task ABetaIsReportedWithItsNumberOnly()
+    {
+        var report = "";
+        using var http = new HttpClient(new LocalHandler(async (request, token) =>
+        {
+            report = await request.Content!.ReadAsStringAsync(token);
+            return Answer(204);
+        }));
+        var data = Usage(new KitStore(null), http, App() with { Version = "1.4.2-beta" });
+        data.Start(Start);
+        Assert.True(await data.SendIfDueAsync(Start.AddDays(1), Start, TestContext.Current.CancellationToken));
+        using var json = JsonDocument.Parse(report);
+        Assert.Equal("1.4.2", json.RootElement.GetProperty("version").GetString());
+    }
+
+    [Fact]
+    public void TheSwitchNamesOnlyWhatIsSent()
+    {
+        static UsageData Data(Dictionary<string, string>? others, Func<IReadOnlyDictionary<string, string>>? own) =>
+            new(App(), new KitStore(null), 1, () => new(true, false, false), others, appSettings: own);
+        var little = Data(null, null).Explanation("Never names of docks.");
+        Assert.DoesNotContain("features", little);
+        Assert.DoesNotContain("other apps", little);
+        Assert.Contains("your PC. Never names of docks. Turning this off", little);
+        var all = Data(new() { ["pier-windows"] = "Pier" }, () => new Dictionary<string, string>()).Explanation("Never names of docks.");
+        Assert.Contains("which features are on", all);
+        Assert.Contains("which of my other apps are installed", all);
     }
 
     [Fact]
@@ -226,6 +256,7 @@ public sealed class UsageTests
         Assert.Equal("10", UsageData.WindowsVersion(21999));
         Assert.Equal("11", UsageData.WindowsVersion(22000));
         Assert.Equal("he", UsageData.Language(CultureInfo.GetCultureInfo("he-IL")));
+        Assert.Equal("?", UsageData.Language(CultureInfo.InvariantCulture));
         Assert.Equal("none", UsageData.Settings(false, () => throw new InvalidOperationException())["updateChecks"]);
         Assert.Equal("unset", UsageData.Settings(true, () => new(null, false, false))["updateChecks"]);
         Assert.Equal("true", UsageData.Settings(true, () => new(true, false, false))["updateChecks"]);

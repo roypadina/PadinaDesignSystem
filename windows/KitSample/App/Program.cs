@@ -90,7 +90,7 @@ internal sealed class Sample : IDisposable
         store = KitStore.For(kit);
         updater = new(kit, store, UpdateWindow.Host(app, () => busy ? "the sample pretends to be busy" : null, _ => Task.CompletedTask));
         updateWindow = new(updater);
-        usage = new(kit, store, Build, () => new(updater.CheckAutomatically, updater.InstallAutomatically, SkippedVersion: false));
+        usage = new(kit, store, Build, () => updater.ForUsageData);
         guide = new(kit, store, new GuideApp(Tour, [], () => busy));
         guide.OpenedByUser += news => usage.Count(news ? UsageCounter.WhatsNewOpened : UsageCounter.GuideOpened);
         cards = new(kit, store, usage, new Uri("https://example.com/tip"), Build, () => [$"Pretends to be busy: {busy}"]);
@@ -139,7 +139,7 @@ internal sealed class Sample : IDisposable
         {
             usage.Count(UsageCounter.SettingsOpened);
             var groups = new List<UIElement> { UpdateSettings.Group(updater) };
-            if (UsageSettings.Group(usage) is { } shared) groups.Add(shared);
+            if (UsageSettings.Group(usage, "Never anything you type.") is { } shared) groups.Add(shared);
             settings = new PDWindow($"{kit.Name} Settings", new PDPane([.. groups]), 560);
             settings.Closed += (_, _) => settings = null;
         }

@@ -10,12 +10,12 @@ public static class UsageSettings
     internal const double ReportWidth = 520;
 
     /// <summary>Builds the Usage Data group when the app has a built-in endpoint.</summary>
-    public static PDGroup? Group(UsageData usage, Window? owner = null)
+    /// <param name="never">See <see cref="UsageData.Explanation"/>.</param>
+    public static PDGroup? Group(UsageData usage, string never, Window? owner = null)
     {
         if (!usage.HasEndpoint) return null;
         return new PDGroup("Usage Data",
-            "Once a day: app version, Windows version, how the app was installed, its update settings, which features are on and counts such as launches and Settings opened, with a random ID that isn't tied to you or your PC. Turning this off deletes the ID.",
-            null, new PDToggle("Share anonymous usage data", usage.Enabled, value => usage.Enabled = value),
+            usage.Explanation(never), null, new PDToggle("Share anonymous usage data", usage.Enabled, value => usage.Enabled = value),
             new PDLine("Last report", "", new PDButton("Show the last report", () => Show(usage.LastReport, owner),
                 "See exactly what was sent", small: true)));
     }
