@@ -1163,11 +1163,9 @@ begin
        (Version <> '{#AppVersion}') then RaiseException('Cannot register {#PascalText(AppName)} in Installed apps.');
     InstallShortcut;
     if UpdateMode or AppRan then begin
-      Params := '--background';
-      if UpdateMode then begin
-        Params := '--updated-from ' + OldVersion;
-        if Argument('BACKGROUND') = '1' then Params := Params + ' --background';
-      end;
+      { Also by hand: an app that sees these words ends when it cannot start, instead of waiting behind a message. }
+      Params := '--updated-from ' + OldVersion;
+      if AppRan or (Argument('BACKGROUND') = '1') then Params := Params + ' --background';
       WizardForm.StatusLabel.Caption := 'Checking that {#PascalText(AppName)} starts' + #8230;
       WizardForm.Update;
       NewVersionRan := True;

@@ -280,7 +280,7 @@ function Test-Interrupted {
 function Test-RunningApp {
     $before = Read-Marker
     Assert-That ((Wait-Setup (Start-Setup '1.0.1' '06-running' '/WATCHSECONDS=5')) -eq 0) 'The setup over a running program failed.'
-    Wait-App '1.0.1' '--background'
+    Wait-App '1.0.1' '--updated-from 1.0.1 --background'
     Assert-That ((Read-Marker) -ne $before) 'The program was not started again.'
     Check-PublishedFiles '1.0.1'
 
