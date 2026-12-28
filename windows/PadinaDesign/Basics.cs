@@ -282,7 +282,7 @@ public sealed class PDCapsule : Border
     }
 }
 
-/// <summary>Left to right, on as many lines as they need.</summary>
+/// <summary>Left to right, on as many lines as they need; a lower part sits in the middle of its line.</summary>
 public sealed class PDFlow : Panel
 {
     private readonly double _gap;
@@ -305,18 +305,32 @@ public sealed class PDFlow : Panel
     private Size Lay(double width, bool measure)
     {
         double x = 0, y = 0, line = 0, widest = 0;
+        var row = new List<(UIElement Child, double X)>();
         foreach (UIElement c in InternalChildren)
         {
             if (measure) c.Measure(new Size(width, double.PositiveInfinity));
             if (c.Visibility == Visibility.Collapsed) continue;
             var d = c.DesiredSize;
-            if (x > 0 && x + d.Width > width + 0.5) (x, y, line) = (0, y + line + _gap, 0);
-            if (!measure) c.Arrange(new Rect(x, y, Math.Min(d.Width, width), d.Height));
+            if (x > 0 && x + d.Width > width + 0.5)
+            {
+                Place();
+                (x, y, line) = (0, y + line + _gap, 0);
+            }
+            row.Add((c, x));
             widest = Math.Max(widest, x + d.Width);
             x += d.Width + _gap;
             line = Math.Max(line, d.Height);
         }
+        Place();
         return new Size(Math.Min(widest, width), y + line);
+
+        // Only a full line knows how high it is.
+        void Place()
+        {
+            if (!measure)
+                foreach (var (c, at) in row) c.Arrange(new Rect(at, y + (line - c.DesiredSize.Height) / 2, Math.Min(c.DesiredSize.Width, width), c.DesiredSize.Height));
+            row.Clear();
+        }
     }
 }
 

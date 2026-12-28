@@ -113,6 +113,12 @@ internal static class Checks
         Wait();
         Is("Home shows the whole header", 0.0, list.Offset);
         Popups(Is);
+        var low = new Border { Width = 40, Height = 24 };
+        var next = new Border { Width = 40, Height = 24 };
+        var flow = new PDFlow(8, new Border { Width = 40, Height = 32 }, low, next);
+        flow.Measure(new Size(100, 200));
+        flow.Arrange(new Rect(0, 0, 100, 200));
+        Is("a low part sits in the middle of its line", (new Vector(48, 4), new Vector(0, 40)), (VisualTreeHelper.GetOffset(low), VisualTreeHelper.GetOffset(next)));
         SettingsKeys(Is);
         SettingsList(Is);
         DataChecks.Run(Is);
