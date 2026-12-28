@@ -43,6 +43,7 @@ updater.Start();
 ```
 
 - `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. "Install Now" is still there, with a warning.
+- `end` is the app's own Quit, when it does more than shut down.
 - `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
 - Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once.
 - The app ends only when the setup has checked everything and says that it is ready. If the setup cannot start, the app stays.
@@ -87,6 +88,8 @@ The app answers these:
 The first start finds `setup.json` in the data folder with the user's choice about usage data. `UsageData` reads it.
 
 Settings files must stay readable for the version before: add fields, never give an old one a new meaning.
+
+The `AppId` of the five apps stands in `KitApps.UninstallKeys`: take it from there. Usage data finds the other apps by it.
 
 ## CI for an app
 
