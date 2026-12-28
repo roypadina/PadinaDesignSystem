@@ -1034,7 +1034,8 @@ begin
     if ExistingApp then begin
       OldVersion := InstalledVersion;
       StrToVersion('{#FixedVersion}', Incoming);
-      if StrToVersion(OldVersion, Previous) and (ComparePackedVersion(Previous, Incoming) > 0) and (Argument('ALLOWOLDER') <> '1') then
+      { A version that was cut off never got installed, so it does not count as newer. }
+      if not Interrupted and StrToVersion(OldVersion, Previous) and (ComparePackedVersion(Previous, Incoming) > 0) and (Argument('ALLOWOLDER') <> '1') then
         RaiseException('A newer version of {#PascalText(AppName)} is already installed.');
     end;
     Pid := StrToIntDef(Argument('WAITPID'), 0);

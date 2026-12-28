@@ -61,7 +61,7 @@ function Build-LateCopy {
 function Invoke-Update([string]$Build, [string]$LogName, [string[]]$Extra = @()) {
     $marker = Read-Marker
     Assert-That ($marker -match '^\S+ (\d+)') "Cannot get running app PID from '$marker'."
-    $update = Start-Setup $Build $LogName (@('/UPDATE=1', "/WAITPID=$($Matches[1])", '/WATCHSECONDS=3') + $Extra)
+    $update = Start-Setup $Build $LogName (@('/UPDATE=1', "/WAITPID=$($Matches[1])", '/WATCHSECONDS=12') + $Extra)
     Quit-App
     Wait-Setup $update
 }

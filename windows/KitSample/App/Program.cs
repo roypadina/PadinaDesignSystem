@@ -44,7 +44,9 @@ internal static class Program
         ReadSettings();
 #if BROKEN
         // A program of the new version that is still open when the old one has to come back.
-        System.Diagnostics.Process.Start(Path.Combine(AppContext.BaseDirectory, "kitsample-tool.exe"), ["stay", Path.Combine(Data, "broken-beat.txt")]);
+        var beat = Path.Combine(Data, "broken-beat.txt");
+        System.Diagnostics.Process.Start(Path.Combine(AppContext.BaseDirectory, "kitsample-tool.exe"), ["stay", beat]);
+        for (var i = 0; i < 80 && !File.Exists(beat); i++) Thread.Sleep(100);
         return 3;
 #else
         app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
