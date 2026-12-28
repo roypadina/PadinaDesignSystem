@@ -133,7 +133,7 @@ public sealed partial class PDPopup
         void Expand(bool open, bool pinned)
         {
             surface.MinHeight = open ? 112 : 82;
-            words.Margin(0, open ? 12 : 10, 0, open ? 14 : 6);
+            words.Margin(0, open ? 12 : 10, 0, open ? 14 : 4);
             heading.MaxHeight = open ? headingWhole : Lines(17, ClosedLines);
             if (summary is not null) summary.MaxHeight = open ? summaryWhole : Lines(PDFont.Meta.Size, ClosedLines);
             extra.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
@@ -460,11 +460,11 @@ public sealed class PDPopupGroup
                 _content = content;
                 var text = PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: PDPopup.Whole);
                 _details = (content.Body is null ? (FrameworkElement)text : PD.V(6, content.Body, content.Text.Length > 0 ? text : null)).Margin(10, 0, 10, 11);
-                _summary = content.Side ?? PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: PDPopup.ClosedLines);
+                _summary = content.Side is { } beside ? AtTop(Centred(beside)) : PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: PDPopup.ClosedLines);
                 _arrow = PD.Icon(PDGlyph.Down, PDFont.Small.Size, PDColor.SecondaryInk).Margin(7, 0, 6);
                 content.Sign.VerticalAlignment = VerticalAlignment.Center;
                 _title = _name = PD.Said(content.Title, PDFont.Title, lines: PDPopup.ClosedLines).Tip(content.Title).Margin(8, 4, 8, 4);
-                _summary.VerticalAlignment = VerticalAlignment.Center;
+                if (content.Side is null) _summary.VerticalAlignment = VerticalAlignment.Center;
                 HasMore = content.Body is not null || content.OpenSide is not null || content.Side is not null && content.Text.Length > 0 || Cut(content);
                 var words = new Grid { MinHeight = 38 };
                 words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
@@ -474,8 +474,9 @@ public sealed class PDPopupGroup
                 words.Children.Add(_summary);
                 if (content.OpenSide is { } openSide)
                 {
-                    Grid.SetColumn(openSide, 1);
-                    words.Children.Add(openSide);
+                    var slot = AtTop(Centred(openSide));
+                    Grid.SetColumn(slot, 1);
+                    words.Children.Add(slot);
                 }
                 _toggle = new PDButton("", () => toggle(this), "Show details", PDButtonKind.Plain)
                 {
@@ -491,6 +492,12 @@ public sealed class PDPopupGroup
             }
 
             private static Border AtTop(UIElement child) => new() { Child = child, Height = 38, VerticalAlignment = VerticalAlignment.Top };
+
+            private static FrameworkElement Centred(FrameworkElement e)
+            {
+                e.VerticalAlignment = VerticalAlignment.Center;
+                return e;
+            }
 
             /// <summary>Whether the closed row cuts the title or the text, measured at about the widths they get: a little
             /// narrower, so that an arrow too many is possible and a missing one is not.</summary>
