@@ -85,7 +85,11 @@ The first start finds `setup.json` in the data folder with the user's choice abo
 
 Settings files must stay readable for the version before: add fields, never give an old one a new meaning.
 
-## Test it
+## CI for an app
+
+[windows-app.yml](../.github/workflows/windows-app.yml) does it: the app's tests, its setup as an artifact, and a real update from 1.0.0 to 1.0.1 with a throwaway key. First it offers a setup with one changed byte, which must never start. The top of the file has an example to copy. The app brings a `publish.ps1` like [the sample's](KitSample/publish.ps1).
+
+## Test the kit
 
 ```
 dotnet run --project windows/Tests/Core        # the rules, on any system
