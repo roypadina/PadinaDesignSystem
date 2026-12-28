@@ -165,6 +165,29 @@ internal static class Checks
             alone.Close();
             placed.Clear();
 
+            var opened = new List<bool>();
+            var shape = new Border { Width = 200, Height = 40 };
+            var edge = PDPopup.Show(Notice(PDPopupLook.Own) with { Place = PDPopupPlace.TopEdge, Body = shape, Opened = open => { opened.Add(open); shape.Height = open ? 120 : 40; } });
+            var below = PDPopup.Show(Notice(PDPopupLook.Island) with { Place = PDPopupPlace.Top });
+            var corner = PDPopup.Show(Notice());
+            Wait();
+            isEqual("one hangs from the top edge, in the middle, as wide as it asks", new Rect(412, 0, 200, 40), placed[edge].Bounds);
+            isEqual("the next stands under it", (50.0, 302.0), (placed[below].Bounds.Top, placed[below].Bounds.Left));
+            isEqual("the corner has a stack of its own", low, placed[corner].Bounds);
+            edge.Hover(true);
+            edge.Hover(true);
+            Wait();
+            isEqual("the pointer opens the app's own shape, and it grows", (1, 120.0), (opened.Count, placed[edge].Bounds.Height));
+            edge.Pinned = true;
+            edge.Hover(false);
+            Wait();
+            isEqual("pinned it stays open", 120.0, placed[edge].Bounds.Height);
+            edge.Pinned = false;
+            Wait();
+            isEqual("and closes after that", "True,False", string.Join(",", opened));
+            foreach (var popup in new[] { edge, below, corner }) popup.Close();
+            placed.Clear();
+
             var group = PDPopupGroup.Show("Collections", [Row("Rope")]);
             var shown = placed.Single();
             group.Add(Row("Paint"));

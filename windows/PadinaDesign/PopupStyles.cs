@@ -9,7 +9,7 @@ using System.Windows.Input;
 namespace PadinaDesign;
 
 /// <summary>The shape of a notification.</summary>
-public enum PDPopupLook { Card, Capsule, Hairline, Island }
+public enum PDPopupLook { Card, Capsule, Hairline, Island, Own }
 
 public sealed partial class PDPopup
 {
@@ -21,6 +21,20 @@ public sealed partial class PDPopup
             var (card, heading) = Card(content, close, answer, menuOpen);
             return (card, heading, null);
         }
+        if (content.Look == PDPopupLook.Own)
+        {
+            // The words are there for a screen reader only.
+            var heading = Heading(content.Title, content.Text, content.Role, 1);
+            (heading.Height, heading.Opacity, heading.HorizontalAlignment, heading.MaxWidth) = (0, 0, HorizontalAlignment.Left, 1);
+            var was = expanded;
+            if (expanded) content.Opened?.Invoke(true);
+            return (new Grid { Children = { heading, new Border { Child = content.Body } } }, heading, (open, _) =>
+            {
+                if (was == open) return;
+                was = open;
+                content.Opened?.Invoke(open);
+            });
+        }
         return Notice(content, expanded, close, answer, menuOpen, pin);
     }
 
@@ -30,7 +44,7 @@ public sealed partial class PDPopup
         Detach(content.Sign);
         Detach(content.Pill);
         Detach(content.Line);
-        if (content.Look is PDPopupLook.Card or PDPopupLook.Island) Detach(content.Body);
+        if (content.Look is PDPopupLook.Card or PDPopupLook.Island or PDPopupLook.Own) Detach(content.Body);
 
         static void Detach(UIElement? element)
         {
@@ -289,18 +303,18 @@ public sealed class PDPopupGroup
     /// <summary>What closes the group and a row; {0} is the row's title.</summary>
     public sealed record Words(string CloseAll = "Close All", string CloseAllTip = "Close every notification; nothing else changes", string Close = "Close {0}");
 
-    private PDPopupGroup(string title, IEnumerable<PDPopupGroupRow> rows, int seconds, Action<PDPopupCloseReason>? closed, Func<int, PDPill>? count, Words? words)
+    private PDPopupGroup(string title, IEnumerable<PDPopupGroupRow> rows, int seconds, Action<PDPopupCloseReason>? closed, Func<int, PDPill>? count, Words? words, PDPopupPlace place)
     {
         _view = new GroupView(title, rows, count, words);
-        _popup = PDPopup.ShowGroup(_view, seconds, closed);
+        _popup = PDPopup.ShowGroup(_view, seconds, closed, place);
         _view.Changed = PDPopup.ScheduleReflow;
         _view.Dismiss = _popup.Dismiss;
     }
 
     /// <param name="title">May be empty: the app's name stands before it.</param>
     /// <param name="count">A pill for the number of rows, made again when it changes: "5 alerts".</param>
-    public static PDPopupGroup Show(string title, IEnumerable<PDPopupGroupRow> rows, int seconds = 0, Action<PDPopupCloseReason>? closed = null, Func<int, PDPill>? count = null, Words? words = null) =>
-        new(title, rows, seconds, closed, count, words);
+    public static PDPopupGroup Show(string title, IEnumerable<PDPopupGroupRow> rows, int seconds = 0, Action<PDPopupCloseReason>? closed = null, Func<int, PDPill>? count = null, Words? words = null, PDPopupPlace place = default) =>
+        new(title, rows, seconds, closed, count, words, place);
 
     /// <summary>The group without its window, for pictures.</summary>
     public static FrameworkElement MakeContent(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count = null, Words? words = null) => new GroupView(title, rows, count, words);

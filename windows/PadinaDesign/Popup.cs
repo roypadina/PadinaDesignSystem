@@ -35,11 +35,15 @@ public sealed record PDPopupProgress(PDPopupPhase Phase, string Text, string? Gl
 public sealed record PDPopupContent(PDSign Sign, string Title)
 {
     public PDPopupLook Look { get; init; } = PDPopupLook.Card;
+    public PDPopupPlace Place { get; init; }
     /// <summary>The state colour, for example Turn for a warning or Fix for a critical alert.</summary>
     public PDRole? Role { get; init; }
     /// <summary>An app's own content under the title in Card.</summary>
-    /// <remarks>In Island it stands in place of the sign, the title and the text, with the pill at the right above it; a screen reader still hears title and text.</remarks>
+    /// <remarks>In Island it stands in place of the sign, the title and the text, with the pill at the right above it; a screen reader still hears title and text.
+    /// In Own it is the whole notification, as wide as it asks for: the app draws the surface, the ✕ and the buttons, and calls <see cref="PDPopup.Close"/> itself.</remarks>
     public UIElement? Body { get; init; }
+    /// <summary>Own only: true when the pointer comes or it is pinned, false 0.3 s after the pointer left.</summary>
+    public Action<bool>? Opened { get; init; }
     /// <summary>Runs when the user clicks the notification itself, if it has no action buttons.</summary>
     public Action? Clicked { get; init; }
     /// <summary>One or two lines under the title, from outside or the app's own.</summary>
@@ -60,7 +64,10 @@ public sealed record PDPopupContent(PDSign Sign, string Title)
     public PDPopupProgress? Progress { get; init; }
 }
 
-/// <summary>A notification at the lower right of the primary work area. It leaves keyboard focus with the user's current window.</summary>
+/// <summary>Where a notification stands on the main screen: over the tray, at the middle of the top, or there and hanging from the screen's edge. The next one comes above, or below at the top.</summary>
+public enum PDPopupPlace { Corner, Top, TopEdge }
+
+/// <summary>A notification at the lower right of the main screen, or where <see cref="PDPopupContent.Place"/> says. It leaves keyboard focus with the user's current window.</summary>
 public sealed partial class PDPopup
 {
     private const double CardWidth = 400, NoticeWidth = 420, Edge = 12, Gap = 10;
@@ -78,6 +85,8 @@ public sealed partial class PDPopup
     private readonly DispatcherTimer? _timer;
     private Action<bool, bool>? _expand;
     private readonly bool _card;
+    private readonly PDPopupPlace _place;
+    private readonly DispatcherTimer _leaving = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly List<Action> _waiting = [];
     private DispatcherTimer? _patience;
     private nint _behind;
@@ -98,8 +107,10 @@ public sealed partial class PDPopup
     internal static Rect? Covered { get; set; }
     internal TimeSpan? TimerInterval => _timer is { IsEnabled: true } timer ? timer.Interval : null;
 
-    private PDPopup(PDPopupContent? content, int seconds, Action<PDPopupCloseReason>? closed, PDPopupGroup.GroupView? group = null)
+    private PDPopup(PDPopupContent? content, int seconds, Action<PDPopupCloseReason>? closed, PDPopupGroup.GroupView? group = null, PDPopupPlace place = default)
     {
+        _place = content?.Place ?? place;
+        _leaving.Tick += (_, _) => { _leaving.Stop(); Hover(false); };
         (_closed, _remaining) = (closed, TimeSpan.FromSeconds(seconds));
         _group = group;
         _card = content?.Look == PDPopupLook.Card;
@@ -132,7 +143,7 @@ public sealed partial class PDPopup
         _said = content;
         (_content, _announcement, _expand) = MakeView(content, false, Dismiss,
             action => Finish(PDPopupCloseReason.Answered, action), MenuOpen, Pin);
-        if (content.Buttons.Count > 0 || content.Progress is not null) return;
+        if (content.Buttons.Count > 0 || content.Progress is not null || content.Look == PDPopupLook.Own) return;
         var pressed = false;
         _content.Cursor = Cursors.Hand;
         _content.MouseLeftButtonDown += (_, _) => pressed = true;
@@ -203,12 +214,12 @@ public sealed partial class PDPopup
         return popup;
     }
 
-    internal static PDPopup ShowGroup(PDPopupGroup.GroupView group, int seconds, Action<PDPopupCloseReason>? closed)
+    internal static PDPopup ShowGroup(PDPopupGroup.GroupView group, int seconds, Action<PDPopupCloseReason>? closed, PDPopupPlace place)
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
         _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
-        var popup = new PDPopup(null, seconds, closed, group);
+        var popup = new PDPopup(null, seconds, closed, group, place);
         Enqueue(popup);
         return popup;
     }
@@ -258,8 +269,9 @@ public sealed partial class PDPopup
         if (Application.Current is not { } app || app.Dispatcher.HasShutdownStarted) return;
         bool? accepts = null;
         var showPreview = _preview is not null;  // a click asked for it: also while Windows holds notifications back
-        IReadOnlyList<PDPopup> stack = showPreview ? [_preview!] : Popups;
-        if (stack.Count == 0) return;
+        IReadOnlyList<PDPopup> all = showPreview ? [_preview!] : Popups;
+        if (all.Count == 0) return;
+        var stack = all.Where(popup => popup._place == PDPopupPlace.Corner).ToArray();
         var room = Offscreen?.WorkArea ?? PDScreen.Room();
         var bottom = room.Bottom - Edge;
         var sizes = new List<Size>();
@@ -278,23 +290,45 @@ public sealed partial class PDPopup
             bottom = to;
             foreach (var popup in stack)
             {
-                var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, room.Width - 2 * Edge));
                 var gap = sizes.Count == 0 ? 0 : Gap;
-                var space = to - room.Top - Edge - used - gap;
-                if (width == 0 || space <= 0 || !popup._shown && !showPreview && !(accepts ??= Offscreen is not null || AcceptsNotifications())) break;
-                popup._group?.Fit(width, space);
-                popup._content.Measure(new Size(width, double.PositiveInfinity));
-                var height = Math.Ceiling(popup._content.DesiredSize.Height);
-                if (height > space) break;
-                used += gap + height;
-                sizes.Add(new Size(width, height));
+                if (Fit(popup, to - room.Top - Edge - used - gap) is not { } size) break;
+                used += gap + size.Height;
+                sizes.Add(size);
             }
         }
 
+        Size? Fit(PDPopup popup, double space)
+        {
+            var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, room.Width - 2 * Edge));
+            if (width == 0 || space <= 0 || !popup._shown && !showPreview && !(accepts ??= Offscreen is not null || AcceptsNotifications())) return null;
+            popup._group?.Fit(width, space);
+            var own = popup._said?.Look == PDPopupLook.Own;
+            popup._content.Measure(new Size(own ? room.Width - 2 * Edge : width, double.PositiveInfinity));
+            var height = Math.Ceiling(popup._content.DesiredSize.Height);
+            return height > space ? null : new Size(own ? Math.Ceiling(popup._content.DesiredSize.Width) : width, height);
+        }
+
+        // From the top of the screen downwards.
+        var high = new List<(PDPopup Popup, Rect At)>();
+        var y = room.Top + Edge;
+        foreach (var popup in all.Where(popup => popup._place != PDPopupPlace.Corner))
+        {
+            if (high.Count == 0 && popup._place == PDPopupPlace.TopEdge) y = room.Top;
+            if (Fit(popup, room.Bottom - Edge - y) is not { } size) break;
+            high.Add((popup, new Rect(new Point(room.Left + Math.Round((room.Width - size.Width) / 2), y), size)));
+            y += size.Height + Gap;
+        }
+
         // Keep arrival order when space runs out, and give a hidden popup its remaining time when it returns.
-        if (showPreview && sizes.Count > 0)
+        if (showPreview && sizes.Count + high.Count > 0)
             foreach (var popup in Popups) popup.Hide();
-        for (var i = sizes.Count; i < stack.Count; i++) stack[i].Hide();
+        for (var i = sizes.Count; i < stack.Length; i++) stack[i].Hide();
+        foreach (var popup in all.Where(popup => popup._place != PDPopupPlace.Corner).Skip(high.Count)) popup.Hide();
+        foreach (var (popup, at) in high)
+        {
+            popup.Place(at.Left, at.Top, at.Width, at.Height);
+            if (Covered is { } open && open.IntersectsWith(at) && popup._window is { IsVisible: true } window) Native.Over(window);
+        }
 
         var top = bottom - used;
         for (var i = 0; i < sizes.Count; i++)
@@ -319,19 +353,27 @@ public sealed partial class PDPopup
         (window.Left, window.Top, window.Width, window.Height) = (left, top, width, height);
         if (window.IsVisible) return;
         _shown = true;
+        // From the side it stands at: the right edge, or down from the top.
+        var (side, from, to) = _place switch
+        {
+            PDPopupPlace.Corner => (Window.LeftProperty, left + width + Edge, left),
+            PDPopupPlace.TopEdge => (Window.TopProperty, top - height, top),
+            _ => (Window.TopProperty, top - 14, top),
+        };
         var slide = PDLook.Motion;
-        if (slide) window.Left += width + Edge;
+        if (slide) window.SetValue(side, from);
         window.Show();
         if (slide)
         {
-            var enter = new DoubleAnimation(window.Left, left, Motion) { DecelerationRatio = 1 };
+            var enter = new DoubleAnimation(from, to, Motion) { DecelerationRatio = 1 };
             enter.Completed += (_, _) =>
             {
                 if (!_shown) return;
-                window.BeginAnimation(Window.LeftProperty, null);
+                window.BeginAnimation(side, null);
             };
-            window.BeginAnimation(Window.LeftProperty, enter);
-            window.Left = left;
+            window.BeginAnimation(side, enter);
+            window.SetValue(side, to);
+            if (_place != PDPopupPlace.Corner) _content.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Motion) { FillBehavior = FillBehavior.Stop });
         }
         window.Dispatcher.InvokeAsync(() =>
         {
@@ -346,6 +388,8 @@ public sealed partial class PDPopup
         (_shown, _hovered, _menuOpen) = (false, false, false);
         _window?.Hide();
         _window?.BeginAnimation(Window.LeftProperty, null);
+        _window?.BeginAnimation(Window.TopProperty, null);
+        _leaving.Stop();
         _expand?.Invoke(_pinned, _pinned);
         Pause();
     }
@@ -374,8 +418,8 @@ public sealed partial class PDPopup
                 PDLook.Changed += Paint;
             }
         };
-        window.MouseEnter += (_, _) => Hover(true);
-        window.MouseLeave += (_, _) => Hover(false);
+        window.MouseEnter += (_, _) => { _leaving.Stop(); Hover(true); };
+        window.MouseLeave += (_, _) => _leaving.Start();  // not at once: a pass over the edge would make it flicker
         window.PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
         window.Closed += (_, _) =>
         {
@@ -409,6 +453,13 @@ public sealed partial class PDPopup
         UpdateTimers();
         UpdateCapsule();
         if (!Holding) RunWaiting();
+    }
+
+    /// <summary>Stays open, also after the pointer has left and beyond its time: its pin, or the app for something urgent.</summary>
+    public bool Pinned
+    {
+        get => _pinned;
+        set { if (_pinned != value) Pin(); }
     }
 
     private void Pin()
@@ -476,6 +527,7 @@ public sealed partial class PDPopup
     {
         if (Finished) return;
         Finished = true;
+        _leaving.Stop();
         Pause();
         if (_preview == this) _preview = null;
         else Popups.Remove(this);

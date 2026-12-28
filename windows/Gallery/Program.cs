@@ -45,6 +45,12 @@ internal static class Program
                 _ = app.Dispatcher.InvokeAsync(async () =>
                 {
                     await Task.Delay(1500);
+                    var island = new Border { Width = 320, Height = 44, CornerRadius = new CornerRadius(0, 0, 22, 22), Child = Text("Point at me", PDFont.BodyStrong) }.Color(Border.BackgroundProperty, PDColor.Hero);
+                    if (args.Contains("top"))
+                    {
+                        PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Bell), "Point at me") { Look = PDPopupLook.Own, Place = PDPopupPlace.TopEdge, Body = island, Opened = open => island.Height = open ? 130 : 44 });
+                        PDPopup.Show(new(new PDSign(PDRole.Turn, PDGlyph.Warning, 44), "Check the mooring") { Look = PDPopupLook.Capsule, Place = PDPopupPlace.Top, Text = "The line is loose.", Buttons = [new("Open", () => { }), new("Later", () => { })] });
+                    }
                     foreach (var look in new[] { PDPopupLook.Island, PDPopupLook.Card })
                         PDPopup.Show(new(new PDSign(PDRole.Turn, PDGlyph.Warning, 44), "Check the mooring")
                         {
