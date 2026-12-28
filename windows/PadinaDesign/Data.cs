@@ -15,6 +15,7 @@ namespace PadinaDesign;
 public sealed class PDUsageBar : FrameworkElement
 {
     private static readonly DependencyProperty TrackProperty = BrushProperty("Track");
+    private static readonly DependencyProperty StrokeProperty = BrushProperty("Stroke");
     private static readonly DependencyProperty FillProperty = BrushProperty("Fill");
     private static readonly DependencyProperty InkProperty = BrushProperty("Ink");
     private double _percent;
@@ -27,6 +28,7 @@ public sealed class PDUsageBar : FrameworkElement
         Height = height;
         IsHitTestVisible = false;
         SetResourceReference(TrackProperty, PDColor.Track);
+        SetResourceReference(StrokeProperty, PDColor.Stroke);
         SetResourceReference(InkProperty, PDColor.Ink);
         (Percent, Role) = (percent, role);
     }
@@ -57,18 +59,19 @@ public sealed class PDUsageBar : FrameworkElement
         var (width, height) = (ActualWidth, ActualHeight);
         if (width <= 0 || height <= 0 || GetValue(InkProperty) is not Brush ink) return;
 
-        // The track's edge also reads on a light card or across the hero gradient.
         var edge = ink.CloneCurrentValue();
         edge.Opacity *= 0.35;
-        void Capsule(double length, Brush? fill, Brush stroke)
+        void Capsule(double length, Brush? fill, Brush? stroke)
         {
-            var line = Math.Min(0.5, Math.Min(length, height) / 2);
+            var line = stroke is null ? 0 : Math.Min(0.5, Math.Min(length, height) / 2);
             var radius = (Math.Min(length, height) - line) / 2;
-            drawing.DrawRoundedRectangle(fill, new Pen(stroke, line),
+            drawing.DrawRoundedRectangle(fill, stroke is null ? null : new Pen(stroke, line),
                 new Rect(line / 2, line / 2, length - line, height - line), radius, radius);
         }
 
-        Capsule(width, (Brush?)GetValue(TrackProperty), PDLook.HighContrast ? ink : edge);
+        // In high contrast the stroke is the words' colour: there the track is empty with an edge.
+        if (PDLook.HighContrast) Capsule(width, (Brush?)GetValue(TrackProperty), ink);
+        else Capsule(width, (Brush?)GetValue(StrokeProperty), null);
         if (Percent > 0) Capsule(Math.Min(width, Math.Max(height, width * Percent / 100)), (Brush?)GetValue(FillProperty), edge);
         if (Tick is double tick)
         {
@@ -134,8 +137,50 @@ public sealed class PDCopyRow : Border
     }
 }
 
-/// <summary>A title and a width in device-independent units. Flexible columns share the remaining width.</summary>
-public sealed record PDTableColumn(string Title, double Width = 0);
+/// <summary>
+/// A title and a width in device-independent units. Flexible columns share the remaining width. <paramref name="KeepsEnd"/>: words that are too long lose their
+/// start, for paths ("…\Code\docs").
+/// </summary>
+public sealed record PDTableColumn(string Title, double Width = 0, bool KeepsEnd = false);
+
+/// <summary>One line that ends in full and starts with "…" when it is too long. WPF only cuts the end.</summary>
+internal sealed class PDTail : Decorator
+{
+    private readonly string _text;
+    private readonly int[] _starts;
+    private readonly TextBlock _line;
+
+    public PDTail(string text, PDFont font, string ink)
+    {
+        _text = text;
+        _starts = StringInfo.ParseCombiningCharacters(text);
+        Child = _line = PD.Said(text, font, ink);
+    }
+
+    protected override Size MeasureOverride(Size room)
+    {
+        // The fewest letters that must go.
+        int least = 0, most = _starts.Length;
+        if (Wide(0) > room.Width)
+        {
+            while (least < most)
+            {
+                var cut = (least + most) / 2;
+                if (Wide(cut) > room.Width) least = cut + 1;
+                else most = cut;
+            }
+            Wide(least);
+        }
+        return base.MeasureOverride(room);
+
+        double Wide(int cut)
+        {
+            PDEmoji.Fill(_line, cut == 0 ? _text : "…" + (cut < _starts.Length ? _text[_starts[cut]..] : ""));
+            _line.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return _line.DesiredSize.Width;
+        }
+    }
+}
 
 /// <summary>A read-only, single-selection log with fixed column titles. Ctrl+C copies the selected row.</summary>
 public sealed class PDTable : Border
@@ -155,7 +200,7 @@ public sealed class PDTable : Border
         _list.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, Copy,
             (_, e) => e.CanExecute = _list.SelectedItem is Row && !_copying));
 
-        var titles = Cells(columns.Select(column => column.Title).ToArray(), PDFont.SmallStrong, PDColor.SecondaryInk).Margin(15, 0, 15, 0);
+        var titles = Cells(columns.Select(column => column.Title).ToArray(), PDFont.SmallStrong, PDColor.SecondaryInk, titles: true).Margin(15, 0, 15, 0);
         var header = new Border { Child = titles, Padding = new Thickness(0, 7, 0, 7), BorderThickness = new Thickness(0, 0, 0, 1) }
             .Color(BorderBrushProperty, PDColor.Stroke);
         Child = PD.Fill(new Grid { Children = { _list, _empty } }, top: header);
@@ -227,14 +272,16 @@ public sealed class PDTable : Border
     private static bool Matches(Row row, IReadOnlyList<string> values) => row.Cells.Select((cell, i) => cell == Cell(values, i)).All(equal => equal);
     private static string Cell(IReadOnlyList<string> values, int i) => i < values.Count ? values[i] : "";
 
-    private Grid Cells(string[] values, PDFont font, string ink)
+    private Grid Cells(string[] values, PDFont font, string ink, bool titles = false)
     {
         var grid = new Grid();
         for (int i = 0; i < _columns.Length; i++)
         {
             var width = _columns[i].Width;
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width > 0 ? new GridLength(width) : new GridLength(1, GridUnitType.Star) });
-            var words = PD.Said(values[i].ReplaceLineEndings(" "), font, ink).Margin(0, 0, 10);
+            var line = values[i].ReplaceLineEndings(" ");
+            FrameworkElement words = _columns[i].KeepsEnd && !titles ? new PDTail(line, font, ink) : PD.Said(line, font, ink);
+            words.Margin = new Thickness(0, 0, 10, 0);
             if (values[i].Length > 0) words.ToolTip = new ToolTip { Content = PD.Said(values[i], font, wrap: true), MaxWidth = 440 };
             Grid.SetColumn(words, i);
             grid.Children.Add(words);

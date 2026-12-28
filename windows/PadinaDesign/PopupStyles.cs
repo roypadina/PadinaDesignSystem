@@ -239,12 +239,13 @@ public sealed partial class PDPopup
     private static PDPill? StatePill(PDPopupContent c) =>
         c.Pill ?? (c.Role is { } role ? new PDPill(RoleWord(role), RoleGlyph(role), role, filled: true) : null);
     private static Image? AppIcon(double size = 16) => PDLook.AppIcon is { } icon ? new Image { Source = icon, Width = size, Height = size } : null;
-    internal static PDStack SourceTag() => PD.H(6, AppIcon(PDFont.Small.Size), PD.Text(PDLook.AppName, PDFont.SmallStrong, PDColor.SecondaryInk));
+    internal static PDStack SourceTag() => PD.H(6, AppIcon(PDFont.Small.Size)?.Margin(0, PD.Lower), PD.Text(PDLook.AppName, PDFont.SmallStrong, PDColor.SecondaryInk));
 
     private static PDButton CloseButton(Action close)
     {
         var button = PDButton.OnlyIcon(PDGlyph.Close, "Close", close, PDButtonKind.OnHero, 12);
         (button.Width, button.Height, button.Focusable) = (28, 26, false);
+        button.SetResourceReference(Control.ForegroundProperty, PDColor.SecondaryInk);
         return button;
     }
 
@@ -252,6 +253,7 @@ public sealed partial class PDPopup
     {
         var button = PDButton.OnlyIcon(glyph, name, run, PDButtonKind.OnHero, PDFont.Small.Size);
         (button.Width, button.Height, button.Focusable) = (22, 22, false);
+        button.SetResourceReference(Control.ForegroundProperty, PDColor.SecondaryInk);
         return button;
     }
 

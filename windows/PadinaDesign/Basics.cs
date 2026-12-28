@@ -25,6 +25,9 @@ public static class PD
     /// <summary>At 125% a line's width is rounded to whole pixels, often down: without this its last letter loses its edge.</summary>
     internal static readonly Thickness Spare = new(0, 0, 1, 0);
 
+    /// <summary>The space over an icon beside small words: the middle of the letters is about 1 lower than the middle of their line.</summary>
+    internal const double Lower = 2;
+
     /// <summary>Words in one of the look's fonts and colours. One line that ends in "…", or as many lines as needed with <paramref name="wrap"/>.</summary>
     public static TextBlock Text(string text, PDFont font, string color = PDColor.Ink, bool wrap = false, int lines = 0)
     {
@@ -36,6 +39,15 @@ public static class PD
         if (lines > 1) t.MaxHeight = Math.Ceiling(font.Size * 1.36) * (lines + 0.4);
         else if (!wrap) t.Padding = Spare;
         t.SetResourceReference(TextBlock.ForegroundProperty, color);
+        PDEmoji.Fill(t, text);
+        return t;
+    }
+
+    /// <summary>Words inside a control, in the control's own font and colour. An emoji's size needs <paramref name="size"/>, the font size there.</summary>
+    internal static TextBlock Inside(string text, double size)
+    {
+        var t = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        if (PDEmoji.Split(text).Any(part => part.Emoji)) t.FontSize = size;
         PDEmoji.Fill(t, text);
         return t;
     }
@@ -410,7 +422,7 @@ public sealed class PDPill : Border
     public PDPill(string text, string glyph, PDRole role, bool filled = false)
     {
         var ink = filled ? PDColor.CircleInk : PDColor.RoleInk(role);
-        Child = PD.H(5, glyph.Length > 0 ? PD.Icon(glyph, 11, ink) : null, PD.Text(text, PDFont.SmallStrong, ink));
+        Child = PD.H(5, glyph.Length > 0 ? PD.Icon(glyph, 11, ink).Margin(0, PD.Lower) : null, PD.Text(text, PDFont.SmallStrong, ink));
         Padding = new Thickness(9, 2, 10, 3);
         CornerRadius = new CornerRadius(11);
         HorizontalAlignment = HorizontalAlignment.Left;
@@ -444,14 +456,27 @@ public class PDButton : Button
     public void Label(string text, string? glyph = null)
     {
         AutomationProperties.SetName(this, text);
-        var words = text.Length > 0 ? new TextBlock { Text = text, Padding = PD.Spare } : null;
-        Content = glyph is null && !_menu ? words : PD.H(words is null ? 0 : 7, glyph is null ? null : Glyph(glyph, _small ? 12 : 13), words, _menu ? Glyph(PDGlyph.Down, 10) : null);
+        var words = text.Length > 0 ? PD.Inside(text, FontSize) : null;
+        if (words is not null) words.Padding = PD.Spare;
+        Content = glyph is null && !_menu ? words : PD.H(words is null ? 0 : 7, glyph is null ? null : Glyph(glyph, _small ? 12 : 13).Margin(0, words is null ? 0 : PD.Lower), words, _menu ? Glyph(PDGlyph.Down, 10).Margin(0, words is null ? 0 : PD.Lower) : null);
     }
 
-    /// <summary>Only an icon: <paramref name="name"/> is its tooltip and what a screen reader says.</summary>
+    /// <summary>Only an icon: <paramref name="name"/> is its tooltip and what a screen reader says. <c>OnHero</c>: bold and in the accent colour, for a panel's header.</summary>
     public static PDButton OnlyIcon(string glyph, string name, Action click, PDButtonKind kind = PDButtonKind.Plain, double size = 15)
     {
-        var b = new PDButton("", click, name, kind, small: true) { Content = Glyph(glyph, size) };
+        var icon = Glyph(glyph, size);
+        UIElement face = icon;
+        if (kind == PDButtonKind.OnHero)
+        {
+            icon.FontWeight = FontWeights.Bold;
+            if (glyph == PDGlyph.More)
+            {
+                icon.FontSize = 8;
+                face = new Grid { Children = { new Ellipse { Width = 14, Height = 14, StrokeThickness = 1.2 }.Color(Shape.StrokeProperty, PDColor.Accent), icon } };
+            }
+        }
+        var b = new PDButton("", click, name, kind, small: true) { Content = face };
+        if (kind == PDButtonKind.OnHero) b.SetResourceReference(ForegroundProperty, PDColor.Accent);
         AutomationProperties.SetName(b, name);
         AutomationProperties.SetHelpText(b, "");
         if (kind is PDButtonKind.Plain or PDButtonKind.OnHero) (b.Padding, b.Width, b.Height) = (new Thickness(0), 30, 28);
@@ -490,7 +515,7 @@ public static class PDMenu
                 if (to.Items.Count > 0 && to.Items[^1] is not Separator) to.Items.Add(new Separator());
                 continue;
             }
-            var item = new MenuItem { Header = new TextBlock { Text = e.Title }, InputGestureText = e.Key, IsChecked = e.On, IsEnabled = e.Enabled && (e.Run is not null || e.Items is not null) };
+            var item = new MenuItem { Header = PD.Inside(e.Title, PDFont.Body.Size), InputGestureText = e.Key, IsChecked = e.On, IsEnabled = e.Enabled && (e.Run is not null || e.Items is not null) };
             AutomationProperties.SetName(item, e.Title);
             if (e.Glyph is not null) item.Icon = PD.Icon(e.Glyph, 14, PDColor.SecondaryInk);
             if (e.Items is not null) Add(item, e.Items);

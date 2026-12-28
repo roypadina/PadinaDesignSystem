@@ -119,6 +119,7 @@ internal static class Checks
         flow.Measure(new Size(100, 200));
         flow.Arrange(new Rect(0, 0, 100, 200));
         Is("a low part sits in the middle of its line", (new Vector(48, 4), new Vector(0, 40)), (VisualTreeHelper.GetOffset(low), VisualTreeHelper.GetOffset(next)));
+        Is("a sheet without buttons has no strip for them", (2, 3), (new PDSetupSheet("Closing", "In a moment", null, []).Children.Count, new PDSetupSheet("Closing", "In a moment", null, [new PDButton("OK", () => { }, "")]).Children.Count));
         SettingsKeys(Is);
         SettingsList(Is);
         DataChecks.Run(Is);
@@ -275,6 +276,18 @@ internal static class Checks
         }));
         isEqual("Down reaches every page and group", "Topics One Two Three Look About", Walk(Key.Down, 6));
         isEqual("Up goes back through the pages", "Look Topics General", Walk(Key.Up, 3));
+
+        var keys = new List<string>();
+        var shortcut = new PDShortcut("Open", "Ctrl+Alt+H", keys.Add);
+        var record = ((PDStack)((Border)shortcut.Children[^1]).Child).Children.OfType<PDButton>().First();
+        void Press(Key key) => record.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Press(Key.Escape);
+        isEqual("Escape keeps the shortcut", 0, keys.Count);
+        record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Press(Key.Delete);
+        isEqual("Delete removes it", ("", "Record Shortcut"), (string.Join("|", keys), ((TextBlock)record.Content).Text));
+        isEqual("and says so once", 1, keys.Count);
     }
 
     private static void SettingsList(Action<string, object?, object?> isEqual)

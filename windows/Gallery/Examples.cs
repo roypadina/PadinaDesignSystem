@@ -223,7 +223,7 @@ internal static class Examples
             list.Set([new("1", "Seagull", "East dock", PDGlyph.Folder, Pill: new("Ready", PDGlyph.Check, PDRole.Ready)), new("2", "Heron", "In the yard", PDGlyph.Folder, Off: true)], "1");
             return list;
         });
-        Part("PDTable, PDTableColumn", "A log to read and copy from. A column without a width takes the room that is left.", 520, () =>
+        Part("PDTable, PDTableColumn", "A log to read and copy from. A column without a width takes the room that is left. `KeepsEnd: true` is for paths: a long one loses its start.", 520, () =>
         {
             var table = new PDTable("Trips", new("Time", 64), new("Boat", 110), new("What"), new("Parcels", 70)) { Empty = new PDEmpty("No trips yet") };
             table.Set([["09:42", "Seagull", "Came back", "12"], ["08:15", "Heron", "Sailed", "—"]]);

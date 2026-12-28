@@ -54,6 +54,7 @@ internal static class Samples
         ("popup-body", DockMeter, 400, 0, null),
         ("emoji-cut", () => V(3, [.. Enumerable.Range(0, 16).Select(i => (UIElement)new Border { Width = 150 + i * 9, HorizontalAlignment = HorizontalAlignment.Left, Child = Text("✅ Saved 💾 and read 📖 today", PDFont.Body) })]).Margin(12, 12, 12, 12), 340, 0, null),
         ("captions", Captions, 520, 0, null),
+        ("small-parts", SmallParts, 520, 0, null),
         ("settings-parts", () => V(16,
             new PDSegments<string>("Range", [("d", "Day"), ("w", "Week"), ("m", "Month")], "w", _ => { }),
             new PDGroup("Alerts", new PDPair(new PDToggle("Calls", true, _ => { }), new PDToggle("Messages", false, _ => { }, "Also while a call is on.")),
@@ -304,6 +305,26 @@ internal static class Samples
             new PDRow(new PDSign(PDRole.News, PDGlyph.Text), "A very long title that a script made from a whole sentence and that has no room on one line of the card", over: "Kitchen", when: "Yesterday 18:03",
                 line: Text("And then words that go on for a while, so that the second line of them ends in three dots because there is no more room here for all of it, only when the card opens in place.", PDFont.Body, PDColor.SecondaryInk, lines: 2)),
             new PDGroup("Excluded folders", new PDNothing("No folders yet.", PDGlyph.Folder, Quiet("Add a folder…", true)))).Margin(20, 20, 20, 20);
+    }
+
+    private static FrameworkElement SmallParts()
+    {
+        ComboBox Box(double width, params object[] entries)
+        {
+            var box = new ComboBox { Width = width, SelectedIndex = 0 }.Named("Boats");
+            foreach (var e in entries) box.Items.Add(new ComboBoxItem { Content = e });
+            return box;
+        }
+        var table = new PDTable("Trips", new("Boat", 90), new("Folder", KeepsEnd: true)) { Height = 130 };
+        table.Set([["Lark", @"C:\Users\harbor\Documents\Trips\2026\The long way around the island\Lark"], ["Heron", @"C:\Trips\Heron"], ["Teal", "~/מסמכים/הפלגות/קיץ/הדרך הארוכה סביב האי/ברווז"]]);
+        return V(14,
+            new Border { Child = H(4, PDButton.OnlyIcon(PDGlyph.Refresh, "Look again", Nothing, PDButtonKind.OnHero), PDButton.OnlyIcon(PDGlyph.Gear, "Settings", Nothing, PDButtonKind.OnHero), PDMenu.Button(() => [], kind: PDButtonKind.OnHero)), Padding = new Thickness(12, 8, 12, 8) }.Color(Border.BackgroundProperty, PDColor.Hero),
+            H(8, Quiet("Buy the crew a coffee ☕"), new PDButton("Coffee ☕", Nothing, "", PDButtonKind.Filled, small: true), new PDButton("Send", Nothing, "", glyph: PDGlyph.Send), new PDButton("Copy", Nothing, "", small: true, glyph: PDGlyph.Copy)),
+            H(8, Box(130, "Lark"), Box(130, "The boat with the longest name"), Box(150, Said("Heron, at the far pier", PDFont.Body, wrap: true))),
+            H(8, new PDPill("Near limit", PDGlyph.Warning, PDRole.Turn, true), new PDPill("Moved", PDGlyph.Send, PDRole.News, true), new PDPill("At limit", PDGlyph.Important, PDRole.Fix), new PDPill("Ready", PDGlyph.Check, PDRole.Ready)),
+            new PDUsageBar(40, PDRole.Turn),
+            new PDGroup("Keys", new PDShortcut("Open Harbor", "", Nothing)),
+            table).Margin(18, 16, 18, 16);
     }
 
     private static FrameworkElement Glyphs() => new PDFlow(10, [.. typeof(PDGlyph).GetFields().Select(f => new Border { Width = 92, Child = V(4, Icon((string)f.GetValue(null)!, 22), Text(f.Name, PDFont.Small, PDColor.SecondaryInk)) })]).Margin(16, 16, 16, 16);

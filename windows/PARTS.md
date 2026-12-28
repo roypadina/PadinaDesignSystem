@@ -444,7 +444,7 @@ return list;
 
 ### PDTable, PDTableColumn
 
-A log to read and copy from. A column without a width takes the room that is left.
+A log to read and copy from. A column without a width takes the room that is left. `KeepsEnd: true` is for paths: a long one loses its start.
 
 ```csharp
 var table = new PDTable("Trips", new("Time", 64), new("Boat", 110), new("What"), new("Parcels", 70)) { Empty = new PDEmpty("No trips yet") };

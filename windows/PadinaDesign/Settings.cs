@@ -1,12 +1,15 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace PadinaDesign;
@@ -203,7 +206,7 @@ public sealed class PDGroup : StackPanel
     public PDGroup(string title, string caption, UIElement? trailing, params UIElement?[] lines)
     {
         Title = title;
-        if (title.Length > 0) Children.Add(PD.Fill(PD.Text(title, PDFont.Title).Heading(2), right: trailing).Margin(4, 0, 4, caption.Length > 0 ? 1 : 6));
+        if (title.Length > 0) Children.Add(PD.Fill(PD.Text(title, PDFont.Title with { Weight = FontWeights.Bold }).Heading(2), right: trailing).Margin(4, 0, 4, caption.Length > 0 ? 1 : 6));
         if (caption.Length > 0) Children.Add((_caption = new PDCaption(caption)).Margin(4, 0, 4, 7));
         _lines = new PDLines(lines);
         _box = PD.Box(_lines, PDColor.Soft, PDRadius.Group, 0, 3);
@@ -522,6 +525,24 @@ public sealed class PDPicker<T> : PDLine
     }
 }
 
+/// <summary>
+/// The value in a closed drop-down: words that end in "…" when they are too long. WPF gives a picture of an entry made of a text block, which stands in the
+/// middle and is cut through a letter.
+/// </summary>
+internal sealed class PDPicked : IValueConverter
+{
+    public object? Convert(object? value, Type type, object? parameter, CultureInfo culture)
+    {
+        var text = value as string ?? (value is Rectangle { Fill: VisualBrush { Visual: TextBlock t } } ? AutomationProperties.GetName(t) is { Length: > 0 } name ? name : t.Text : null);
+        if (text is null) return value;
+        var words = PD.Inside(text, PDFont.Body.Size);
+        words.FlowDirection = PD.Direction(text);
+        return words;
+    }
+
+    public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>A small choice between two to four views: "Day", "Week", "Month".</summary>
 public sealed class PDSegments<T> : Border
 {
@@ -647,7 +668,7 @@ public sealed class PDSecret : PDLine
     }
 }
 
-/// <summary>A keyboard shortcut that works everywhere: click, press it, done. "Ctrl+Alt+Shift+C"; "" = none.</summary>
+/// <summary>A keyboard shortcut that works everywhere: click, press it, done; Escape keeps the old one, Delete removes it. "Ctrl+Alt+Shift+C"; "" = none.</summary>
 public sealed class PDShortcut : PDLine
 {
     /// <param name="recording">true while keys are read: the app turns its own shortcuts off, so the same one can be pressed again.</param>
@@ -663,8 +684,8 @@ public sealed class PDShortcut : PDLine
         public Recorder(string title, string value, Action<string> changed, Action<bool>? recording)
         {
             (_value, _recording) = (value, recording);
-            _button = new PDButton("", () => Record(!_on), "Click, then press the new shortcut", small: true) { MinWidth = 150 };
-            _clear = PDButton.OnlyIcon(PDGlyph.Close, "Remove the shortcut", () => { _value = ""; changed(""); Show(); }, size: 11);
+            _button = new PDButton("", () => Record(!_on), "Click, then press the keys", small: true) { MinWidth = 150 };
+            _clear = PDButton.OnlyIcon(PDGlyph.Close, "Remove shortcut", Remove, size: 11);
             Child = PD.H(4, _button, _clear);
             _button.PreviewKeyDown += (_, e) =>
             {
@@ -673,9 +694,15 @@ public sealed class PDShortcut : PDLine
                 var key = e.Key == Key.System ? e.SystemKey : e.Key;
                 if (key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None) { Record(false); return; }
                 if (key == Key.Tab && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift) { Record(false); e.Handled = false; return; }
+                if (key is Key.Delete or Key.Back && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    Record(false);
+                    if (_value.Length > 0) Remove();
+                    return;
+                }
                 if (Words(key) is not { } name)
                 {
-                    _button.Label(Held() is { Length: > 0 } held ? held + "…" : "Press the shortcut");
+                    _button.Label(Held() is { Length: > 0 } held ? held + "…" : Ask);
                     return;
                 }
                 if (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift) { _button.Label("Add Ctrl, Alt or Win"); return; }
@@ -687,13 +714,21 @@ public sealed class PDShortcut : PDLine
             {
                 if (!_on) return;
                 e.Handled = true;  // Space or Enter would click the button again
-                if (Keyboard.Modifiers == ModifierKeys.None) _button.Label("Press the shortcut");
+                if (Keyboard.Modifiers == ModifierKeys.None) _button.Label(Ask);
             };
             _button.LostKeyboardFocus += (_, _) => Record(false);
             Title = title;
             Show();
+
+            void Remove()
+            {
+                _value = "";
+                changed("");
+                Show();
+            }
         }
 
+        private const string Ask = "Type shortcut…";
         private string Title { get; }
 
         private void Record(bool on)
@@ -706,9 +741,9 @@ public sealed class PDShortcut : PDLine
 
         private void Show()
         {
-            _button.Label(_on ? "Press the shortcut" : _value.Length > 0 ? _value.Replace("+", " + ") : "Record shortcut");
+            _button.Label(_on ? Ask : _value.Length > 0 ? _value.Replace("+", " + ") : "Record Shortcut");
             _button.SetResourceReference(StyleProperty, _on ? "PD.Tinted" : "PD.Quiet");
-            _button.Named($"{Title}: {(_value.Length > 0 ? _value : "none")}", "Click, then press the new shortcut. Escape keeps the old one.");
+            _button.Named($"{Title}: {(_value.Length > 0 ? _value : "none")}", "Click, then press the keys. Escape keeps the old shortcut, Delete removes it.");
             _clear.Visibility = _value.Length > 0 && !_on ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -1233,18 +1268,22 @@ public sealed class PDSetupSheet : DockPanel
         UIElement words = PD.V(4, PD.Text(title, PDFont.Sentence with { Size = 21 }, wrap: true).Heading(1), text.Length > 0 ? PD.Marked(text, PDFont.Body, PDColor.SecondaryInk, wrap: true) : null);
         var top = new Border { Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 0, 16, 0) }), Padding = new Thickness(24, 14, 24, 15) };
         top.SetResourceReference(Border.BackgroundProperty, PDColor.Hero);
-        var foot = new Border { Child = PD.Fill(leading ?? new Border(), right: PD.H(8, [.. buttons])), Padding = new Thickness(24, 14, 24, 18) };
-        if (scrolls)
+        UIElement[] all = [.. buttons];
+        var foot = all.Length == 0 && leading is null ? null : new Border { Child = PD.Fill(leading ?? new Border(), right: PD.H(8, all)), Padding = new Thickness(24, 14, 24, 18) };
+        if (scrolls && foot is not null)
         {
             foot.BorderThickness = new Thickness(0, 1, 0, 0);
             foot.SetResourceReference(Border.BorderBrushProperty, PDColor.Stroke);
         }
         SetResourceReference(BackgroundProperty, PDColor.Window);
         SetDock(top, Dock.Top);
-        SetDock(foot, Dock.Bottom);
         Children.Add(top);
-        Children.Add(foot);
-        var body = new Border { Child = content, Padding = content is null ? new Thickness(0) : new Thickness(24, 18, 24, scrolls ? 18 : 4) };
+        if (foot is not null)
+        {
+            SetDock(foot, Dock.Bottom);
+            Children.Add(foot);
+        }
+        var body = new Border { Child = content, Padding = content is null ? new Thickness(0) : new Thickness(24, 18, 24, scrolls || foot is null ? 18 : 4) };
         Children.Add(scrolls ? new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } : body);
     }
 }

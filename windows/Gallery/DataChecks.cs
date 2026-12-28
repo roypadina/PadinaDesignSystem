@@ -22,6 +22,18 @@ internal static class DataChecks
         isEqual("usage can change role", PDRole.Fix, bar.Role);
         isEqual("the decorative usage bar has no automation peer", null, UIElementAutomationPeer.CreatePeerForElement(bar));
 
+        const string path = @"C:\Harbor\Trips\Around the island\Lark";
+        var tail = new PDTail(path, PDFont.Meta, PDColor.Ink);
+        var line = (TextBlock)tail.Child;
+        tail.Measure(new Size(2000, 40));
+        isEqual("a path with room stays whole", path, line.Text);
+        tail.Measure(new Size(110, 40));
+        isEqual("a long one loses its start, not its end", (true, true, true), (line.Text.StartsWith('…'), line.Text.EndsWith(@"\Lark", StringComparison.Ordinal), line.DesiredSize.Width is > 90 and <= 110));
+        tail.Measure(new Size(2000, 40));
+        isEqual("and gets it back", path, line.Text);
+        tail.Measure(new Size(3, 40));
+        isEqual("no room at all is no fault", "…", line.Text);
+
         var copy = new PDCopyRow("הדפס --טיוטה", "Copy the example command") { CopyLabel = "העתקה" };
         var copyLayout = (DockPanel)copy.Child;
         var words = copyLayout.Children.OfType<PDSelectable>().Single();
