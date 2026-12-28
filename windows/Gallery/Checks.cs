@@ -131,6 +131,9 @@ internal static class Checks
     private static IEnumerable<string> Texts(DependencyObject from) =>
         LogicalTreeHelper.GetChildren(from).OfType<DependencyObject>().SelectMany(c => c is TextBlock t ? [t.Text] : Texts(c));
 
+    private static IEnumerable<DependencyObject> Logical(DependencyObject from) =>
+        LogicalTreeHelper.GetChildren(from).OfType<DependencyObject>().SelectMany(c => Logical(c).Prepend(c));
+
     private static void Popups(Action<string, object?, object?> isEqual)
     {
         var placed = new Dictionary<PDPopup, (FrameworkElement View, Rect Bounds)>();
@@ -213,6 +216,10 @@ internal static class Checks
             Wait();
             isEqual("closing a row brings in the next one", true, FindButton(grown.View, "Close Buoy 4") is not null);
             group.Close();
+
+            var rows = PDPopupGroup.MakeContent("Collections", [Row("Rope"), Row(string.Join(" ", Enumerable.Repeat("A very long title", 12)))]);
+            isEqual("only a row that hides something has an arrow", "Hidden,Visible",
+                string.Join(",", Logical(rows).OfType<TextBlock>().Where(t => t.Text == PDGlyph.Down).Select(t => t.Visibility)));
 
             var capsule = Notice(PDPopupLook.Capsule);
             var previous = PDPopup.Preview(capsule, 4);

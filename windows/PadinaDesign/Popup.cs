@@ -70,7 +70,8 @@ public enum PDPopupPlace { Corner, Top, TopEdge }
 /// <summary>A notification at the lower right of the main screen, or where <see cref="PDPopupContent.Place"/> says. It leaves keyboard focus with the user's current window.</summary>
 public sealed partial class PDPopup
 {
-    private const double CardWidth = 400, NoticeWidth = 420, Edge = 12, Gap = 10;
+    private const double CardWidth = 400, Edge = 12, Gap = 10;
+    internal const double NoticeWidth = 420;
     private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), Motion = TimeSpan.FromMilliseconds(250);
     private static readonly List<PDPopup> Popups = [];
     private static DispatcherTimer? _check;

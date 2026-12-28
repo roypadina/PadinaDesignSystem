@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Windows: the same look as a WPF library in `windows/`, with its own gallery. Nothing changes for Mac apps.
 
 ### Fixed
+- Windows: the same for `PDPopup` and `PDPopupGroup`: two lines of title and text before a closed one cuts them, all of it open, and a row's arrow only when there is more.
 - Pop-ups can be read in full: a closed row or Capsule wraps its title and the line under it to two lines, an opened row and every other pop-up say them whole (and the quote), and a row's chevron shows only when opening adds something.
 
 ## [0.1.9] - 2026-12-26

@@ -13,6 +13,9 @@ public enum PDPopupLook { Card, Capsule, Hairline, Island, Own }
 
 public sealed partial class PDPopup
 {
+    /// <summary>A closed title or text is cut after this many lines; an open one is whole, up to <see cref="Whole"/> (a ceiling for a runaway text).</summary>
+    internal const int ClosedLines = 2, Whole = 12;
+
     private static (FrameworkElement Content, TextBlock Announcement, Action<bool, bool>? Expand) MakeView(
         PDPopupContent content, bool expanded, Action close, Action<Action> answer, Action<bool> menuOpen, Action pin)
     {
@@ -59,8 +62,8 @@ public sealed partial class PDPopup
 
     private static (Border Card, TextBlock Heading) Card(PDPopupContent c, Action close, Action<Action> answer, Action<bool> menuOpen)
     {
-        var heading = Heading(c.Title, c.Text, c.Role, 2);
-        var words = PD.V(2, heading, c.Body, c.Text.Length > 0 ? PD.Said(c.Text, PDFont.Body, lines: 3) : null, c.Line, Code(c));
+        var heading = Heading(c.Title, c.Text, c.Role, Whole);
+        var words = PD.V(2, heading, c.Body, c.Text.Length > 0 ? PD.Said(c.Text, PDFont.Body, lines: Whole) : null, c.Line, Code(c));
         AddNote(words, c.Note);
 
         var source = PD.Fill(PD.H(8, AppIcon(), PD.Text(PDLook.AppName, PDFont.Meta, PDColor.SecondaryInk), StatePill(c)),
@@ -84,7 +87,7 @@ public sealed partial class PDPopup
         const string Pin = "\uE718", Unpin = "\uE77A";
         var capsule = c.Look == PDPopupLook.Capsule;
         var plain = c.Look == PDPopupLook.Hairline;
-        var heading = Heading(c.Title, c.Text, c.Role, capsule ? 1 : 2);
+        var heading = Heading(c.Title, c.Text, c.Role, Whole);
         // On a Capsule work that runs or failed is said at once, in the text's place.
         var doing = capsule && c.Progress is { Phase: not PDPopupPhase.Waiting } progress ? ProgressLine(progress, answer, menuOpen) : null;
         if (doing is not null) doing.MinHeight = 0;
@@ -103,7 +106,7 @@ public sealed partial class PDPopup
         var source = PD.Fill(PD.H(6, SourceTag(), StatePill(c)),
             right: PD.H(4, More(c), pinButton, NoticeIcon(PDGlyph.Close, "Close", close)));
         var summary = c.Text.Length > 0 && doing is null ? PD.Said(c.Text, capsule ? PDFont.Meta : PDFont.Body,
-            capsule ? PDColor.SecondaryInk : PDColor.Ink, lines: capsule ? 2 : 3) : null;
+            capsule ? PDColor.SecondaryInk : PDColor.Ink, lines: Whole) : null;
         var details = PD.V(2, c.Line, Code(c));
         AddNote(details, c.Note);
 
@@ -125,12 +128,14 @@ public sealed partial class PDPopup
         var bodyWithSign = PD.Fill(words, left: sign);
         var surface = Surface(bodyWithSign, island: false, radius: 2 * PDRadius.Card);
         surface.Padding = new Thickness(15, 0, 13, 0);
+        // What a closed Capsule draws of the title and the text; it grows for a second line.
+        double headingWhole = heading.MaxHeight, summaryWhole = summary?.MaxHeight ?? 0;
         void Expand(bool open, bool pinned)
         {
-            surface.Height = open ? double.NaN : 82;
             surface.MinHeight = open ? 112 : 82;
             words.Margin(0, open ? 12 : 10, 0, open ? 14 : 6);
-            if (summary is not null) summary.TextWrapping = open ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            heading.MaxHeight = open ? headingWhole : Lines(17, ClosedLines);
+            if (summary is not null) summary.MaxHeight = open ? summaryWhole : Lines(PDFont.Meta.Size, ClosedLines);
             extra.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             var name = pinned ? "Unpin" : "Keep open";
             pinButton!.Content = PD.Icon(pinned ? Unpin : Pin, PDFont.Small.Size, PDColor.SecondaryInk);
@@ -234,7 +239,9 @@ public sealed partial class PDPopup
         if (note.Length > 0) words.Children.Add(PD.Box(PD.Text(note, PDFont.Meta, wrap: true), PDColor.Soft, PDRadius.Quote, 11, 7).Margin(0, 6));
     }
 
-    private static TextBlock? Code(PDPopupContent c) => c.Code.Length > 0 ? PD.Text(c.Code, PDFont.Code, PDColor.SecondaryInk).Tip(c.Code) : null;
+    private static TextBlock? Code(PDPopupContent c) => c.Code.Length > 0 ? PD.Text(c.Code, PDFont.Code, PDColor.SecondaryInk, wrap: true).Tip(c.Code) : null;
+    /// <summary>The height <see cref="PD.Text"/> gives that many lines.</summary>
+    internal static double Lines(double size, int lines) => Math.Ceiling(size * 1.36) * (lines + 0.4);
     private static TextBlock? More(PDPopupContent c) => c.More.Length > 0 ? PD.Text(c.More, PDFont.Meta, PDColor.SecondaryInk) : null;
     private static PDPill? StatePill(PDPopupContent c) =>
         c.Pill ?? (c.Role is { } role ? new PDPill(RoleWord(role), RoleGlyph(role), role, filled: true) : null);
@@ -354,10 +361,10 @@ public sealed class PDPopupGroup
         public GroupView(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count, Words? words)
         {
             (_makeCount, _words) = (count, words ?? new());
-            Heading = PDPopup.Heading(title, font: PDFont.Title);
+            Heading = PDPopup.Heading(title, lines: PDPopup.ClosedLines, font: PDFont.Title);
             var close = new PDButton(_words.CloseAll, () => Dismiss?.Invoke(), _words.CloseAllTip, small: true) { Focusable = false };
             var header = PD.Fill(Heading.Margin(8, 0, 6), left: PDPopup.SourceTag(), right: PD.H(8, _count, close));
-            header.Height = 43;
+            header.MinHeight = 43;
             _footer = new Border { Height = 26 };
             var card = PDPopup.Surface(PD.V(0, header, _list, _footer), island: true, radius: PDPopup.IslandRadius);
             card.Padding = new Thickness(11, 0, 11, 11);
@@ -412,6 +419,7 @@ public sealed class PDPopupGroup
 
         private void Toggle(Row row)
         {
+            if (!row.HasMore) return;
             if (!row.Independent)
             {
                 if (_expanded != row) _expanded?.SetOpen(false);
@@ -439,7 +447,10 @@ public sealed class PDPopupGroup
             private readonly FrameworkElement _title, _details, _summary;
             private readonly TextBlock _arrow;
             private readonly PDButton _toggle;
+            private readonly TextBlock _name;
             public Border Face { get; }
+            /// <summary>Opening shows something the closed row doesn't. False: no arrow, and it stays closed.</summary>
+            public bool HasMore { get; }
             public Action? Closed => _content.Closed;
             public bool Independent => _content.StartsOpen;
             public bool Open => _details.Visibility == Visibility.Visible;
@@ -447,13 +458,15 @@ public sealed class PDPopupGroup
             public Row(PDPopupGroupRow content, Action<Row> toggle, Action<Row> remove, string closeWords)
             {
                 _content = content;
-                var text = PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: 3);
+                var text = PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: PDPopup.Whole);
                 _details = (content.Body is null ? (FrameworkElement)text : PD.V(6, content.Body, content.Text.Length > 0 ? text : null)).Margin(10, 0, 10, 11);
-                _summary = content.Side ?? PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk);
+                _summary = content.Side ?? PD.Said(content.Text, PDFont.Meta, PDColor.SecondaryInk, lines: PDPopup.ClosedLines);
                 _arrow = PD.Icon(PDGlyph.Down, PDFont.Small.Size, PDColor.SecondaryInk).Margin(7, 0, 6);
                 content.Sign.VerticalAlignment = VerticalAlignment.Center;
-                _title = PD.Said(content.Title, PDFont.Title).Tip(content.Title).Margin(8, 0, 8);
-                var words = new Grid();
+                _title = _name = PD.Said(content.Title, PDFont.Title, lines: PDPopup.ClosedLines).Tip(content.Title).Margin(8, 4, 8, 4);
+                _summary.VerticalAlignment = VerticalAlignment.Center;
+                HasMore = content.Body is not null || content.OpenSide is not null || content.Side is not null && content.Text.Length > 0 || Cut(content);
+                var words = new Grid { MinHeight = 38 };
                 words.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
                 words.ColumnDefinitions.Add(new ColumnDefinition { Width = content.Side is null && content.OpenSide is null ? new GridLength(2, GridUnitType.Star) : GridLength.Auto });
                 Grid.SetColumn(_summary, 1);
@@ -466,24 +479,51 @@ public sealed class PDPopupGroup
                 }
                 _toggle = new PDButton("", () => toggle(this), "Show details", PDButtonKind.Plain)
                 {
-                    Content = PD.Fill(words, left: content.Sign, right: _arrow), Padding = new Thickness(0), Height = 38,
-                    HorizontalContentAlignment = HorizontalAlignment.Stretch, Focusable = false, Cursor = Cursors.Hand,
+                    // The sign, the arrow and the ✕ keep their place at the top: a longer title grows the row downward.
+                    Content = PD.Fill(words, left: AtTop(content.Sign), right: AtTop(_arrow)), Padding = new Thickness(0), Height = double.NaN, MinHeight = 38,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, Focusable = false, Cursor = HasMore ? Cursors.Hand : Cursors.Arrow,
                 };
+                _arrow.Visibility = HasMore ? Visibility.Visible : Visibility.Hidden;
                 var close = PDPopup.NoticeIcon(PDGlyph.Close, string.Format(closeWords, content.Title), () => remove(this));
-                var top = PD.Fill(_toggle, right: close).Margin(9, 0, 7);
+                var top = PD.Fill(_toggle, right: AtTop(close)).Margin(9, 0, 7);
                 Face = PDPopup.Surface(PD.V(0, top, _details), island: false, radius: PDRadius.Card);
-                SetOpen(content.StartsOpen);
+                SetOpen(content.StartsOpen && HasMore);
+            }
+
+            private static Border AtTop(UIElement child) => new() { Child = child, Height = 38, VerticalAlignment = VerticalAlignment.Top };
+
+            /// <summary>Whether the closed row cuts the title or the text, measured at about the widths they get: a little
+            /// narrower, so that an arrow too many is possible and a missing one is not.</summary>
+            private static bool Cut(PDPopupGroupRow content)
+            {
+                content.Sign.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                // The card, less its padding (22), the row's margins (16), the ✕ (22), the arrow (25) and the sign.
+                var words = PDPopup.NoticeWidth - 85 - content.Sign.DesiredSize.Width;
+                bool Over(string text, PDFont font, double width)
+                {
+                    var probe = PD.Said(text, font, lines: PDPopup.Whole);
+                    probe.Measure(new Size(Math.Max(1, width - 6), double.PositiveInfinity));
+                    return probe.DesiredSize.Height > Math.Ceiling(font.Size * 1.36) * (PDPopup.ClosedLines + 0.5);
+                }
+                if (content.Side is { } side)
+                {
+                    side.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    return Over(content.Title, PDFont.Title, words - side.DesiredSize.Width - 16);
+                }
+                var title = content.OpenSide is null ? words * 3 / 5 : words;
+                return Over(content.Title, PDFont.Title, title - 16) || Over(content.Text, PDFont.Meta, words * 2 / 5);
             }
 
             public void SetOpen(bool open)
             {
+                _name.MaxHeight = open ? PDPopup.Lines(PDFont.Title.Size, PDPopup.Whole) : PDPopup.Lines(PDFont.Title.Size, PDPopup.ClosedLines);
                 _details.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
                 _summary.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
                 if (_content.OpenSide is { } side) side.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
                 else Grid.SetColumnSpan(_title, open ? 2 : 1);
                 _arrow.Text = open ? PDGlyph.Up : PDGlyph.Down;
                 var action = open ? "Hide details" : "Show details";
-                _toggle.Named($"{action} for {_content.Title}. {_content.Text}", action).Tip(action);
+                _toggle.Named($"{action} for {_content.Title}. {_content.Text}", action).Tip(HasMore ? action : "");
             }
         }
     }
