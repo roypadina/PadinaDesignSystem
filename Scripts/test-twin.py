@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+from contextlib import redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+from twin import check, git, run, update_issue
+
+
+class FakeGH:
+    def __init__(self):
+        self.calls = []
+        self.labels = []
+        self.issues = []
+
+    def __call__(self, *args, body=None):
+        self.calls.append(args[:2])
+        if args[0] == "api":
+            endpoint = args[1].split("?")[0]
+            if args[2:] != ("--paginate", "--slurp"):
+                raise AssertionError(args)
+            if endpoint == "repos/example/caller/labels":
+                return json.dumps([self.labels])
+            if endpoint == "repos/example/caller/issues":
+                return json.dumps([[issue for issue in self.issues if issue["open"]]])
+            raise AssertionError(args)
+        if args[args.index("--repo") + 1] != "example/caller":
+            raise AssertionError(args)
+        if args[:2] == ("label", "create"):
+            self.labels.append({"name": args[2]})
+            return
+        if args[:2] == ("issue", "close"):
+            issue = self.issues[int(args[2]) - 1]
+            issue.update(open=False, comment=args[args.index("--comment") + 1])
+            return
+        if args[:2] == ("issue", "create"):
+            if args[args.index("--label") + 1] != "twin" or {"name": "twin"} not in self.labels:
+                raise AssertionError(args)
+            issue = {"number": len(self.issues) + 1, "open": True}
+            self.issues.append(issue)
+        elif args[:2] == ("issue", "edit"):
+            issue = self.issues[int(args[2]) - 1]
+        else:
+            raise AssertionError(args)
+        if args[args.index("--body-file") + 1] != "-" or body is None:
+            raise AssertionError(args)
+        issue.update(title=args[args.index("--title") + 1], body=body)
+
+
+class TwinTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        scratch = Path(temp.name)
+        self.other, self.app = scratch / "other", scratch / "app"
+        self.summary = scratch / "summary"
+        environment = patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                                 GIT_ALLOW_PROTOCOL="file", GITHUB_STEP_SUMMARY=str(self.summary))
+        environment.start()
+        self.addCleanup(environment.stop)
+        for repo in (self.other, self.app):
+            git("init", "-q", "-b", "trunk", repo)
+            git("config", "user.name", "Twin Test", cwd=repo)
+            git("config", "user.email", "twin@example.invalid", cwd=repo)
+        git("config", "uploadpack.allowFilter", "true", cwd=self.other)
+        self.write("Sources/app.swift", "first")
+        self.write("Shared/settings.txt", "same")
+        self.base = self.snapshot(self.other, "First")
+        (self.app / "shared.txt").write_text("# Settings\n\nShared # keep in sync\n")
+        self.pin(self.base)
+        os.chdir(self.app)
+        self.gh = FakeGH()
+
+    def write(self, path, content):
+        file = self.other / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+
+    def snapshot(self, repo, subject):
+        git("add", "-A", cwd=repo)
+        tree = git("write-tree", cwd=repo).strip()
+        parents = ("-p", "HEAD") if git("for-each-ref", "refs/heads/trunk", cwd=repo) else ()
+        sha = git("commit-tree", tree, *parents, "-m", subject, cwd=repo).strip()
+        git("update-ref", "refs/heads/trunk", sha, cwd=repo)
+        return sha
+
+    def pin(self, sha):
+        git("update-index", "--add", "--cacheinfo", f"160000,{sha},external/App", cwd=self.app)
+        tree = git("write-tree", cwd=self.app).strip()
+        commit = git("commit-tree", tree, "-m", "Pin the twin", cwd=self.app).strip()
+        git("update-ref", "refs/heads/trunk", commit, cwd=self.app)
+
+    def code_change(self, subject="Change code", content="second"):
+        self.write("Sources/app.swift", content)
+        return self.snapshot(self.other, subject)
+
+    def invoke(self, seen="external/App", shared="shared.txt"):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            status = check("example/other", seen, "Sources", shared,
+                           "example/caller", self.gh, source=self.other)
+        return status, output.getvalue()
+
+    def test_equal(self):
+        status, output = self.invoke()
+        self.assertEqual(status, 0)
+        self.assertEqual(len(output.splitlines()), 1)
+        self.assertEqual(self.summary.read_text(), output)
+        self.assertEqual(self.gh.issues, [])
+
+    def test_shared_file_differs(self):
+        self.write("Shared/settings.txt", "different")
+        self.snapshot(self.other, "Change settings")
+        status, output = self.invoke()
+        self.assertEqual(status, 1)
+        self.assertIn("Shared/settings.txt", output)
+        self.assertEqual(output.count("::error::"), 1)
+        self.assertEqual(self.gh.issues, [])
+
+    def test_only_code_differs(self):
+        sha = self.code_change()
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(len(self.gh.issues), 1)
+        body = self.gh.issues[0]["body"]
+        self.assertIn(f"[{sha[:12]}](https://github.com/example/other/commit/{sha})", body)
+        self.assertRegex(body, r" \d{4}-\d{2}-\d{2} `Change code`")
+
+    def test_same_run_does_not_edit(self):
+        self.code_change()
+        self.assertEqual(self.invoke()[0], 0)
+        self.gh.calls.clear()
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertTrue(all(command == "api" for command, _ in self.gh.calls))
+
+    def test_new_commit_edits_one_issue(self):
+        self.code_change("First change")
+        self.invoke()
+        self.code_change("Second change", "third")
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertIn(("issue", "edit"), self.gh.calls)
+        self.assertEqual(len(self.gh.issues), 1)
+        body = self.gh.issues[0]["body"]
+        self.assertLess(body.index("First change"), body.index("Second change"))
+
+    def test_moved_pin_closes_issue(self):
+        newest = self.code_change()
+        self.invoke()
+        self.pin(newest)
+        self.assertEqual(self.invoke()[0], 0)
+        issue = self.gh.issues[0]
+        self.assertFalse(issue["open"])
+        self.assertEqual(issue["comment"], "The pin has moved past every commit.")
+
+    def test_text_pin_without_shared_check(self):
+        (self.app / "seen.txt").write_text(f"{self.base} reviewed\n")
+        self.snapshot(self.app, "Record seen commit")
+        (self.app / "seen.txt").write_text("uncommitted change\n")
+        self.code_change()
+        self.assertEqual(self.invoke(seen="seen.txt", shared="")[0], 0)
+        self.assertEqual(len(self.gh.issues), 1)
+
+    def test_unknown_seen_commit(self):
+        self.pin("f" * 40)
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            self.invoke()
+        self.assertEqual(self.gh.calls, [])
+
+    def test_seen_commit_is_not_an_ancestor(self):
+        tree = git("rev-parse", "HEAD^{tree}", cwd=self.other).strip()
+        side = git("commit-tree", tree, "-m", "Side branch", cwd=self.other).strip()
+        git("update-ref", "refs/heads/side", side, cwd=self.other)
+        self.pin(side)
+        with self.assertRaisesRegex(ValueError, "not an ancestor"):
+            self.invoke()
+        self.assertEqual(self.gh.calls, [])
+
+    def test_missing_shared_path(self):
+        (self.app / "shared.txt").write_text("Shared/typo.txt\n")
+        status, output = self.invoke()
+        self.assertEqual(status, 1)
+        self.assertIn("Shared/typo.txt", output)
+
+    def test_subject_stays_in_code_span(self):
+        subject = "`one` ``two`` @someone #12 ](x)"
+        self.code_change(subject)
+        self.invoke()
+        self.assertTrue(self.gh.issues[0]["body"].endswith("`'one' ''two'' @someone #12 ](x)`"))
+
+    def test_long_subjects_fit_an_issue(self):
+        commits = [f"{number:040x}\t2026-12-28\t{'long `' * 2000}" for number in range(102)]
+        update_issue(self.gh, "example/caller", "example/other", commits)
+        self.assertLess(len(self.gh.issues[0]["body"]), 65000)
+
+    def test_slash_after_a_shared_path(self):
+        (self.app / "shared.txt").write_text("Shared/settings.txt/\n")
+        self.write("Shared/settings.txt", "different")
+        self.snapshot(self.other, "Change settings")
+        self.assertEqual(self.invoke()[0], 1)
+
+    def test_file_name_is_no_runner_command(self):
+        self.write("Shared/##[warning]x", "new")
+        self.snapshot(self.other, "Add a file")
+        status, output = self.invoke()
+        self.assertEqual(status, 1)
+        self.assertNotIn("##[", output)
+
+    def test_deleted_shared_file(self):
+        (self.other / "Shared/settings.txt").unlink()
+        self.snapshot(self.other, "Delete settings")
+        status, output = self.invoke()
+        self.assertEqual(status, 1)
+        self.assertIn("Shared/settings.txt", output)
+
+    def test_renamed_shared_file(self):
+        (self.other / "Shared/settings.txt").rename(self.other / "Shared/renamed.txt")
+        self.snapshot(self.other, "Rename settings")
+        status, output = self.invoke()
+        self.assertEqual(status, 1)
+        self.assertIn("Shared/settings.txt", output)
+        self.assertIn("Shared/renamed.txt", output)
+
+    def test_shared_diff_and_issue_in_one_run(self):
+        self.write("Shared/settings.txt", "different")
+        sha = self.code_change()
+        self.assertEqual(self.invoke()[0], 1)
+        self.assertIn(sha, self.gh.issues[0]["body"])
+
+    def test_empty_shared_list(self):
+        (self.app / "shared.txt").write_text("# No paths\n\n")
+        status, output = self.invoke()
+        self.assertEqual(status, 1)
+        self.assertIn("is empty", output)
+
+    def test_malformed_seen_commit(self):
+        (self.app / "seen.txt").write_text("HEAD\n")
+        self.snapshot(self.app, "Record bad pin")
+        with self.assertRaisesRegex(ValueError, "full commit ID"):
+            self.invoke(seen="seen.txt")
+        self.assertEqual(self.gh.calls, [])
+
+    def test_oldest_issue_is_used(self):
+        self.code_change()
+        self.gh.issues = [dict(number=n, open=True, title="Old", body="Old") for n in (1, 2)]
+        self.invoke()
+        self.assertIn("Change code", self.gh.issues[0]["body"])
+        self.assertEqual(self.gh.issues[1]["body"], "Old")
+        self.assertEqual(len(self.gh.issues), 2)
+
+    def test_issue_lists_at_most_100_commits(self):
+        commits = [f"{number:040x}\t2026-12-28\tChange {number}" for number in range(102)]
+        update_issue(self.gh, "example/caller", "example/other", commits)
+        body = self.gh.issues[0]["body"]
+        self.assertEqual(body.count("\n- ["), 100)
+        self.assertTrue(body.endswith("and 2 more"))
+
+    def test_failed_command_propagates(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            run("git", "rev-parse", "--verify", "--quiet", "missing")
+        with patch.object(self, "gh", side_effect=subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.invoke()
+
+
+if __name__ == "__main__":
+    unittest.main()

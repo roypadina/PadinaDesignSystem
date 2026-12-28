@@ -1,0 +1,49 @@
+name: Twin
+
+on:
+  workflow_call:
+    inputs:
+      repo:
+        required: true
+        type: string
+      seen:
+        required: true
+        type: string
+      code:
+        required: true
+        type: string
+      shared:
+        type: string
+
+jobs:
+  twin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: twin-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}  # a run started again later must not bring back old news
+          path: app
+          submodules: false
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: twin
+          persist-credentials: false
+      - name: Check the twin
+        working-directory: app
+        env:
+          TWIN_REPO: ${{ inputs.repo }}
+          TWIN_SEEN: ${{ inputs.seen }}
+          TWIN_CODE: ${{ inputs.code }}
+          TWIN_SHARED: ${{ inputs.shared }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ../twin/Scripts/twin.py

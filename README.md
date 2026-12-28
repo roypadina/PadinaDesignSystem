@@ -138,6 +138,8 @@ swift run Gallery build/gallery
 
 The same look for WPF apps: [windows/](windows/README.md).
 
+Use the [twin check](docs/twin.md) to track changes between a Mac app and its Windows twin.
+
 ## Versions
 
 Apps pin an exact version. A release counts as **breaking** when an app has to change its code, or when any part looks different: another colour, size, spacing or wording. Before 1.0 a breaking release raises the middle number (0.1 to 0.2) and any other release the last one (0.1.0 to 0.1.1). The changelog says what to look at.

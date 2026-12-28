@@ -22,6 +22,9 @@ jobs:
       - name: Test
         run: swift test
 
+      - name: Test the twin check
+        run: python3 Scripts/test-twin.py
+
       - name: Gallery
         run: swift run Gallery "$RUNNER_TEMP/gallery"
 
