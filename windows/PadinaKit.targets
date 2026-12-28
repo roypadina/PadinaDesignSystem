@@ -1,0 +1,9 @@
+<Project>
+  <!-- An app imports this file. The values are fixed when it is built, never read from a setting:
+       a released program cannot be pointed at another feed. Empty = the part is off (a build from source). -->
+  <ItemGroup>
+    <AssemblyMetadata Include="KitUpdateFeed" Value="$(KitUpdateFeed)" />
+    <AssemblyMetadata Include="KitUpdateKey" Value="$(KitUpdateKey)" />
+    <AssemblyMetadata Include="KitFeedbackEndpoint" Value="$(KitFeedbackEndpoint)" />
+  </ItemGroup>
+</Project>

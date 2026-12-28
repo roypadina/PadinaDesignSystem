@@ -4,6 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Windows: `windows/PadinaKit`, the parts that Windows apps share besides the look. So far the base: who the app is, a small store, one running copy, start at sign-in. A sample app in `windows/KitSample`. Nothing changes for Mac apps.
+
 ## [0.2.0] - 2026-12-28
 
 Breaking by the README's rule: pop-ups with long titles look different.

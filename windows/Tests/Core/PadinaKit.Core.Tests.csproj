@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UseWPF>false</UseWPF>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PadinaKit.Tests</RootNamespace>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <Using Include="Xunit" />
+    <ProjectReference Include="..\..\PadinaKit.Core\PadinaKit.Core.csproj" />
+  </ItemGroup>
+  <!-- As an app does it: KitAppTests reads these values back. -->
+  <PropertyGroup>
+    <Version>3.2.1</Version>
+    <KitUpdateFeed>https://example.com/appcast.xml</KitUpdateFeed>
+    <KitUpdateKey></KitUpdateKey>
+    <KitFeedbackEndpoint></KitFeedbackEndpoint>
+  </PropertyGroup>
+  <Import Project="..\..\PadinaKit.targets" />
+</Project>

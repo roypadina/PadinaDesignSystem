@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The program that stays open through an update, as a command line in a terminal does. One file, or it would load new parts into an old program. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UseWPF>false</UseWPF>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>kitsample-tool</AssemblyName>
+    <RootNamespace>KitSample.Tool</RootNamespace>
+  </PropertyGroup>
+</Project>

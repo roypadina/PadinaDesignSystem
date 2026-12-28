@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What the parts decide and store, without windows: runs and is tested on macOS too. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UseWPF>false</UseWPF>
+    <RootNamespace>PadinaKit</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="PadinaKit.Core.Tests" />
+    <InternalsVisibleTo Include="PadinaKit" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windows of the parts, in the shared look, and what only Windows has. -->
+  <PropertyGroup>
+    <RootNamespace>PadinaKit</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PadinaKit.Core\PadinaKit.Core.csproj" />
+    <ProjectReference Include="..\PadinaDesign\PadinaDesign.csproj" />
+    <InternalsVisibleTo Include="PadinaKit.Windows.Tests" />
+  </ItemGroup>
+</Project>

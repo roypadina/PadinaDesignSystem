@@ -1,0 +1,43 @@
+name: Windows kit
+
+# windows/PadinaKit: what the Windows apps share besides the look. The sample app shows that the parts work on a real Windows.
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows-kit.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows-kit.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Kit tests
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      TESTINGPLATFORM_TELEMETRY_OPTOUT: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Tests/Core
+      - run: dotnet build Tests/Windows
+      - run: Tests/Core/bin/Debug/net10.0/PadinaKit.Core.Tests.exe
+      - if: ${{ !cancelled() }}
+        run: Tests/Windows/bin/Debug/net10.0-windows/PadinaKit.Windows.Tests.exe
+      - if: ${{ !cancelled() }}
+        run: |
+          dotnet build KitSample/App
+          dotnet build KitSample/Tool

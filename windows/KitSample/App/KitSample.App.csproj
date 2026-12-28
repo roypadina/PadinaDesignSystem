@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A small app that uses every part of the kit. It proves the updater and the setup before a real app has them. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>KitSample</AssemblyName>
+    <RootNamespace>KitSample</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>..\..\Gallery\app.manifest</ApplicationManifest>
+    <!-- CI: a version that changes its settings file and then ends with an error, to see the old one come back. -->
+    <DefineConstants Condition="'$(SampleBroken)' == 'true'">$(DefineConstants);BROKEN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <ProjectReference Include="..\..\PadinaKit\PadinaKit.csproj" />
+  </ItemGroup>
+  <Import Project="..\..\PadinaKit.targets" />
+</Project>
