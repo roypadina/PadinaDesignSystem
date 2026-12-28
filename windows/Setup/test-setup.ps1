@@ -292,7 +292,7 @@ function Test-RunningApp {
     $log = Get-Content -LiteralPath (Join-Path $logs '06-opened.log') -Raw
     $published = @(Get-ChildItem -LiteralPath (Join-Path $Out 'publish 1.0.2') -Recurse -Force -File | ForEach-Object {
         [IO.Path]::GetRelativePath((Join-Path $Out 'publish 1.0.2'), $_.FullName) } | Sort-Object)
-    $installed = @([regex]::Matches($log, '(?m)Dest filename: (.+?)\r?$') | ForEach-Object {
+    $installed = @([regex]::Matches($log, '(?m)Dest filename: (?:\\\\\?\\)?(.+?)\r?$') | ForEach-Object {
         [IO.Path]::GetRelativePath($install, $_.Groups[1].Value) } | Where-Object { $_ -notlike 'unins000.*' })
     Assert-That ($installed[0] -ceq 'version files\only 1.0.2.txt') "The first folder was not installed first, but $($installed[0])."
     Assert-That ((($installed | Sort-Object) -join "`n") -ceq ($published -join "`n")) 'With a first folder, not every file was installed exactly once.'
