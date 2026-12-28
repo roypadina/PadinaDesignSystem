@@ -363,11 +363,12 @@ public struct PDNoticeView: View {
             HStack(spacing: 7) {
                 SourceTag()
                 SourceTag.dot(13)
-                Text(Image(systemName: content.symbol)).foregroundStyle(theme.tone(content.role).ink).accessibilityHidden(true)
-                Text(verbatim: content.state).font(PDType.rowTitle).foregroundStyle(theme.ink)
+                Text(Image(systemName: content.symbol)).foregroundStyle(theme.tone(content.role).ink).fixedSize().accessibilityHidden(true)
+                // The block's title: a second line fits the header, and it keeps its words before the detail does.
+                Text(verbatim: content.state).font(PDType.rowTitle).foregroundStyle(theme.ink).lineLimit(2).layoutPriority(1)
                 if let detail = content.stateDetail { Text(verbatim: "· " + detail).foregroundStyle(theme.secondaryInk) }
                 Spacer(minLength: 4)
-                button(closeAllAction(rows), plain: false)
+                button(closeAllAction(rows), plain: false).fixedSize()
             }
             .font(PDType.meta).lineLimit(1)
             .frame(height: PDNoticeLayout.header)
@@ -586,14 +587,14 @@ public struct PDNoticeView: View {
                     EmptyView()
                 } else if let code = c.code {
                     (Text(Image(systemName: code.symbol)) + Text(verbatim: " " + code.text))
-                        .font(PDType.code).foregroundStyle(theme.secondaryInk)
+                        .font(PDType.code).foregroundStyle(theme.secondaryInk).truncationMode(.middle)
                         .pdNoticeTip(c.copy == nil ? code.text : "\(code.text), click to copy", floats: floats, pointer: false).accessibilityLabel("\(c.codeLabel) \(code.text)")
                         .pdCopy(code.text, c.copy, hint: "Copy")
                 } else if let sub = c.subtitle {
                     Text(verbatim: sub).font(PDType.meta).foregroundStyle(theme.secondaryInk)
                 }
             }
-            .lineLimit(metaLines).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+            .lineLimit(metaLines).fixedSize(horizontal: false, vertical: true)
         }
     }
 
