@@ -9,7 +9,8 @@ if (args is not ["stay", var file])
 }
 for (var beat = 0; !File.Exists(file + ".stop"); beat++)
 {
-    File.WriteAllText(file, $"{version} {Environment.ProcessId} {beat}");
+    try { File.WriteAllText(file, $"{version} {Environment.ProcessId} {beat}"); }
+    catch (IOException) { }  // the test is reading it: the next beat gets through
     Thread.Sleep(250);
 }
 File.AppendAllText(file, " ended by itself");
