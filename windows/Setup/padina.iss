@@ -854,7 +854,10 @@ var
   Params: string;
   Code: Integer;
 begin
-  if UpdateMode then Params := '--update-failed {#AppVersion}';
+  if UpdateMode then begin
+    Params := '--update-failed {#AppVersion}';
+    if Argument('BACKGROUND') = '1' then Params := Params + ' --background';
+  end;
   if not IsUninstaller then StartApp(Params)
   else if not Exec(ExePath, Params, InstallDir, SW_SHOWNORMAL, ewNoWait, Code) then
     RaiseException('Cannot restart {#PascalText(AppName)}.');

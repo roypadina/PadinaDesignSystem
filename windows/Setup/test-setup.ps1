@@ -247,12 +247,12 @@ function Test-LockedFile {
     $settingsBefore = File-Hash $settings
     $lock = [IO.File]::Open($path, 'Open', 'Read', 'None')
     try {
-        Assert-That ((Invoke-Update '1.0.2' '06-locked') -eq 7) 'The locked file did not stop setup during preparation.'
+        Assert-That ((Invoke-Update '1.0.2' '06-locked' '/BACKGROUND=1') -eq 7) 'The locked file did not stop setup during preparation.'
     } finally {
         $lock.Dispose()
     }
     Assert-That ((Get-Content -LiteralPath (Join-Path $logs '06-locked.log') -Raw) -match '(?m)Moved "') 'No file was moved before the locked file failed.'
-    Wait-App '1.0.1' '--update-failed 1.0.2'
+    Wait-App '1.0.1' '--update-failed 1.0.2 --background'
     Assert-That ((Program-Hashes $install) -ceq $hashes) 'The file move failure did not restore the whole program.'
     Assert-That ((File-Hash $settings) -eq $settingsBefore) 'The file move failure changed settings.'
     Check-Registration '1.0.1'
