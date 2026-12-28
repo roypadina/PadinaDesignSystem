@@ -43,7 +43,7 @@ static async Task Serve(int port, string key, string slug, string version, strin
                 new XAttribute(sparkle + "edSignature", Sign(File.ReadAllBytes(setup))))))).ToString());
     var signature = Encoding.UTF8.GetBytes(Sign(feed));
     using var requests = new StreamWriter(log) { AutoFlush = true };
-    var listener = new TcpListener(IPAddress.Loopback, port);
+    using var listener = new TcpListener(IPAddress.Loopback, port);
     listener.Start();
     Console.WriteLine("Ready");
     var stdin = Console.OpenStandardInput().CopyToAsync(Stream.Null);
@@ -55,7 +55,7 @@ static async Task Serve(int port, string key, string slug, string version, strin
     finally
     {
         await stop.CancelAsync();
-        listener.Stop();
+        // The listener closes after the loop: the loop may be about to accept.
         try { await serving; }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
     }
