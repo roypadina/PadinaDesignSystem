@@ -186,7 +186,7 @@ struct NoticeQuote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if context, let context = content.context {
-                Text(verbatim: context + ":").font(PDType.meta).foregroundStyle(theme.ink).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: context + ":").font(PDType.meta).foregroundStyle(theme.ink).lineLimit(PDNoticeLayout.openLines).fixedSize(horizontal: false, vertical: true)
             }
             if let detail = content.quote, !detail.isEmpty, lines > 0, context || detail != content.headline {
                 Text(highlighted(detail)).font(PDType.meta).foregroundStyle(theme.ink).lineLimit(lines)
@@ -198,11 +198,11 @@ struct NoticeQuote: View {
             }
             if let next = content.next {
                 (Text("Next: ").fontWeight(.semibold) + Text(verbatim: next)).font(PDType.meta).foregroundStyle(theme.ink)
-                    .lineLimit(1).padding(.top, 1)
+                    .lineLimit(PDNoticeLayout.openLines).fixedSize(horizontal: false, vertical: true).padding(.top, 1)
             }
             if !content.others.isEmpty {
                 Text(verbatim: "+\(content.others.count) more: " + content.others.joined(separator: " · "))
-                    .font(PDType.small).foregroundStyle(theme.secondaryInk).lineLimit(1).padding(.top, 2)
+                    .font(PDType.small).foregroundStyle(theme.secondaryInk).lineLimit(PDNoticeLayout.openLines).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
             }
             if !content.pills.isEmpty {
                 HStack(spacing: 5) { ForEach(content.pills, id: \.text) { PDPill($0.text, symbol: $0.symbol, role: .quiet) } }.padding(.top, 3)

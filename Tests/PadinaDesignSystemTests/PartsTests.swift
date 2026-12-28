@@ -129,23 +129,85 @@ import XCTest
         XCTAssertEqual(L.shown([200, 200, 200], room: 36 + 2 * 200 + 44), 2, "only what fits")
         XCTAssertEqual(L.shown([200, 200], room: 10), 1, "at least one row")
         XCTAssertEqual(PDNoticeStyle.group.expandedHeight, L.maxHeight)
-        // Open: the title's lines, who said it where, the quote's lines (≤ 5), "+N more", the buttons.
+        // Open: the title's lines, who said it where, the quote's lines, "+N more", the buttons.
         var row = PDNotice("Question", role: .turn, symbol: "questionmark.bubble")
         (row.title, row.quote) = ("Short", "One line")
-        XCTAssertEqual(L.openHeight(row), 143, "72 + 15 + 12 around the quote + 8 + 26 + 10")
+        XCTAssertEqual(L.openHeight(row), 109, "72 + 15 + 12 around the quote + 10; no buttons, no room for them")
         row.context = "Sam wrote in Messages"
         row.others = ["Delivered"]
-        row.title = String(repeating: "A long title of a message ", count: 4)
+        row.title = String(repeating: "A long title of a message ", count: 7)
         row.quote = String(repeating: "word ", count: 300)
-        XCTAssertEqual(L.titleLines(row), 2)
-        XCTAssertEqual(L.quoteLines(row), 5, "the quote stops at 5 lines")
-        XCTAssertEqual(L.openHeight(row), 257, "72 + 17 + 18 + 5 × 15 + 12 + 19 + 8 + 26 + 10")
+        XCTAssertEqual(L.titleLines(row, open: false), 2, "closed, two lines at most")
+        XCTAssertGreaterThan(L.titleLines(row), 2, "open, all of it")
+        XCTAssertEqual(L.quoteLines(row), L.maxQuoteLines, "only a runaway quote is cut")
+        row.quoteLines = 0
+        XCTAssertEqual(L.quoteLines(row), 0, "0 hides it")
+        row.quoteLines = 3
+        let open = L.openHeight(row)
         row.code = .init("QB-204417", symbol: "number")
-        XCTAssertEqual(L.openHeight(row), 273, "and the code, open rows only")
-        XCTAssertEqual(L.top(row, open: false), L.row)
+        XCTAssertEqual(L.openHeight(row), open + L.codeLine, "and the code, open rows only")
+        XCTAssertEqual(L.top(row, open: false), L.row + L.titleLine, "the closed row grows for the title's second line")
         XCTAssertEqual(L.lines(nil, font: .systemFont(ofSize: 12), width: 300, max: 5), 0)
         XCTAssertNil(L.cut("Short", shown: 1, width: L.titleWidth))
         XCTAssertEqual(L.cut(row.title!, shown: 1, width: L.titleWidth), row.title, "a cut title says itself in a tooltip")
+    }
+
+    /// The chevron is there only when opening adds something; a row without more is never open.
+    func test_hasMore() {
+        typealias L = PDNoticeLayout
+        var row = PDNotice("Backed up", role: .done, symbol: "checkmark")
+        row.title = "Notes"
+        row.close = PDNoticeAction("Close", tip: "x", run: {})
+        XCTAssertFalse(L.hasMore(row, compact: false))
+        XCTAssertFalse(PDNoticeBlock(always: true).isOpen(row), "nothing to open, even with every row open")
+        row.primary = PDNoticeAction("Commit", prominent: true, tip: "x", short: "Commit", run: {})
+        XCTAssertFalse(L.hasMore(row, compact: false), "the closed row has that button already")
+        row.primary?.short = nil
+        XCTAssertTrue(L.hasMore(row, compact: false), "a button the closed row does not show")
+        row.primary = nil
+        row.place = "Print shop"
+        XCTAssertFalse(L.hasMore(row, compact: false))
+        XCTAssertTrue(L.hasMore(row, compact: true), "a compact closed row has no place")
+        row.place = nil
+        row.quote = "One line"
+        XCTAssertTrue(L.hasMore(row, compact: false))
+        row.quote = nil
+        row.title = Self.long
+        XCTAssertTrue(L.hasMore(row, compact: false), "a title cut at two lines")
+        row.title = "Notes"
+        row.place = Self.long
+        XCTAssertTrue(L.hasMore(row, compact: false), "a place cut at two lines")
+    }
+
+    static let long = String(repeating: "Quarterly planning review with the design and platform teams ", count: 3)
+    static let texts = [
+        "Short", long,
+        "סקירת תכנון רבעונית עם צוותי העיצוב והפלטפורמה: החלטות, סיכונים ולוחות זמנים לרבעון הבא, כולל כל מה שנשאר פתוח",
+        "🚀 Release 2.0 — ships Friday 🎉 (please read the notes before approving anything at all today)",
+        "feature/customer-integrations-service-with-a-very-long-branch-name-that-never-breaks-anywhere",
+    ]
+
+    /// The computed row heights against what SwiftUI lays out: too low and texts overlap, too high and there is empty space.
+    func test_rowHeightsFitTheirText() {
+        typealias L = PDNoticeLayout
+        let view = PDNoticeView(Sample.group, style: .group, onDismiss: {})
+        for compact in [false, true] {
+            for text in Self.texts {
+                for open in [false, true] {
+                    var row = PDNotice("Question", role: .turn, symbol: "questionmark.bubble")
+                    (row.title, row.place, row.id) = (text, text, "1")
+                    row.close = PDNoticeAction("Close", tip: "x", run: {})
+                    let lines = open ? L.openLines : L.closedLines
+                    let column = view.itemLines(row, titleFont: PDType.rowTitle, titleLines: lines, code: open, place: !compact || open, metaLines: compact ? L.openLines : lines,
+                                                titleWidth: L.textWidth(row, open: open, compact: compact))
+                    let drawn = size(column, width: L.textWidth(row, open: open, compact: compact)).height
+                    // A regular row: 10 pt around, the 18 pt state line, 1 pt. A compact one: 7 pt around, the 22 pt top line, 2 pt.
+                    let spare = L.top(row, open: open, compact: compact) - drawn - (compact ? 38 : 39)
+                    XCTAssertGreaterThanOrEqual(spare, compact && open ? -6 : -1, "cut: compact \(compact) open \(open) \(text.prefix(20))")
+                    XCTAssertLessThanOrEqual(spare, 12, "empty space: compact \(compact) open \(open) \(text.prefix(20))")
+                }
+            }
+        }
     }
 
     /// Buttons that a menu beside them has too go first; then the rest takes a second line. The main one stays whole.
