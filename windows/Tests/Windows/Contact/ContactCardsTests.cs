@@ -1,7 +1,21 @@
+using System.Globalization;
+
 namespace PadinaKit.Tests;
 
 public sealed class ContactCardsTests
 {
+    [Theory]
+    [InlineData("en-US", "Dec 29, 2026")]
+    [InlineData("en-GB", "29 Dec 2026")]
+    [InlineData("sv-SE", "2026 dec. 29")]
+    public void TheReceiptWritesDatesInThePcsOrder(string culture, string expected)
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+        try { Assert.Equal(expected, SupportReceipt.Date(new DateTimeOffset(new DateTime(2026, 12, 29, 12, 0, 0)))); }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
     [Fact]
     public void VisibleCardsOfferTheTrayHeadingAndActionsInOrder()
     {

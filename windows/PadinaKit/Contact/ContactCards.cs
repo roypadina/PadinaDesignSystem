@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -10,7 +11,17 @@ using static PadinaDesign.PD;
 namespace PadinaKit;
 
 /// <summary>The receipt copy and rows that describe the app's work.</summary>
-public sealed record SupportReceipt(string Headline, IReadOnlyList<(string Label, string Value)> Lines, string Pitch, string QuietNote);
+public sealed record SupportReceipt(string Headline, IReadOnlyList<(string Label, string Value)> Lines, string Pitch, string QuietNote)
+{
+    /// <summary>"Dec 29, 2026" or "29 Dec 2026", in the order the PC writes dates: for the paper's date and a "since" in the headline.</summary>
+    public static string Date(DateTimeOffset date)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        var order = culture.DateTimeFormat.ShortDatePattern;
+        var (day, month, year) = (order.IndexOf('d'), order.IndexOf('M'), order.IndexOf('y'));
+        return date.ToLocalTime().ToString(year < Math.Min(day, month) ? "yyyy MMM d" : month < day ? "MMM d, yyyy" : "d MMM yyyy", culture);
+    }
+}
 
 /// <summary>Presents and records the two nonactivating contact cards and their tray commands.</summary>
 public sealed class ContactCards
@@ -222,10 +233,10 @@ public sealed class ContactCards
                 0 => "Latest update: today", 1 => "Latest update: yesterday", _ => $"Latest update: {days} days ago"
             }, PDFont.Caption, PDColor.SecondaryInk) : null);
         return Surface(V(10, Fill(words, left: AppIcon(36).Margin(0, 0, 12)),
-            Pair(new PDButton("🐞  Report a Bug", () => answer(FeedbackAnswer.ReportBug), "Open a bug report",
-                    PDButtonKind.Filled, small: true).Named("Report a Bug"),
-                new PDButton("✨  Request a Feature", () => answer(FeedbackAnswer.RequestFeature), "Open a feature request",
-                    PDButtonKind.Filled, small: true).Named("Request a Feature")),
+            Pair(new PDButton("Report a Bug", () => answer(FeedbackAnswer.ReportBug), "Open a bug report",
+                    PDButtonKind.Filled, small: true, glyph: "\uEBE8"),
+                new PDButton("Request a Feature", () => answer(FeedbackAnswer.RequestFeature), "Open a feature request",
+                    PDButtonKind.Filled, small: true, glyph: "\uEA80")),
             Pair(new PDButton("Not Now", () => answer(FeedbackAnswer.NotNow), "Dismiss this feedback card", small: true),
                 new PDButton("Don't Ask Again", () => answer(FeedbackAnswer.Never), "Turn off feedback prompts", small: true)),
             Text(app.FeedbackEndpoint is null ? "Opens GitHub in your browser. A GitHub account is needed."
@@ -238,7 +249,7 @@ public sealed class ContactCards
         icon.HorizontalAlignment = HorizontalAlignment.Center;
         var paper = V(4, icon,
             Center(Said($"{app.Name.ToUpperInvariant()} ★ RECEIPT", PDFont.Code with { Weight = FontWeights.Bold }, PaperInk, wrap: true)).Heading(1),
-            Center(Text(date.ToLocalTime().ToString("d"), PDFont.Code, PaperMuted, wrap: true)).Margin(0, 0, 0, 5));
+            Center(Text(SupportReceipt.Date(date), PDFont.Code, PaperMuted, wrap: true)).Margin(0, 0, 0, 5));
         foreach (var (label, value) in receipt.Lines) paper.Children.Add(ReceiptRow(label, value));
         paper.Children.Add(Hairline().Color(Border.BackgroundProperty, PaperMuted).Margin(0, 2, 0, 2));
         paper.Children.Add(ReceiptRow("TIP?", "☕ optional", tip: true));
