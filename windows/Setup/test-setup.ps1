@@ -148,7 +148,26 @@ function Check-Machine {
     [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey("Software\$(Split-Path -Leaf $probe)")
 }
 
+# Folders of the user's own: one named like a backup, one a renamed copy of a backup, mark included.
+$ownFolders = @("$install.old-1.0.0-202612280000000001", "$install.old-manual")
+
+function New-OwnFolders {
+    foreach ($folder in $ownFolders) {
+        [void][IO.Directory]::CreateDirectory($folder)
+        [IO.File]::WriteAllText((Join-Path $folder 'mine.txt'), 'mine')
+    }
+    [IO.File]::WriteAllText((Join-Path $ownFolders[1] 'padina-setup.backup'), '202612280000000001')
+}
+
+function Remove-OwnFolders {
+    foreach ($folder in $ownFolders) {
+        Assert-That (Test-Path -LiteralPath (Join-Path $folder 'mine.txt')) "Setup emptied a folder of the user's own: $folder"
+        [IO.Directory]::Delete($folder, $true)
+    }
+}
+
 function Test-FreshInstall {
+    New-OwnFolders
     Assert-That ((Wait-Setup (Start-Setup '1.0.0' '01-fresh')) -eq 0) 'Fresh setup failed.'
     Check-PublishedFiles '1.0.0'
     Check-Registration '1.0.0'
@@ -285,7 +304,7 @@ function Test-UninstallKeepsData {
     Invoke-Uninstall '08-uninstall-keep'
     Check-Tool
     Assert-That ((File-Hash $settings) -eq $settingsBefore) 'Silent uninstall did not preserve settings.'
-    $old = @(Get-ChildItem -Path "$install.old-*" -Directory)
+    $old = @(Get-ChildItem -Path "$install.old-*" -Directory | Where-Object { $_.FullName -notin $ownFolders })
     $runningBackup = @($old | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'program\kitsample-tool.exe') })
     Assert-That ($runningBackup.Count -eq 1) 'The old folder holding the live tool was not found.'
     $outside = Join-Path $Out 'outside the cleanup folder'
@@ -317,6 +336,8 @@ function Test-UninstallDeletesData {
     Assert-That (-not (Test-Path -LiteralPath $usage)) 'A setup whose program sends nothing recorded a choice about usage data.'
     Invoke-Uninstall '08-uninstall-delete' '/DELETEDATA=1'
     Assert-That (-not (Test-Path -LiteralPath $data)) 'Uninstall with /DELETEDATA=1 left data behind.'
+    Assert-That (@(Get-ChildItem -Path "$install.old-*" -Directory | Where-Object { $_.FullName -notin $ownFolders }).Count -eq 0) 'The last uninstall left a backup.'
+    Remove-OwnFolders
 }
 
 try {

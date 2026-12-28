@@ -81,6 +81,7 @@ const
   UninstallRoot = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
   UninstallKey = UninstallRoot + '{#AppId}_is1';
   RunOnceKey = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';
+  BackupMark = 'padina-setup.backup'; { In every backup folder: the number at the end of the folder's name. }
   RepeatName = '!{#PascalText(AppSlug)}-setup';
   TransactionMutex = 'Global\PadinaSetup-{#PascalText(AppSlug)}-transaction';
   FileNotFound = 2;
@@ -543,6 +544,40 @@ begin
   if not Result then Log('Could not remove "' + Path + '".');
 end;
 
+{ A folder of the user's own can have a name like a backup's, or be a copy of one. Only what setup made itself may go. }
+function IsBackup(Entry: TFindRec): Boolean;
+var
+  Prefix, Ending: string;
+  Number: AnsiString;
+begin
+  Prefix := ExtractFileName(InstallDir) + '.old-';
+  Result := (Entry.Attributes and DirectoryAttribute <> 0) and (Entry.Attributes and ReparseAttribute = 0) and
+    SamePath(Copy(Entry.Name, 1, Length(Prefix)), Prefix) and
+    LoadStringFromFile(ExtractFileDir(InstallDir) + '\' + Entry.Name + '\' + BackupMark, Number) and (Number <> '');
+  if not Result then Exit;
+  Ending := '-' + String(Number);
+  Result := Copy(Entry.Name, Length(Entry.Name) - Length(Ending) + 1, Length(Ending)) = Ending;
+end;
+
+{ The mark goes last: what cannot be removed now is still known as a backup later. }
+function RemoveBackup(Path: string): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := True;
+  if FindFirst(Path + '\*', Entry) then begin
+    try
+      repeat
+        if (Entry.Name <> '.') and (Entry.Name <> '..') and (Entry.Name <> BackupMark) then
+          if not RemoveTree(Path + '\' + Entry.Name) then Result := False;
+      until not FindNext(Entry);
+    finally
+      FindClose(Entry);
+    end;
+  end;
+  if Result then Result := RemoveTree(Path);
+end;
+
 procedure MakeBackup(Version: string);
 var
   I: Integer;
@@ -556,7 +591,8 @@ begin
     Backup := InstallDir + '.old-' + Version + '-' + BackupNumber;
   until Attributes(Backup) = InvalidAttributes;
   RequireDirectory(Backup);
-  if not SaveStringToFile(Backup + '\restore.pending', '', False) then
+  if not SaveStringToFile(Backup + '\' + BackupMark, BackupNumber, False) or
+     not SaveStringToFile(Backup + '\restore.pending', '', False) then
     RaiseException('Cannot mark the backup folder.');
   Moved := TStringList.Create;
   Log('Backup folder: "' + Backup + '".');
@@ -771,7 +807,7 @@ begin
   try
     CheckPath(Backup);
     if FileExists(Backup + '\restore.pending') then DeleteFile(Backup + '\restore.pending');
-    RemoveTree(Backup);
+    RemoveBackup(Backup);
   except
     Log('Cannot clean up "' + Backup + '". ' + GetExceptionMessage);
   end;
@@ -880,29 +916,20 @@ end;
 { Unfinished: also the backups of a setup that was cut off. Only when nobody needs them any more. }
 function CleanOldFolders(AtSignIn, Unfinished: Boolean): Boolean;
 var
-  Prefix, Path: string;
+  Path: string;
   Entry: TFindRec;
 begin
   Result := True;
-  Prefix := InstallDir + '.old-';
-  if not FindFirst(Prefix + '*', Entry) then Exit;
+  if not FindFirst(InstallDir + '.old-*', Entry) then Exit;
   try
     repeat
-      if (Entry.Attributes and DirectoryAttribute <> 0) and
-         SamePath(Copy(Entry.Name, 1, Length(ExtractFileName(Prefix))), ExtractFileName(Prefix)) then begin
+      if IsBackup(Entry) then begin
         Path := ExtractFileDir(InstallDir) + '\' + Entry.Name;
-        if Entry.Attributes and ReparseAttribute <> 0 then begin
-          if not RemoveTree(Path) then begin
-            Result := False;
-            UnqueuedFiles := True;
-          end;
-          Continue;
-        end;
         if FileExists(Path + '\restore.pending') then begin
           if not Unfinished then Continue;
           DeleteFile(Path + '\restore.pending');
         end;
-        if not RemoveTree(Path) then begin
+        if not RemoveBackup(Path) then begin
           Result := False;
           if AtSignIn and not ScheduleRemoval(Path) then UnqueuedFiles := True;
         end;
@@ -922,7 +949,7 @@ begin
   if not FindFirst(InstallDir + '.old-*', Entry) then Exit;
   try
     repeat
-      if FileExists(ExtractFileDir(InstallDir) + '\' + Entry.Name + '\restore.pending') then Result := True;
+      if IsBackup(Entry) and FileExists(ExtractFileDir(InstallDir) + '\' + Entry.Name + '\restore.pending') then Result := True;
     until Result or not FindNext(Entry);
   finally
     FindClose(Entry);
@@ -1197,7 +1224,8 @@ begin
         RaiseException('{#PascalText(AppName)} is still open. Close it and try uninstalling again.');
       DeleteData := Argument('DELETEDATA') = '1';
       if not DeleteData and not UninstallSilent then
-        DeleteData := MsgBox('Also delete the settings and the history?', mbConfirmation,
+        DeleteData := MsgBox('Also delete everything {#PascalText(AppName)} has saved on this PC?' + #13#10#13#10 +
+          'This includes settings, history, and any saved accounts, sign-ins and keys. It cannot be undone.', mbConfirmation,
           MB_YESNO or MB_DEFBUTTON2) = IDYES;
       if ExistingApp then begin
         MakeBackup(InstalledVersion);
@@ -1233,7 +1261,7 @@ begin
     if not RemoveTree(InstallDir) then
       SuppressibleMsgBox('The program folder is still in use.', mbInformation, MB_OK, IDOK);
     if DeleteData and not RemoveTree(DataPath) then
-      SuppressibleMsgBox('Some settings or history files could not be removed.', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox('Some of the saved data could not be removed.', mbError, MB_OK, IDOK);
     Log('Padina uninstall finished.');
   end;
 end;
