@@ -5,7 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- Windows: `windows/PadinaKit`, the parts that Windows apps share besides the look. So far the base: who the app is, a small store, one running copy, start at sign-in. A sample app in `windows/KitSample`. Nothing changes for Mac apps.
+- Windows: `windows/PadinaKit`, the parts that Windows apps share besides the look. Signed updates that wait while the app works, a setup that brings the old version back when the new one does not start, a guide with What's New, bug reports, anonymous usage data with a switch, and the base under them. How to use it: [windows/KIT.md](windows/KIT.md). A sample app is in `windows/KitSample`. Nothing changes for Mac apps.
 
 ## [0.2.0] - 2026-12-28
 

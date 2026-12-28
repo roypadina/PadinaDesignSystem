@@ -48,6 +48,8 @@ A WPF library (.NET 10, no packages) with the parts of this package for Windows:
 
 Parts are plain WPF elements made in code. Colours are resources (`PDColor`), so what an app draws itself follows light and dark too: `Text("Hi", PDFont.Body)`, `element.Color(Border.BackgroundProperty, PDColor.Soft)`.
 
+Updates, a setup, a guide, reports: **[KIT.md](KIT.md)**, the other half that tray apps share.
+
 ## Good to know
 
 - **Fill again, do not rebuild.** `PDRows`, `PDList`, `PDTable`, `PDSidebar` and `PDChips` have `Set(…)`: it keeps what is chosen, open and in view. Rows need a `Key` or an id. Keep functions like `Control` and `Sign` in a field, a new one makes the row again.

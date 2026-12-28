@@ -1,0 +1,94 @@
+# What a Windows app needs besides its look
+
+`PadinaKit` holds the parts that every tray app would otherwise build again: updates, setup, guide, reports and usage data. An app pins it with the look, as the same submodule. [KitSample](KitSample/App/Program.cs) uses every part in one small app: start by copying from it.
+
+| Part | For | Start here |
+|---|---|---|
+| Base | Who the app is, a small store, one running copy, start at sign-in | `KitApp`, `KitStore`, `SingleInstance`, `SignInStart` |
+| Updates | Daily check, download, "not now" while the app works, handing over to the setup | `Updater`, `UpdateWindow`, `UpdateMenu`, `UpdateSettings` |
+| Setup | Install, update with a way back, uninstall | [Setup/padina.iss](Setup/padina.iss) |
+| Guide | A tour, and What's New after an update | `Guide`, `GuideApp`, `GuidePage` |
+| Contact | Bug reports without an account, contact cards, anonymous usage data with a switch | `ReportWindow`, `ContactCards`, `UsageData`, `UsageSettings` |
+
+`PadinaKit.Core` has the rules and no windows. Its tests run on a Mac too.
+
+## Build it in
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="..\..\external\PadinaDesignSystem\windows\PadinaKit\PadinaKit.csproj" />
+</ItemGroup>
+<Import Project="..\..\external\PadinaDesignSystem\windows\PadinaKit.targets" />
+```
+
+Three build properties, fixed in the program: no setting can point a released app somewhere else. Empty means that the part is off, which is right for a build from source.
+
+| Property | Value |
+|---|---|
+| `KitUpdateFeed` | Address of `appcast.xml` |
+| `KitUpdateKey` | The public Ed25519 key, base64 |
+| `KitFeedbackEndpoint` | Address of the report and usage relay |
+
+## Updates
+
+The app says whether it can stop:
+
+```csharp
+var updater = new Updater(kit, store, UpdateWindow.Host(app,
+    busyWith: () => upload.Running ? "a file is being sent" : null,
+    finishWork: stop => queue.SaveAsync(stop)));
+var window = new UpdateWindow(updater);
+_ = updater.ApplyOutcome(UpdateOutcome.From(args));   // before Start: a version that failed does not install itself again
+updater.Start();
+```
+
+- `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. "Install Now" is still there, with a warning.
+- `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
+- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes.
+
+**What is refused:** a feed without a valid signature, a feed of another app (each item says `kit:app="<slug>"`), a setup outside `<repo>/releases/download/`, a setup whose signature or size is wrong, and a version that is not higher.
+
+**The feed** is a Sparkle appcast. Next to `appcast.xml` stands `appcast.xml.signature`, the base64 Ed25519 signature of the whole file:
+
+```xml
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:kit="https://padina.dev/kit">
+  <channel>
+    <item kit:app="harbor">
+      <description><![CDATA[Plain text for the update window.]]></description>
+      <enclosure url="https://github.com/you/harbor/releases/download/v1.2.0/Harbor-Setup.exe"
+                 length="71234567" sparkle:version="1.2.0" sparkle:edSignature="…" />
+    </item>
+  </channel>
+</rss>
+```
+
+## Setup
+
+An app has a short `.iss` file: a few `#define` lines and an `#include` of the template, see [KitSample/setup.iss](KitSample/setup.iss). `Setup/build-setup.ps1` fetches the pinned Inno Setup, checks its SHA-256 and builds.
+
+- Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
+- **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
+- **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.
+- **It watches the new version start.** If that ends with an error within 30 seconds, the old program and the files in `SettingsFiles` come back. Never list a sign-in there: an old copy of one can log the user out.
+
+The app answers these:
+
+| Start with | Do |
+|---|---|
+| `--quit` | Ask the running copy to end, then end |
+| `--cleanup` | Before uninstalling: undo what the app set up outside its folder. End with 0 |
+| `--updated-from X`, `--update-failed X` | Give them to `UpdateOutcome.From` |
+| `--background` | Start without a window |
+| `--install-update` | The running copy checks and installs now. The test of a real update uses it |
+
+The first start finds `setup.json` in the data folder with the user's choice about usage data. `UsageData` reads it.
+
+Settings files must stay readable for the version before: add fields, never give an old one a new meaning.
+
+## Test it
+
+```
+dotnet run --project windows/Tests/Core        # the rules, on any system
+```
+
+The windows, the setup and a real update from one version to the next run in [CI](../.github/workflows/windows-kit.yml). Set `KIT_PICTURES` to a folder and the window tests draw every window into it, light and dark.
