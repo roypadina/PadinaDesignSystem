@@ -21,13 +21,16 @@ public sealed class KitStore
     {
         if (path is null || !File.Exists(path)) { this.path = path; return; }
         // There, but it cannot be read: only in memory then. An empty store would be saved over it.
-        if (KitFiles.ReadIfThere(path) is not { } data) return;
+        if (KitFiles.ReadIfThere(path) is not { } data) { Unreadable = true; return; }
         this.path = path;
         values = Parse(data) ?? [];
         if (values.Count > 0 || data.Length <= 4) return;
         try { File.Copy(path, path + ".unreadable", overwrite: true); }
         catch (Exception e) when (KitFiles.IsFileError(e)) { }
     }
+
+    /// <summary>The file is there and could not be read in this run: what the user chose earlier is not known.</summary>
+    internal bool Unreadable { get; }
 
     public static KitStore For(KitApp app) => new(Path.Combine(app.DataFolder, "kit.json"));
 

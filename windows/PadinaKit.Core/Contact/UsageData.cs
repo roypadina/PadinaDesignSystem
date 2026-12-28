@@ -57,6 +57,11 @@ public sealed class UsageData
         target = ContactRelay.Target(app.FeedbackEndpoint, "events");
         state = PromptStore.Load<State>(store, Key);
         if (!HasEndpoint) return;
+        if (store.Unreadable)
+        {
+            state = state with { SetupRead = true, Enabled = false };  // the user may have switched it off
+            return;
+        }
         if (!state.SetupRead)
         {
             var (setupRead, setupChoice) = ReadSetup(Path.Combine(app.DataFolder, "setup.json"));

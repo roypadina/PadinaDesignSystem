@@ -87,6 +87,28 @@ public sealed class UsageTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task AChoiceInAStoreThatCannotBeReadIsNotForgotten()
+    {
+        var folder = Directory.CreateTempSubdirectory("contact-test-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "setup.json"), """{"usageData":true}""");
+            var app = App(path: folder.FullName);
+            Usage(KitStore.For(app), app: app).Enabled = false;
+            using (File.Open(Path.Combine(folder.FullName, "kit.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                using var http = new HttpClient(new LocalHandler((_, _) => throw new InvalidOperationException("Unexpected report")));
+                var data = Usage(KitStore.For(app), http, app);
+                Assert.False(data.Enabled);
+                data.Start(Start);
+                Assert.False(await data.SendIfDueAsync(Start.AddDays(2), Start, TestContext.Current.CancellationToken));
+            }
+            Assert.False(Usage(KitStore.For(app), app: app).Enabled);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData("{")]
     [InlineData("{}")]
