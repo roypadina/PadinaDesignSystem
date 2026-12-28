@@ -16,7 +16,7 @@ $Script = (Resolve-Path -LiteralPath $Script).Path
 
 $defines = @{}
 foreach ($line in Get-Content -LiteralPath $Script) {
-    if ($line -match '^\s*#define\s+(AppName|AppSlug|AppFolder|AppExe|AppId|RepoUrl)\s+"([^"]+)"') {
+    if ($line -match '^\s*#define\s+(AppName|AppSlug|AppFolder|SetupName|AppExe|AppId|RepoUrl)\s+"([^"]+)"') {
         $defines[$Matches[1]] = $Matches[2]
     }
 }
@@ -24,7 +24,7 @@ foreach ($name in 'AppName', 'AppSlug', 'AppExe', 'AppId', 'RepoUrl') {
     Assert-That ($defines.ContainsKey($name)) "Expected a quoted #define $name in $Script."
 }
 $folder = $defines.AppFolder ?? $defines.AppSlug
-$setupName = "$folder-Setup.exe"
+$setupName = "$($defines.SetupName ?? $folder)-Setup.exe"
 $repoPath = ([uri]$defines.RepoUrl).AbsolutePath.TrimEnd('/')
 $setupPath = "$repoPath/releases/download/v1.0.1/$([uri]::EscapeDataString($setupName))"
 $install = Join-Path $env:LOCALAPPDATA "Programs\$folder"

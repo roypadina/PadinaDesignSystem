@@ -4,6 +4,10 @@
 #ifndef AppFolder
   #define AppFolder AppSlug
 #endif
+; The file is <SetupName>-Setup.exe. No spaces: GitHub changes them in the name of a download.
+#ifndef SetupName
+  #define SetupName AppFolder
+#endif
 #ifndef DataDir
   #define DataDir "{localappdata}\" + AppName
 #endif
@@ -51,7 +55,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyMemo=yes
 UsePreviousTasks=no
-OutputBaseFilename={#AppFolder}-Setup
+OutputBaseFilename={#SetupName}-Setup
 VersionInfoVersion={#FixedVersion}
 #ifdef PadinaSign
 SignTool=Padina

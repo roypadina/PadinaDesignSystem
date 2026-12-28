@@ -8,7 +8,7 @@ $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $logs = Join-Path $Out 'logs'
 [void][IO.Directory]::CreateDirectory($logs)
 $sample = Join-Path $PSScriptRoot '..\KitSample'
-$setupName = 'kit-sample-Setup.exe'
+$setupName = 'KitSample-Setup.exe'
 $programs = [Environment]::GetFolderPath('Programs')
 $install = Join-Path $env:LOCALAPPDATA 'Programs\kit-sample'
 $exe = Join-Path $install 'KitSample.exe'

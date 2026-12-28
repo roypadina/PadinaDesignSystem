@@ -71,6 +71,8 @@ updater.Start();
 
 An app has a short `.iss` file: a few `#define` lines and an `#include` of the template, see [KitSample/setup.iss](KitSample/setup.iss). `Setup/build-setup.ps1` fetches the pinned Inno Setup, checks its SHA-256 and builds.
 
+The program goes into the folder `AppFolder`, the file is called `<SetupName>-Setup.exe`. Without the two lines, both are the `AppSlug`; without `SetupName` alone, it is the `AppFolder`. A folder may have a space, the file may not: GitHub changes it in the name of a download.
+
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
 - **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.
