@@ -87,6 +87,24 @@ public sealed class UsageTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Theory, InlineData(""), InlineData("{ not json"), InlineData("\0\0\0\0\0\0")]
+    public void ADamagedStoreIsNotAYes(string text)
+    {
+        var folder = Directory.CreateTempSubdirectory("contact-test-");
+        try
+        {
+            File.WriteAllText(Path.Combine(folder.FullName, "setup.json"), """{"usageData":true}""");
+            File.WriteAllText(Path.Combine(folder.FullName, "kit.json"), text);
+            var app = App(path: folder.FullName);
+            Assert.False(Usage(KitStore.For(app), app: app).Enabled);
+            var next = Usage(KitStore.For(app), app: app);
+            Assert.False(next.Enabled);
+            next.Enabled = true;
+            Assert.True(Usage(KitStore.For(app), app: app).Enabled);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task AChoiceInAStoreThatCannotBeReadIsNotForgotten()
     {

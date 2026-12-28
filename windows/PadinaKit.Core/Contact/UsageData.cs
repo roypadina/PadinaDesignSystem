@@ -59,7 +59,7 @@ public sealed class UsageData
         if (!HasEndpoint) return;
         if (store.Unreadable)
         {
-            state = state with { SetupRead = true, Enabled = false };  // the user may have switched it off
+            Clear();  // the user may have switched it off; saved, because the next start finds a sound file
             return;
         }
         if (!state.SetupRead)
