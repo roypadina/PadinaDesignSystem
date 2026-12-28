@@ -114,6 +114,12 @@ public sealed class UpdaterTests : IAsyncLifetime
         Assert.True(http.IsSetupAddress(path));
         using var separateLoopback = new UpdateFeed(App with { UpdateFeed = new Uri("http://localhost:43123/appcast.xml") }, clock);
         Assert.True(separateLoopback.IsSetupAddress(path));
+        var real = new Uri("https://github.com/owner/harbor");
+        using var testBuild = new UpdateFeed(App with { Repo = real }, clock);
+        using var released = new UpdateFeed(App with { Repo = real, UpdateFeed = new Uri("https://github.com/owner/harbor/appcast.xml") }, clock);
+        Assert.True(testBuild.IsSetupAddress(path));
+        Assert.False(testBuild.IsSetupAddress(server.At("/other/harbor/releases/download/v2/Setup.exe")));
+        Assert.False(released.IsSetupAddress(path));
         Assert.False(https.IsSetupAddress(path));
         Assert.False(remote.IsSetupAddress(path));
     }

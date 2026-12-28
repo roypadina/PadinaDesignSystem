@@ -2,13 +2,15 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Threading;
 using PadinaDesign;
 using PadinaKit;
 
 namespace KitSample;
 
 /// <summary>
-/// KitSample.exe [--background | --quit | --cleanup] [--updated-from X | --update-failed X]. The last two come from the setup.
+/// KitSample.exe [--background | --install-update | --quit | --cleanup] [--updated-from X | --update-failed X].
+/// The last two come from the setup.
 /// </summary>
 internal static class Program
 {
@@ -28,23 +30,30 @@ internal static class Program
         }
 
         Application? app = null;
-        using var only = SingleInstance.Claim("KitSample", args.Contains("--quit") ? "--quit" : "", text =>
+        Sample? sample = null;
+        var word = args.FirstOrDefault(arg => arg is "--quit" or "--install-update") ?? "";
+        using var only = SingleInstance.Claim("KitSample", word, text => app?.Dispatcher.BeginInvoke(() =>
         {
-            if (text == "--quit") app?.Dispatcher.BeginInvoke(new Action(app.Shutdown));
-        });
-        if (only is null || args.Contains("--quit")) return 0;
+            if (text == "--quit") app.Shutdown();
+            else if (text == "--install-update") _ = sample?.InstallUpdate();
+            else sample?.UserOpenedApp();
+        }));
+        if (only is null || word == "--quit") return 0;
 
+        var existing = File.Exists(Path.Combine(Data, "settings.json"));
         ReadSettings();
 #if BROKEN
         return 3;
 #else
         app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         PDLook.Start(app, App.Name, new PDAccent(0x2F66A8, 0xA3CBF5), null);
-        using var tray = new PDTray(System.Drawing.SystemIcons.Application, () => { }, () => [new("Quit", app.Shutdown)]) { Tip = $"{App.Name} {App.Version}" };
-        // For CI, which cannot look at a screen: who runs, and what the setup said.
-        app.Startup += (_, _) => File.WriteAllText(Path.Combine(Data, "running.txt"), $"{App.Version} {Environment.ProcessId} {string.Join(' ', args)}".TrimEnd());
-        app.Exit += (_, _) => only.StopTaking();
-        return app.Run();
+        using (sample = new Sample(app, App, args, existing))
+        {
+            // For CI, which cannot look at a screen: who runs, and what the setup said.
+            app.Startup += (_, _) => File.WriteAllText(Path.Combine(Data, "running.txt"), $"{App.Version} {Environment.ProcessId} {string.Join(' ', args)}".TrimEnd());
+            app.Exit += (_, _) => only.StopTaking();
+            return app.Run();
+        }
 #endif
     }
 
@@ -55,5 +64,117 @@ internal static class Program
         var settings = KitFiles.ReadIfThere(path) is { } saved ? JsonNode.Parse(saved)!.AsObject() : new JsonObject { ["words"] = "hello" };
         settings["lastVersion"] = App.Version;
         KitFiles.Write(path, System.Text.Encoding.UTF8.GetBytes(settings.ToJsonString()));
+    }
+}
+
+/// <summary>Every part of the kit in one tray app: copy what your app needs.</summary>
+internal sealed class Sample : IDisposable
+{
+    private const int Build = 1;
+    private readonly KitApp kit;
+    private readonly KitStore store;
+    private readonly Updater updater;
+    private readonly UpdateWindow updateWindow;
+    private readonly UsageData usage;
+    private readonly Guide guide;
+    private readonly ContactCards cards;
+    private readonly PDTray tray;
+    private readonly DispatcherTimer minute = new() { Interval = TimeSpan.FromMinutes(1) };
+    private readonly DateTimeOffset installed;
+    private PDWindow? settings;
+    private bool busy;
+
+    internal Sample(Application app, KitApp kit, string[] args, bool existingInstall)
+    {
+        this.kit = kit;
+        store = KitStore.For(kit);
+        updater = new(kit, store, UpdateWindow.Host(app, () => busy ? "the sample pretends to be busy" : null, _ => Task.CompletedTask));
+        updateWindow = new(updater);
+        usage = new(kit, store, Build, () => new(updater.CheckAutomatically, updater.InstallAutomatically, SkippedVersion: false));
+        guide = new(kit, store, new GuideApp(Tour, [], () => busy));
+        guide.OpenedByUser += news => usage.Count(news ? UsageCounter.WhatsNewOpened : UsageCounter.GuideOpened);
+        cards = new(kit, store, usage, new Uri("https://example.com/tip"), Build, () => [$"Pretends to be busy: {busy}"]);
+        installed = File.GetCreationTimeUtc(Path.Combine(kit.DataFolder, "settings.json"));
+
+        // The setup's news first: a version that failed must not install itself again.
+        _ = updater.ApplyOutcome(UpdateOutcome.From(args));
+        updater.Start();
+        usage.Start(DateTimeOffset.UtcNow);
+        guide.Start(existingInstall, quietLaunch: args.Contains("--background"));
+        minute.Tick += (_, _) => EveryMinute();
+        minute.Start();
+        tray = new(System.Drawing.SystemIcons.Application, OpenSettings, Menu) { Tip = $"{kit.Name} {kit.Version}" };
+        if (args.Contains("--install-update")) _ = InstallUpdate();
+    }
+
+    /// <summary>What a second start asks the running copy: get the newest version now. CI proves the update with it.</summary>
+    internal async Task InstallUpdate()
+    {
+        await updater.CheckNow();
+        await updater.Install();
+    }
+
+    internal void UserOpenedApp()
+    {
+        guide.UserOpenedApp();
+        OpenSettings();
+    }
+
+    private IEnumerable<PDMenuEntry?> Menu() =>
+    [
+        .. cards.Entries(),
+        UpdateMenu.Entry(updater),
+        new("Settings…", OpenSettings),
+        new("Pretend to be busy", () => busy = !busy, On: busy),
+        null,
+        .. guide.MenuEntries(),
+        .. ContactMenu.Entries(cards.Report),
+        null,
+        new("Quit", Application.Current.Shutdown)
+    ];
+
+    private void OpenSettings()
+    {
+        if (settings is null)
+        {
+            usage.Count(UsageCounter.SettingsOpened);
+            var groups = new List<UIElement> { UpdateSettings.Group(updater) };
+            if (UsageSettings.Group(usage) is { } shared) groups.Add(shared);
+            settings = new PDWindow($"{kit.Name} Settings", new PDPane([.. groups]), 560);
+            settings.Closed += (_, _) => settings = null;
+        }
+        settings.Bring();
+    }
+
+    private void EveryMinute()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _ = usage.SendIfDueAsync(now, installed);
+        cards.MaybeShow(new(now, installed, kit.Version, FeedbackUses: 0, SupportUses: 0, Calm: !busy && DesktopQuiet.Read().Settled)
+        {
+            CardShowing = guide.IsShowing || settings is not null
+        }, () => new("The sample ran.", [("Price paid", "$0.00")], "A made-up line.", "Another made-up line."));
+    }
+
+    private static readonly GuidePage[] Tour =
+    [
+        new()
+        {
+            Id = "tray", Introduced = "1.0", Title = "It lives in the tray",
+            Text = "Right-click the icon in the corner of the taskbar for the menu.",
+            Picture = "A label that says the sample is running.",
+            Art = () => new PDPill("The sample is running", PDGlyph.Check, PDRole.Ready)
+        }
+    ];
+
+    public void Dispose()
+    {
+        minute.Stop();
+        cards.Close();
+        guide.Dispose();
+        updateWindow.Dispose();
+        updater.Dispose();
+        usage.Stop();
+        tray.Dispose();
     }
 }

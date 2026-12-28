@@ -156,7 +156,8 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
 
     internal bool IsSetupAddress(Uri address)
     {
-        if (!IsWebAddress(address) || !SameOrigin(app.Repo, address)) return false;
+        // In a test build both the feed and the setup come from this PC, so the app's code can keep its real repo.
+        if (!IsWebAddress(address) || !(SameOrigin(app.Repo, address) || (TestFeed && SameOrigin(app.UpdateFeed!, address)))) return false;
         var prefix = app.Repo.AbsolutePath.TrimEnd('/') + "/releases/download/";
         var path = address.AbsolutePath;
         if (!path.StartsWith(prefix, StringComparison.Ordinal)) return false;

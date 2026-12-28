@@ -26,6 +26,13 @@ public sealed class UpdateWindow : IDisposable
         updater.ShowRequested += Show;
     }
 
+    /// <summary>What the updater needs from a WPF app: its thread, its end, and how long the PC has been unused.</summary>
+    /// <param name="busyWith">See <see cref="UpdaterHost"/>.</param>
+    /// <param name="finishWork">See <see cref="UpdaterHost"/>.</param>
+    public static UpdaterHost Host(Application app, Func<string?> busyWith, Func<CancellationToken, Task> finishWork) =>
+        new(busyWith, finishWork, app.Shutdown, action => app.Dispatcher.BeginInvoke(action),
+            () => DesktopQuiet.SecondsSinceInput() is var seconds && double.IsFinite(seconds) ? TimeSpan.FromSeconds(seconds) : TimeSpan.Zero);
+
     /// <summary>Closes the window and detaches from the updater.</summary>
     public void Dispose()
     {
