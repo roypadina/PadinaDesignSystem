@@ -52,6 +52,15 @@ public sealed class ContactCards
     /// <summary>The current card's actions, available from the tray while it is on screen.</summary>
     public IReadOnlyList<PDMenuEntry> Entries() => card?.IsVisible == true ? entries : [];
 
+    /// <summary>The app's own support button or menu entry: opens the tip page and counts like the card's Tip, so the card stays away.</summary>
+    public void OpenTip()
+    {
+        tipOpened = clock();
+        support.Record(SupportAnswer.Tip, tipOpened.Value, app.Version);
+        support.Save(store);
+        ContactLinks.Open(tipAddress);
+    }
+
     /// <summary>Tries once at a calm app tick. A closed or timed-out card does not take keyboard focus.</summary>
     public void MaybeShow(CardMoment moment, Func<SupportReceipt> receipt, DateTimeOffset? buildDate = null)
     {
@@ -111,19 +120,18 @@ public sealed class ContactCards
             if (popup is null || presentation != current) return;
             var answered = clock();
             popup.Close();
-            support.Record(answer, answered, app.Version);
-            support.Save(store);
+            if (answer != SupportAnswer.Tip)
+            {
+                support.Record(answer, answered, app.Version);
+                support.Save(store);
+            }
             usage.Count(answer switch
             {
                 SupportAnswer.Tip => UsageCounter.SupportTip,
                 SupportAnswer.Snooze => UsageCounter.SupportSnooze,
                 _ => UsageCounter.SupportNever
             });
-            if (answer == SupportAnswer.Tip)
-            {
-                tipOpened = answered;
-                ContactLinks.Open(tipAddress);
-            }
+            if (answer == SupportAnswer.Tip) OpenTip();
         }
         entries = SupportEntries(Answer);
         Show(Support(app, receipt, entries, clock()), $"{app.Name} receipt", () =>
