@@ -81,6 +81,7 @@ const
   UninstallRoot = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
   UninstallKey = UninstallRoot + '{#AppId}_is1';
   RunOnceKey = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';
+  RepeatName = '!{#PascalText(AppSlug)}-setup';
   TransactionMutex = 'Global\PadinaSetup-{#PascalText(AppSlug)}-transaction';
   FileNotFound = 2;
   PathNotFound = 3;
@@ -171,7 +172,8 @@ var
   FailureText, CopyError: string;
   ExistingApp, UpdateMode, CopyStarted, Committed, WriteUsage, UsageTouched, RegistrySaved, ShortcutSaved: Boolean;
   DeleteData, UninstallMoved, RestoreIncomplete, UnqueuedFiles: Boolean;
-  FailureCode: Integer;
+  Interrupted, AppEnded, NewVersionRan: Boolean;
+  FailureCode, SetAside: Integer;
 
 function Argument(Name: string): string;
 var
@@ -286,8 +288,8 @@ function InstalledVersion: string;
 var
   Major, Minor, Patch, Build: Word;
 begin
-  if not GetVersionComponents(ExePath, Major, Minor, Patch, Build) then
-    RaiseException('Cannot read the installed program version.');
+  Result := 'none'; { A damaged program must not stop its own repair. }
+  if not GetVersionComponents(ExePath, Major, Minor, Patch, Build) then Exit;
   Result := IntToStr(Major) + '.' + IntToStr(Minor) + '.' + IntToStr(Patch);
   if Build <> 0 then Result := Result + '.' + IntToStr(Build);
 end;
@@ -301,14 +303,16 @@ begin
   Result := False;
   Process := OpenProcess($101000, False, Id); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
   if Process = 0 then begin
-    if DLLGetLastError = 87 then Exit; { It has already ended. }
+    { It has already ended, or it is another user's program: their copy is not in this user's folder. }
+    if (DLLGetLastError = 87) or (DLLGetLastError = 5) then Exit;
     RaiseException('Cannot check the image of process ' + IntToStr(Id) + '.');
   end;
   try
     Size := 32768;
     ImagePath := StringOfChar(#0, Size);
     if ProcessImage(Process, 0, ImagePath, Size) then
-      Result := SamePath(Copy(ImagePath, 1, Size), ExePath)
+      Result := SamePath(Copy(ImagePath, 1, Size), ExePath) or
+        ((Backup <> '') and SamePath(Copy(ImagePath, 1, Size), Backup + '\program\{#PascalText(AppExe)}'))
     { A program that is ending loses its image a moment before it is gone. }
     else if WaitForSingleObject(Process, 5000) <> WaitSignaled then
       RaiseException('Cannot read the image of process ' + IntToStr(Id) + '.');
@@ -604,11 +608,19 @@ begin
   Files := TStringList.Create;
   try
     CollectProgram('', Files);
+    { The program itself goes first: from then on nobody can start it. }
+    I := Files.IndexOf('\{#PascalText(AppExe)}');
+    if I > 0 then begin
+      Files.Delete(I);
+      Files.Insert(0, '\{#PascalText(AppExe)}');
+    end;
     for I := 0 to Files.Count - 1 do begin
       Item := Files[I];
       if not MoveWithRetry(InstallDir + Item, Backup + '\program' + Item) then
         RaiseException('Cannot move "' + InstallDir + Item + '". Close programs using it and try again.');
       Moved.Add(Item);
+      if (I = 0) and AppIsRunning then
+        RaiseException('{#PascalText(AppName)} was opened again. Close it and try again.');
     end;
   finally
     Files.Free;
@@ -738,7 +750,8 @@ var
   I: Integer;
   Source, Target: string;
 begin
-  for I := 0 to GetArrayLength(Settings) - 1 do begin
+  { Before the new version ran, only programs that are still open can have written them. }
+  if NewVersionRan then for I := 0 to GetArrayLength(Settings) - 1 do begin
     Source := Backup + '\settings\' + Settings[I];
     Target := DataPath + '\' + Settings[I];
     CheckPath(Target);
@@ -764,22 +777,52 @@ begin
   end;
 end;
 
-procedure RemoveNewProgram;
+{ A new file that is in use cannot be deleted, but it can be moved out of the way like an old one. }
+function MoveAside(Folder: string): Boolean;
 var
-  Deadline: Int64;
+  Entry: TFindRec;
+  Path: string;
 begin
-  Deadline := GetTickCount64 + 10000;
-  repeat
-    if RemoveTree(InstallDir) or not HasEntries(InstallDir) then Exit;
-    Sleep(100);
-  until GetTickCount64 >= Deadline;
-  RaiseException('Some of the new program files could not be removed.');
+  Result := True;
+  CheckPath(Folder);
+  if not FindFirst(Folder + '\*', Entry) then Exit;
+  try
+    repeat
+      if (Entry.Name = '.') or (Entry.Name = '..') then Continue;
+      Path := Folder + '\' + Entry.Name;
+      if Entry.Attributes and DirectoryAttribute <> 0 then begin
+        if not MoveAside(Path) then Result := False;
+      end else begin
+        SetAside := SetAside + 1;
+        if not MoveWithRetry(Path, Backup + '\new-' + IntToStr(SetAside)) then Result := False;
+      end;
+    until not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+
+procedure RemoveNewProgram;
+begin
+  if RemoveTree(InstallDir) or not HasEntries(InstallDir) then Exit;
+  { Empty folders may stay: the old version has the same ones. }
+  if not MoveAside(InstallDir) then RaiseException('Some of the new program files could not be removed.');
+end;
+
+procedure RestartOldApp;
+var
+  Params: string;
+  Code: Integer;
+begin
+  if UpdateMode then Params := '--update-failed {#AppVersion}';
+  if not IsUninstaller then StartApp(Params)
+  else if not Exec(ExePath, Params, InstallDir, SW_SHOWNORMAL, ewNoWait, Code) then
+    RaiseException('Cannot restart {#PascalText(AppName)}.');
 end;
 
 procedure RollBack;
 var
-  MessageText, Params: string;
-  Code: Integer;
+  MessageText: string;
 begin
   Log('Restoring the previous installation.');
   MessageText := '';
@@ -809,14 +852,8 @@ begin
   if MessageText = '' then begin
     DiscardBackup;
     if ExistingApp then begin
-      Params := '';
-      if UpdateMode then Params := '--update-failed {#AppVersion}';
       try
-        if IsUninstaller then begin
-          if not Exec(ExePath, Params, InstallDir, SW_SHOWNORMAL, ewNoWait, Code) then
-            RaiseException('Cannot restart {#PascalText(AppName)}.');
-        end else
-          StartApp(Params);
+        RestartOldApp;
       except
         MessageText := GetExceptionMessage;
       end;
@@ -840,7 +877,8 @@ begin
   else Log('Cannot queue removal at next sign-in: "' + Path + '".');
 end;
 
-function CleanOldFolders(AtSignIn: Boolean): Boolean;
+{ Unfinished: also the backups of a setup that was cut off. Only when nobody needs them any more. }
+function CleanOldFolders(AtSignIn, Unfinished: Boolean): Boolean;
 var
   Prefix, Path: string;
   Entry: TFindRec;
@@ -860,7 +898,10 @@ begin
           end;
           Continue;
         end;
-        if FileExists(Path + '\restore.pending') then Continue;
+        if FileExists(Path + '\restore.pending') then begin
+          if not Unfinished then Continue;
+          DeleteFile(Path + '\restore.pending');
+        end;
         if not RemoveTree(Path) then begin
           Result := False;
           if AtSignIn and not ScheduleRemoval(Path) then UnqueuedFiles := True;
@@ -870,6 +911,34 @@ begin
   finally
     FindClose(Entry);
   end;
+end;
+
+{ A setup that lost power or was ended left its backup marked. We hold the transaction, so it is not at work now. }
+function WasInterrupted: Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := False;
+  if not FindFirst(InstallDir + '.old-*', Entry) then Exit;
+  try
+    repeat
+      if FileExists(ExtractFileDir(InstallDir) + '\' + Entry.Name + '\restore.pending') then Result := True;
+    until Result or not FindNext(Entry);
+  finally
+    FindClose(Entry);
+  end;
+end;
+
+{ If this setup is cut off, it runs once more at the next sign-in. Otherwise the user would have no program. }
+procedure RepeatAtSignIn(Wanted: Boolean);
+var
+  Command: string;
+begin
+  RegDeleteValue(HKCU64, RunOnceKey, RepeatName);
+  if not Wanted then Exit;
+  Command := '"' + ExpandConstant('{srcexe}') + '" /SILENT /SUPPRESSMSGBOXES /NORESTART';
+  if (Length(Command) > 260) or not RegWriteStringValue(HKCU64, RunOnceKey, RepeatName, Command) then
+    Log('Cannot prepare to run again at the next sign-in.');
 end;
 
 function FirstInstall: Boolean;
@@ -952,7 +1021,9 @@ begin
     SetPaths;
     ExistingApp := FileExists(ExePath);
     UpdateMode := Argument('UPDATE') = '1';
-    if not ExistingApp and HasEntries(InstallDir) then
+    Interrupted := WasInterrupted;
+    if Interrupted then Log('An earlier setup was cut off. Installing over what it left.');
+    if not ExistingApp and not Interrupted and HasEntries(InstallDir) then
       RaiseException('The program folder contains files from another installation.');
     if RegQueryStringValue(HKCU64, UninstallKey, 'InstallLocation', PreviousDir) and
        not SamePath(RemoveBackslashUnlessRoot(PreviousDir), InstallDir) then
@@ -962,27 +1033,32 @@ begin
     OldVersion := 'none';
     if ExistingApp then begin
       OldVersion := InstalledVersion;
-      StrToVersion(OldVersion, Previous);
       StrToVersion('{#FixedVersion}', Incoming);
-      if (ComparePackedVersion(Previous, Incoming) > 0) and (Argument('ALLOWOLDER') <> '1') then
+      if StrToVersion(OldVersion, Previous) and (ComparePackedVersion(Previous, Incoming) > 0) and (Argument('ALLOWOLDER') <> '1') then
         RaiseException('A newer version of {#PascalText(AppName)} is already installed.');
     end;
     Pid := StrToIntDef(Argument('WAITPID'), 0);
     if (Argument('WAITPID') <> '') and (Pid <= 0) then RaiseException('Invalid /WAITPID.');
+    { The app ends only now that nothing stands in the way of the update. }
+    if UpdateMode and not SaveStringToFile(ExpandConstant('{srcexe}') + '.ready', '', False) then
+      RaiseException('Cannot tell {#PascalText(AppName)} that the setup is ready.');
     if not WaitForApp(not UpdateMode and ExistingApp, Pid, Seconds('WAITSECONDS', 600)) then begin
       FailureCode := TimeoutExit;
       RaiseException('{#PascalText(AppName)} is still open. Close it and run Setup again.');
     end;
-    CleanOldFolders(False);
+    AppEnded := True;
+    CleanOldFolders(False, False);
     MakeBackup(OldVersion);
     SaveState;
     { PrepareToInstall runs before PerformInstall calls GenerateUninstallInfoFilename.
       No uninstall log is open yet, so unins000.* can move with the rest. }
+    if ExistingApp or Interrupted then RepeatAtSignIn(True);
     if DirExists(InstallDir) then MoveProgram;
   except
     Result := GetExceptionMessage;
     Log(Result);
-    if Backup <> '' then RollBack;
+    if Backup <> '' then RollBack
+    else if AppEnded and ExistingApp then RestartOldApp;
     Backup := '';
   end;
 end;
@@ -998,6 +1074,7 @@ end;
 #ifdef PadinaTestLateCopy
 procedure BlockLastCopy;
 begin
+  if Argument('CUTOFF') = '1' then ExitProcess(9); { As if the power went. }
   { Inno's last file cannot replace an existing directory. Silent Inno aborts on the copy error. }
   if CreateDir(InstallDir + '\late-copy.test') then Log('Test: blocked the last file copy.')
   else CopyError := 'Cannot create the late-copy test fixture.';
@@ -1023,6 +1100,7 @@ begin
       if Argument('BACKGROUND') = '1' then Params := Params + ' --background';
       WizardForm.StatusLabel.Caption := 'Checking that {#PascalText(AppName)} starts' + #8230;
       WizardForm.Update;
+      NewVersionRan := True;
       if not RunAndWatch(Params, Seconds('WATCHSECONDS', 30), False) then
         RaiseException('{#PascalText(AppName)} did not start after the update.');
     end else if WriteUsage and not FileExists(DataPath + '\setup.json') then begin
@@ -1034,7 +1112,7 @@ begin
       if not SaveStringToFile(DataPath + '\setup.json', '{"usageData":' + Choice + '}', False) then
         RaiseException('Cannot save the usage data choice.');
     end;
-    if not ExistingApp and WizardSilent then StartApp('');
+    if (Interrupted or not ExistingApp) and not UpdateMode and WizardSilent then StartApp('');
     Committed := True;
   except
     FailureCode := InstallFailedExit;
@@ -1047,6 +1125,7 @@ begin
   end;
   if Committed then begin
     DiscardBackup;
+    if Interrupted then CleanOldFolders(False, True);
 #ifdef OldUninstallKey
     OldKey := UninstallRoot + '{#PascalText(OldUninstallKey)}';
     if ('{#PascalText(OldUninstallKey)}' <> '') and not SamePath(OldKey, UninstallKey) and
@@ -1073,6 +1152,7 @@ end;
 procedure DeinitializeSetup;
 begin
   if not Committed and (Backup <> '') then RollBack;
+  if Transaction <> 0 then RepeatAtSignIn(False);
   if (RegistryCopy <> '') and not RestoreIncomplete then RegDeleteKeyIncludingSubkeys(HKCU64, RegistryCopy);
   if Moved <> nil then Moved.Free;
   { Inno only calls GetCustomSetupExitCode on success. The wait timeout is a
@@ -1102,16 +1182,24 @@ begin
     try
       SetPaths;
       ExistingApp := FileExists(ExePath);
-      if not ExistingApp then RaiseException('Cannot find the installed {#PascalText(AppName)} program.');
       if not WaitForApp(True, 0, 60) then
         RaiseException('{#PascalText(AppName)} is still open. Close it and try uninstalling again.');
-      if not RunAndWatch('--cleanup', 60, True) then
-        RaiseException('{#PascalText(AppName)} could not finish cleaning up. Try uninstalling again.');
       DeleteData := Argument('DELETEDATA') = '1';
       if not DeleteData and not UninstallSilent then
         DeleteData := MsgBox('Also delete the settings and the history?', mbConfirmation,
           MB_YESNO or MB_DEFBUTTON2) = IDYES;
-      MakeBackup(InstalledVersion);
+      if ExistingApp then begin
+        MakeBackup(InstalledVersion);
+        { Prove that every file can go before the app undoes what it set up. It has to run from its own folder for that. }
+        MoveProgram;
+        if not RestoreProgram then RaiseException('Some program files could not be moved back.');
+        Moved.Clear;
+        if not RunAndWatch('--cleanup', 60, True) then
+          RaiseException('{#PascalText(AppName)} could not finish cleaning up. Try uninstalling again.');
+      end else begin
+        Log('The program itself is missing. Removing the rest.');
+        MakeBackup('none');
+      end;
       { Inno holds its .dat open without sharing. Its own uninstall code removes
         the .dat, .msg and original .exe after it has used the log. }
       MoveProgram;
@@ -1124,7 +1212,7 @@ begin
     end;
   end else if (Step = usPostUninstall) and UninstallMoved then begin
     DeleteFile(Backup + '\restore.pending');
-    if not CleanOldFolders(True) then begin
+    if not CleanOldFolders(True, True) then begin
       if UnqueuedFiles then
         SuppressibleMsgBox('Some program files could not be scheduled for removal.', mbInformation, MB_OK, IDOK)
       else

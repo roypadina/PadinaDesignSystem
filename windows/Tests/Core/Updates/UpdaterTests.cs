@@ -17,6 +17,7 @@ public sealed class UpdaterTests : IAsyncLifetime
     private readonly List<string> handover = [];
     private readonly List<ProcessStartInfo> starts = [];
     private int nextDownload;
+    private bool setupGetsReady = true;
     private string? busy;
     private TimeSpan idle;
     private Func<string?>? askBusy;
@@ -536,6 +537,60 @@ public sealed class UpdaterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheAppStaysWhenTheSetupEndsBeforeItIsReady()
+    {
+        server.Publish();
+        setupGetsReady = false;
+        launch = _ => Task.CompletedTask;
+        using var updater = Make();
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.DoesNotContain("end", handover);
+        await WaitFor(() => updater.State.Status == UpdateStatus.Failed);
+        Assert.Contains("was not installed", updater.State.Message);
+    }
+
+    [Fact]
+    public async Task WorkThatStartsWhileTheSetupGetsReadyIsFinishedFirst()
+    {
+        server.Publish();
+        launch = _ => { busy = "a file is being sent"; return StillOpen; };
+        using var updater = Make();
+        await updater.CheckNow();
+        var install = updater.Install();
+        await clock.TimerFor(TimeSpan.FromMilliseconds(200)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("end", handover);
+        busy = null;
+        await clock.TickUntil(install, TimeSpan.FromMilliseconds(200));
+        Assert.Equal("end", handover[^1]);
+    }
+
+    [Fact]
+    public async Task AVersionInstallsItselfOnlyOnce()
+    {
+        server.Publish();
+        idle = TimeSpan.FromMinutes(6);
+        for (var start = 0; start < 2; start++)
+        {
+            // The app ended for the setup and is back in the old version, and nobody says why.
+            using var updater = Make(saved: KitStore.For(App));
+            updater.InstallAutomatically = true;
+            await updater.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+            Assert.Single(starts);
+        }
+        using var byHand = Make(saved: KitStore.For(App));
+        await byHand.CheckNow();
+        await byHand.Install();
+        Assert.Equal(2, starts.Count);
+    }
+
+    private static async Task WaitFor(Func<bool> done)
+    {
+        for (var i = 0; i < 500 && !done(); i++) await Task.Delay(10);
+        Assert.True(done());
+    }
+
+    [Fact]
     public async Task AfterAFailedCheckOnlyTheUserInstallsTheOldOffer()
     {
         server.Publish();
@@ -961,7 +1016,10 @@ public sealed class UpdaterTests : IAsyncLifetime
         {
             handover.Add("setup");
             starts.Add(setup);
-            return launch(setup);
+            Assert.False(File.Exists(setup.FileName + ".ready"));
+            var ended = launch(setup);
+            if (ended is not null && setupGetsReady) File.WriteAllText(setup.FileName + ".ready", "");
+            return ended;
         });
         updater.Changed += changes.Add;
         updater.ShowRequested += shows.Add;

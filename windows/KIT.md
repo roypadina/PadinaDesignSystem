@@ -44,7 +44,9 @@ updater.Start();
 
 - `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. "Install Now" is still there, with a warning.
 - `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
-- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes.
+- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once.
+- The app ends only when the setup has checked everything and says that it is ready. If the setup cannot start, the app stays.
+- The version must be plain numbers, `1.2.0`. The build stops at `1.2.0-beta`: such an app could never update again.
 
 **What is refused:** a feed without a valid signature, a feed of another app (each item says `kit:app="<slug>"`), a setup outside `<repo>/releases/download/`, a setup whose signature or size is wrong, and a version that is not higher.
 
@@ -69,6 +71,7 @@ An app has a short `.iss` file: a few `#define` lines and an `#include` of the t
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
 - **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.
+- **It survives a power cut.** Cut off half way, it runs again at the next sign-in, and any later setup repairs what is there.
 - **It watches the new version start.** If that ends with an error within 30 seconds, the old program and the files in `SettingsFiles` come back. Never list a sign-in there: an old copy of one can log the user out.
 
 The app answers these:

@@ -6,4 +6,9 @@
     <AssemblyMetadata Include="KitUpdateKey" Value="$(KitUpdateKey)" />
     <AssemblyMetadata Include="KitFeedbackEndpoint" Value="$(KitFeedbackEndpoint)" />
   </ItemGroup>
+  <!-- An app that cannot read its own version refuses every update, and no update could repair that. -->
+  <Target Name="KitVersion" BeforeTargets="BeforeBuild" Condition="'$(KitUpdateFeed)' != ''">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^\d+\.\d+\.\d+(\.\d+)?$'))"
+           Text="An app with updates needs a version of three or four numbers, without an ending such as -beta. This one is '$(Version)'." />
+  </Target>
 </Project>

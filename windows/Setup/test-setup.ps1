@@ -21,6 +21,7 @@ $usage = Join-Path $data 'setup.json'
 $shortcut = Join-Path $programs 'Kit Sample.lnk'
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{DA557D3B-5986-4270-97B6-0F03EDDB8156}_is1'
 $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$brokenBeat = Join-Path $data 'broken-beat.txt'
 $beatFile = Join-Path $Out 'tool-beat.txt'
 $script:toolProcess = $null
 $script:failures = 0
@@ -184,6 +185,9 @@ function Test-Rollback([string]$Build, [string]$Name, [switch]$LateCopy) {
     } else {
         Assert-That ($status -eq 21) "Expected the startup failure exit code 21, got $status."
         Assert-That ((Get-Content -LiteralPath (Join-Path $logs "$Name.log") -Raw).Contains('Program ended with exit code 3.')) 'The broken version did not run and fail.'
+        # The broken version left its tool open. Its file could not be deleted, only moved.
+        Wait-Until 'The tool of the broken version does not run.' { [IO.File]::ReadAllText($brokenBeat) -match '^1\.0\.2 \d+ \d+$' }
+        [IO.File]::WriteAllText("$brokenBeat.stop", 'stop')
     }
     Wait-App '1.0.1' '--update-failed 1.0.2'
     Assert-That ((Program-Hashes $install) -ceq $hashes) 'Rollback did not restore every program file.'
@@ -231,6 +235,24 @@ function Test-LockedFile {
     Assert-That ((Program-Hashes $install) -ceq $hashes) 'The file move failure did not restore the whole program.'
     Assert-That ((File-Hash $settings) -eq $settingsBefore) 'The file move failure changed settings.'
     Check-Registration '1.0.1'
+    Check-Tool
+}
+
+function Test-Interrupted {
+    $settingsBefore = File-Hash $settings
+    Assert-That ((Invoke-Update 'late' '06-cut-off' '/CUTOFF=1') -eq 9) 'The setup was not cut off.'
+    Assert-That (@(Get-ChildItem -Path "$install.old-*\restore.pending").Count -eq 1) 'The cut off setup left no marked backup.'
+    $repeat = Get-ItemPropertyValue -LiteralPath $runOnce -Name '!kit-sample-setup'
+    Assert-That ($repeat -ceq "`"$(Join-Path $Out "late\$setupName")`" /SILENT /SUPPRESSMSGBOXES /NORESTART") "Unexpected command for the next sign-in: $repeat"
+
+    # As at the next sign-in, with a setup whose last file can be copied.
+    Assert-That ((Wait-Setup (Start-Setup '1.0.1' '06-repair')) -eq 0) 'The setup did not repair what was cut off.'
+    Wait-App '1.0.1'
+    Check-PublishedFiles '1.0.1'
+    Check-Registration '1.0.1'
+    Assert-That ((File-Hash $settings) -eq $settingsBefore) 'The repair changed the settings.'
+    Assert-That (@(Get-ChildItem -Path "$install.old-*\restore.pending").Count -eq 0) 'The repair left a marked backup.'
+    Assert-That ($null -eq (Get-Item -LiteralPath $runOnce).GetValue('!kit-sample-setup')) 'The setup would run again at the next sign-in.'
     Check-Tool
 }
 
@@ -312,6 +334,7 @@ try {
     Invoke-Step '4. Late copy error restores the previous install' { Test-Rollback 'late' '04-late-copy' -LateCopy }
     Invoke-Step '5. Wait timeout changes nothing and a concurrent setup is refused' { Test-WaitTimeout }
     Invoke-Step '6. Locked file causes the moves to roll back' { Test-LockedFile }
+    Invoke-Step '6b. A setup that was cut off is repaired by the next one' { Test-Interrupted }
     Invoke-Step '7a. Downgrade is refused' { Test-Downgrade }
     Invoke-Step '7b. Foreign folder is refused' { Test-ForeignFolder }
     Invoke-Step '8a and 9. The tool survives uninstall, RunOnce cleans up, and settings stay' { Test-UninstallKeepsData }

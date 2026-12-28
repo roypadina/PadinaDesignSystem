@@ -5,6 +5,9 @@ namespace PadinaKit;
 
 internal static class UpdateSetup
 {
+    /// <summary>The setup writes this file beside itself when it has checked everything and only waits for the app to end.</summary>
+    internal const string Ready = ".ready";
+
     private static readonly string[] InstallerEnvironment =
     [
         "SystemRoot", "SystemDrive", "windir", "TEMP", "TMP",

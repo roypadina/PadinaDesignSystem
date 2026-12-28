@@ -381,6 +381,7 @@ public sealed class Updater : IDisposable
             using var held = File.Open(pathToStart, FileMode.Open, FileAccess.Read, FileShare.Read);
             feed.VerifySetup(current, held);
             verified = true;
+            File.Delete(pathToStart + UpdateSetup.Ready);  // from an earlier try
             // Finishing and checking take time, in which work or the user can come back.
             if (await MustWait(background, interrupt)) return;
             lock (launching)
@@ -403,8 +404,32 @@ public sealed class Updater : IDisposable
         }
 
         handedOver = true;
+        if (await SetupIsReady(pathToStart + UpdateSetup.Ready, ended, interrupt))
+        {
+            // One automatic try for each version. If the setup fails without a word, the app would otherwise end again and again.
+            if (background) store.Set(FailedKey(current.Number), true);
+            host.OnAppThread(host.End);
+        }
         _ = AfterSetup(ended);
-        host.OnAppThread(host.End);
+    }
+
+    /// <summary>False when the setup ended first: another setup is open, an antivirus stopped it. The app then simply stays.</summary>
+    private async Task<bool> SetupIsReady(string sign, Task ended, string? interrupt)
+    {
+        while (!ended.IsCompleted)
+        {
+            // Work may have started meanwhile. The setup waits ten minutes for the app.
+            if (File.Exists(sign) && await MayEnd(interrupt)) return true;
+            await Task.WhenAny(ended, Task.Delay(TimeSpan.FromMilliseconds(200), clock, stop));
+            stop.ThrowIfCancellationRequested();
+        }
+        return false;
+    }
+
+    private async Task<bool> MayEnd(string? interrupt)
+    {
+        try { return await OnAppThread(host.BusyWith) is var busy && (busy is null || busy == interrupt); }
+        catch (Exception) when (!stop.IsCancellationRequested) { return false; }
     }
 
     /// <summary>The user chose Later or Skip, turned automatic installation off, or the app ends.</summary>
@@ -493,7 +518,11 @@ public sealed class Updater : IDisposable
 
     private static void Delete(string path)
     {
-        try { File.Delete(path); }
+        try
+        {
+            File.Delete(path);
+            File.Delete(path + UpdateSetup.Ready);
+        }
         catch (Exception e) when (KitFiles.IsFileError(e)) { }
     }
 }

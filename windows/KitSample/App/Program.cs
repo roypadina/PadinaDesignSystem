@@ -43,6 +43,8 @@ internal static class Program
         var existing = File.Exists(Path.Combine(Data, "settings.json"));
         ReadSettings();
 #if BROKEN
+        // A program of the new version that is still open when the old one has to come back.
+        System.Diagnostics.Process.Start(Path.Combine(AppContext.BaseDirectory, "kitsample-tool.exe"), ["stay", Path.Combine(Data, "broken-beat.txt")]);
         return 3;
 #else
         app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
