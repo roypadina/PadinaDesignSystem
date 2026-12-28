@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+Breaking by the README's rule: pop-ups with long titles look different.
+
 ### Added
 - Windows: the same look as a WPF library in `windows/`, with its own gallery. Nothing changes for Mac apps.
 
