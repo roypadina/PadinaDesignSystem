@@ -135,7 +135,12 @@ public sealed class PDSettings : Grid
             }
         }
         _filling = false;
-        if (focused) (_list.SelectedItem as ListBoxItem)?.Focus();
+        if (focused)
+        {
+            // A new row takes the keys only once it is laid out.
+            _list.UpdateLayout();
+            (_list.SelectedItem as ListBoxItem)?.Focus();
+        }
 
         void Add(UIElement content, string id, string page, string group, string said)
         {

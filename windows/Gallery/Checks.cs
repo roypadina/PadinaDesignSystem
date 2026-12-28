@@ -113,6 +113,7 @@ internal static class Checks
         Wait();
         Is("Home shows the whole header", 0.0, list.Offset);
         Popups(Is);
+        SettingsKeys(Is);
         SettingsList(Is);
         DataChecks.Run(Is);
         InputChecks.Run(Is);
@@ -248,6 +249,26 @@ internal static class Checks
             foreach (var popup in placed.Keys) popup.Close();
             (PDPopup.Offscreen, PDPopup.Covered) = (null, null);
         }
+    }
+
+    /// <summary>The arrow keys walk through every page: a page that opens fills the sidebar again and must not lose them.</summary>
+    private static void SettingsKeys(Action<string, object?, object?> isEqual)
+    {
+        PDPage Page(string title, params string[] groups) => new(title, PDGlyph.Gear, () => new PDPane([.. groups.Select(g => new PDGroup(g, PD.Text(g, PDFont.Body)))]));
+        var settings = new PDSettings([Page("General"), Page("Topics", "One", "Two", "Three"), Page("Look"), Page("About")]);
+        using var source = new HwndSource(new HwndSourceParameters("settings check") { Width = 600, Height = 500, WindowStyle = unchecked((int)0x80000000), PositionX = -32000, PositionY = -32000 }) { RootVisual = new Border { Child = settings, Width = 600, Height = 500 } };
+        void Wait() => settings.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Wait();
+        var pages = settings.Children.OfType<DockPanel>().SelectMany(d => d.Children.OfType<ListBox>()).Single();
+        ((ListBoxItem)pages.SelectedItem).Focus();
+        string Walk(Key key, int times) => string.Join(" ", Enumerable.Range(0, times).Select(_ =>
+        {
+            (Keyboard.FocusedElement as UIElement)?.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
+            Wait();
+            return Keyboard.FocusedElement is ListBoxItem at && at == pages.SelectedItem ? AutomationProperties.GetName(at) : $"lost in {settings.Open}";
+        }));
+        isEqual("Down reaches every page and group", "Topics One Two Three Look About", Walk(Key.Down, 6));
+        isEqual("Up goes back through the pages", "Look Topics General", Walk(Key.Up, 3));
     }
 
     private static void SettingsList(Action<string, object?, object?> isEqual)
