@@ -62,7 +62,7 @@ SignedUninstaller=yes
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "usage"; Description: "Send anonymous usage data once a day"; Flags: checkablealone; Check: FirstInstall
+Name: "usage"; Description: "Send anonymous usage data once a day"; Flags: checkablealone; Check: AskUsage
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: CheckCopiedFile
@@ -947,6 +947,16 @@ begin
     not FileExists(ExpandConstant('{#PascalText(DataDir)}\setup.json')) and not RegKeyExists(HKCU64, UninstallKey);
 end;
 
+{ build-setup.ps1 defines NoUsageData for a program that has no address to send to: a build from source. }
+function AskUsage: Boolean;
+begin
+#ifdef NoUsageData
+  Result := False;
+#else
+  Result := FirstInstall;
+#endif
+end;
+
 function ClaimTransaction: Boolean;
 var
   Code: Integer;
@@ -1001,7 +1011,7 @@ procedure CurPageChanged(PageID: Integer);
 begin
   if PageID = wpReady then begin
     WizardForm.TasksList.Top := WizardForm.ReadyLabel.Top + WizardForm.ReadyLabel.Height + ScaleY(12);
-    WizardForm.TasksList.Visible := FirstInstall;
+    WizardForm.TasksList.Visible := AskUsage;
     UsageNote.Top := WizardForm.TasksList.Top + WizardForm.TasksList.Height + ScaleY(4);
     UsageNote.Left := WizardForm.TasksList.Left;
     UsageNote.Visible := WizardForm.TasksList.Visible;
@@ -1029,7 +1039,7 @@ begin
        not SamePath(RemoveBackslashUnlessRoot(PreviousDir), InstallDir) then
       RaiseException('{#PascalText(AppName)} is already installed in another folder.');
     if UpdateMode and not ExistingApp then RaiseException('There is no installed version to update.');
-    WriteUsage := FirstInstall;
+    WriteUsage := AskUsage;
     OldVersion := 'none';
     if ExistingApp then begin
       OldVersion := InstalledVersion;

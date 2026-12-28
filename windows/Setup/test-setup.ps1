@@ -41,10 +41,12 @@ function Wait-App([string]$Version, [string]$Arguments = '') {
     }
 }
 
-function Build-Version([string]$Version, [switch]$Broken) {
+function Build-Version([string]$Version, [switch]$Broken, [switch]$FromSource) {
     $publish = Join-Path $Out "publish $Version"
     & (Join-Path $sample 'publish.ps1') -Version $Version -Out $publish -Properties @(
-        "-p:SampleBroken=$($Broken.IsPresent.ToString().ToLowerInvariant())")
+        "-p:SampleBroken=$($Broken.IsPresent.ToString().ToLowerInvariant())"
+        # Nobody listens there, and the first report is due after a day.
+        if (-not $FromSource) { '-p:KitFeedbackEndpoint=http://127.0.0.1:9' })
     $markerDir = Join-Path $publish 'version files'
     [void][IO.Directory]::CreateDirectory($markerDir)
     [IO.File]::WriteAllText((Join-Path $markerDir "only $Version.txt"), $Version)
@@ -309,8 +311,10 @@ function Test-UninstallKeepsData {
 }
 
 function Test-UninstallDeletesData {
-    Assert-That ((Wait-Setup (Start-Setup '1.0.0' '08-reinstall')) -eq 0) 'Reinstall failed.'
-    Wait-App '1.0.0'
+    [IO.File]::Delete($usage)
+    Assert-That ((Wait-Setup (Start-Setup '1.0.3' '08-reinstall')) -eq 0) 'Reinstall failed.'
+    Wait-App '1.0.3'
+    Assert-That (-not (Test-Path -LiteralPath $usage)) 'A setup whose program sends nothing recorded a choice about usage data.'
     Invoke-Uninstall '08-uninstall-delete' '/DELETEDATA=1'
     Assert-That (-not (Test-Path -LiteralPath $data)) 'Uninstall with /DELETEDATA=1 left data behind.'
 }
@@ -326,6 +330,7 @@ try {
     Invoke-Step 'Build 1.0.0' { Build-Version '1.0.0' }
     Invoke-Step 'Build 1.0.1' { Build-Version '1.0.1' }
     Invoke-Step 'Build broken 1.0.2' { Build-Version '1.0.2' -Broken }
+    Invoke-Step 'Build 1.0.3 as from source, without a relay' { Build-Version '1.0.3' -FromSource }
     Invoke-Step 'Build with a copy failure at the last file' { Build-LateCopy }
     if ($script:failures -gt 0) { throw 'No setup to test.' }
     Invoke-Step '1. Fresh per-user install and first start' { Test-FreshInstall }

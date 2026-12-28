@@ -85,6 +85,13 @@ if (-not $compiler) {
 }
 
 $compilerArgs = @('-ni', "-DSourceDir=$Source", "-O$Out")
+# Is the relay's address built in (PadinaKit.targets)? In the program, the name stands right before the length of the value.
+$appExe = [regex]::Match((Get-Content -LiteralPath $Script -Raw), '(?m)^\s*#define\s+AppExe\s+"([^"]+)"').Groups[1].Value
+if ($appExe) {
+    $code = [IO.Path]::ChangeExtension((Join-Path $Source $appExe), '.dll')
+    if (-not [IO.File]::Exists($code)) { $code = Join-Path $Source $appExe }
+    if ([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($code)) -cnotmatch 'KitFeedbackEndpoint[\x01-\xFE]') { $compilerArgs += '-DNoUsageData' }
+}
 if ($SignCommand) { $compilerArgs += '-DPadinaSign', "-sPadina=$SignCommand" }
 Write-Host "Compiling $Script with $compiler"
 & $compiler @compilerArgs $Script
