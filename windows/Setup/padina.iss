@@ -15,6 +15,8 @@
   #define SettingsFiles ""
 #endif
 
+; Optional: FirstFolder is the subfolder of SourceDir to install first, for a file that other programs start at any moment.
+
 #define EscapedAppId StringChange(AppId, "{", "{{")
 #define PascalText(str S) StringChange(S, "'", "''")
 #define SourceExe AddBackslash(SourceDir) + AppExe
@@ -69,7 +71,12 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "usage"; Description: "Send anonymous usage data once a day"; Flags: checkablealone; Check: AskUsage
 
 [Files]
+#ifdef FirstFolder
+Source: "{#SourceDir}\{#FirstFolder}\*"; DestDir: "{app}\{#FirstFolder}"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: CheckCopiedFile
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\{#FirstFolder}\*"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: CheckCopiedFile
+#else
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: CheckCopiedFile
+#endif
 #ifdef PadinaTestLateCopy
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "late-copy.test"; Flags: ignoreversion; BeforeInstall: BlockLastCopy; AfterInstall: CheckCopiedFile
 #endif

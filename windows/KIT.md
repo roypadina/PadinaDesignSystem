@@ -73,6 +73,8 @@ An app has a short `.iss` file: a few `#define` lines and an `#include` of the t
 
 The program goes into the folder `AppFolder`, the file is called `<SetupName>-Setup.exe`. Without the two lines, both are the `AppSlug`; without `SetupName` alone, it is the `AppFolder`. A folder may have a space, the file may not: GitHub changes it in the name of a download.
 
+While the files are being unpacked, for some seconds, the program is not there. If other programs start one of its files at any moment, put that file in a subfolder and name it with `#define FirstFolder "bin"`: it is installed before the rest.
+
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
 - **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.

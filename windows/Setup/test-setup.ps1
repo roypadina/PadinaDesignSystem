@@ -53,10 +53,10 @@ function Build-Version([string]$Version, [switch]$Broken, [switch]$FromSource) {
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script (Join-Path $sample 'setup.iss') -Source $publish -Out (Join-Path $Out $Version)
 }
 
-function Build-Fixture([string]$Name, [string]$Define) {
+function Build-Fixture([string]$Name, [string[]]$Defines) {
     $scriptPath = Join-Path $Out "$Name.iss"
     $sampleScript = (Resolve-Path -LiteralPath (Join-Path $sample 'setup.iss')).Path
-    Set-Content -LiteralPath $scriptPath -Encoding utf8 -Value @("#define $Define", "#include `"$sampleScript`"")
+    Set-Content -LiteralPath $scriptPath -Encoding utf8 -Value (@($Defines | ForEach-Object { "#define $_" }) + "#include `"$sampleScript`"")
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script $scriptPath -Source (Join-Path $Out 'publish 1.0.2') -Out (Join-Path $Out $Name)
 }
 
@@ -290,6 +290,12 @@ function Test-RunningApp {
     Remove-Item -LiteralPath $running
     Assert-That ((Wait-Setup (Start-Setup 'opened' '06-opened')) -eq 21) 'The setup did not notice that the program had ended.'
     $log = Get-Content -LiteralPath (Join-Path $logs '06-opened.log') -Raw
+    $published = @(Get-ChildItem -LiteralPath (Join-Path $Out 'publish 1.0.2') -Recurse -Force -File | ForEach-Object {
+        [IO.Path]::GetRelativePath((Join-Path $Out 'publish 1.0.2'), $_.FullName) } | Sort-Object)
+    $installed = @([regex]::Matches($log, '(?m)Dest filename: (.+?)\r?$') | ForEach-Object {
+        [IO.Path]::GetRelativePath($install, $_.Groups[1].Value) } | Where-Object { $_ -notlike 'unins000.*' })
+    Assert-That ($installed[0] -ceq 'version files\only 1.0.2.txt') "The first folder was not installed first, but $($installed[0])."
+    Assert-That ((($installed | Sort-Object) -join "`n") -ceq ($published -join "`n")) 'With a first folder, not every file was installed exactly once.'
     Assert-That ($log -match '(?s)exit code 0\..*Another copy took over.*exit code 3\.') 'The setup did not watch the copy that the user had opened.'
     Wait-App '1.0.1' '--background'
     Assert-That ((Program-Hashes $install) -ceq $hashes -and (File-Hash $settings) -eq $settingsBefore) 'The previous version did not come back whole.'
@@ -384,7 +390,7 @@ try {
     Invoke-Step 'Build broken 1.0.2' { Build-Version '1.0.2' -Broken }
     Invoke-Step 'Build 1.0.3 as from source, without a relay' { Build-Version '1.0.3' -FromSource }
     Invoke-Step 'Build with a copy failure at the last file' { Build-Fixture 'late' 'PadinaTestLateCopy' }
-    Invoke-Step 'Build where the user opens the program too early' { Build-Fixture 'opened' 'PadinaTestOpened' }
+    Invoke-Step 'Build where the user opens the program too early' { Build-Fixture 'opened' 'PadinaTestOpened', 'FirstFolder "version files"' }
     if ($script:failures -gt 0) { throw 'No setup to test.' }
     Invoke-Step '1. Fresh per-user install and first start' { Test-FreshInstall }
     Invoke-Step '2. Running tool survives a successful update' { Test-WorkingUpdate }
