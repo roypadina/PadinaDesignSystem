@@ -1,4 +1,9 @@
 using System.Windows.Threading;
+using Xunit.Sdk;
+using Xunit.v3;
+
+// The tests share one UI thread and one look; a picture waits on that thread, and another test would switch the look meanwhile.
+[assembly: Parallelization(Mode = ParallelMode.None)]
 
 namespace PadinaKit.Tests;
 
