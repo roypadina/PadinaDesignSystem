@@ -4,10 +4,10 @@ name: Windows kit
 on:
   push:
     branches: [main]
-    paths: ["windows/**", ".github/workflows/windows-kit.yml"]
+    paths: ["windows/**", ".github/workflows/windows-kit.yml", ".github/workflows/windows-app.yml"]
   pull_request:
     branches: [main]
-    paths: ["windows/**", ".github/workflows/windows-kit.yml"]
+    paths: ["windows/**", ".github/workflows/windows-kit.yml", ".github/workflows/windows-app.yml"]
 
 permissions:
   contents: read
@@ -76,3 +76,13 @@ jobs:
           path: |
             ${{ runner.temp }}/kit-setup/logs/
             ${{ runner.temp }}/kit-setup/*/inno-bootstrap.log
+
+  update:
+    uses: ./.github/workflows/windows-app.yml
+    with:
+      kit: .
+      tests: |
+        Set-Location windows
+        dotnet test --project Tests/Core
+      publish: ./windows/KitSample/publish.ps1
+      setup-script: ./windows/KitSample/setup.iss

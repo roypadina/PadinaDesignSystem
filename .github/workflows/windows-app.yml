@@ -1,0 +1,125 @@
+name: Windows app
+
+# In a repo with this kit checked out as a submodule, add .github/workflows/windows.yml:
+#
+# name: Windows
+# on: [push, pull_request]
+# permissions:
+#   contents: read
+# jobs:
+#   windows:
+#     uses: roypadina/PadinaDesignSystem/.github/workflows/windows-app.yml@main
+#     with:
+#       tests: |
+#         Set-Location windows
+#         dotnet test
+#       publish: ./windows/publish.ps1
+#       setup-script: ./windows/setup.iss
+#
+# publish.ps1 takes -Out and uses the app's version by default. The update test also
+# passes -Version and -Properties to build two versions with a throwaway feed.
+
+on:
+  workflow_call:
+    inputs:
+      kit:
+        type: string
+        default: external/PadinaDesignSystem
+      tests:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: string
+      setup-script:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Run the app's tests
+        shell: pwsh
+        env:
+          APP_TESTS: ${{ inputs.tests }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & ([scriptblock]::Create($env:APP_TESTS))
+
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the app's setup
+        shell: pwsh
+        env:
+          KIT: ${{ inputs.kit }}
+          APP_PUBLISH: ${{ inputs.publish }}
+          APP_SETUP: ${{ inputs.setup-script }}
+        run: |
+          $program = Join-Path $env:RUNNER_TEMP 'program'
+          $out = Join-Path $env:RUNNER_TEMP 'setup'
+          & (Resolve-Path -LiteralPath $env:APP_PUBLISH).Path -Out $program
+          if ($LASTEXITCODE) { throw 'App publish failed.' }
+          & (Join-Path $env:KIT 'windows/Setup/build-setup.ps1') -Script $env:APP_SETUP -Source $program -Out $out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-setup
+          path: ${{ runner.temp }}/setup/*-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Prove the app can update from a signed feed
+        shell: pwsh
+        env:
+          KIT: ${{ inputs.kit }}
+          APP_PUBLISH: ${{ inputs.publish }}
+          APP_SETUP: ${{ inputs.setup-script }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'app-update'
+          $logs = Join-Path $out 'logs'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          & (Join-Path $env:KIT 'windows/Setup/test-update.ps1') -Publish $env:APP_PUBLISH -Script $env:APP_SETUP -Out $out *>&1 |
+              Tee-Object -FilePath (Join-Path $logs 'test.log')
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: windows-update-logs
+          path: |
+            ${{ runner.temp }}/app-update/logs/
+            ${{ runner.temp }}/app-update/*/inno-bootstrap.log

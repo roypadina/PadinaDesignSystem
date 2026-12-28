@@ -3,10 +3,12 @@
 param([Parameter(Mandatory)][string]$Out)
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-tools.ps1')
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 $logs = Join-Path $Out 'logs'
 [void][IO.Directory]::CreateDirectory($logs)
 $sample = Join-Path $PSScriptRoot '..\KitSample'
+$setupName = 'kit-sample-Setup.exe'
 $programs = [Environment]::GetFolderPath('Programs')
 $install = Join-Path $env:LOCALAPPDATA 'Programs\kit-sample'
 $exe = Join-Path $install 'KitSample.exe'
@@ -23,42 +25,6 @@ $beatFile = Join-Path $Out 'tool-beat.txt'
 $script:toolProcess = $null
 $script:failures = 0
 
-function Assert-That([bool]$Condition, [string]$Message) {
-    if (-not $Condition) { throw $Message }
-}
-
-function Invoke-Step([string]$Name, [scriptblock]$Body) {
-    Write-Host "::group::$Name"
-    try {
-        & $Body
-        Write-Host "PASS $Name"
-    } catch {
-        $script:failures++
-        Write-Host "FAIL $Name — $_"
-        Write-Host $_.ScriptStackTrace
-    } finally {
-        Write-Host '::endgroup::'
-    }
-}
-
-function Start-Program([string]$File, [string[]]$Arguments) {
-    $start = [Diagnostics.ProcessStartInfo]::new($File)
-    $start.WorkingDirectory = $Out
-    foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) }
-    [Diagnostics.Process]::Start($start)
-}
-
-function Wait-Until([string]$Message, [scriptblock]$Condition, [int]$Seconds = 30) {
-    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
-    do {
-        try {
-            if (& $Condition) { return }
-        } catch [IO.IOException] {}
-        Start-Sleep -Milliseconds 100
-    } while ([DateTime]::UtcNow -lt $deadline)
-    throw $Message
-}
-
 function Read-Marker {
     if (Test-Path -LiteralPath $running) { [IO.File]::ReadAllText($running) }
     else { '' }
@@ -74,23 +40,10 @@ function Wait-App([string]$Version, [string]$Arguments = '') {
     }
 }
 
-function Quit-App {
-    $process = Start-Program $exe '--quit'
-    Assert-That ($process.WaitForExit(15000)) '--quit did not return.'
-    Assert-That ($process.ExitCode -eq 0) "--quit returned $($process.ExitCode)."
-}
-
 function Build-Version([string]$Version, [switch]$Broken) {
     $publish = Join-Path $Out "publish $Version"
-    $tools = Join-Path $Out "tool $Version"
-    $versionArgs = @("-p:Version=$Version", '-p:DebugType=None', '-p:DebugSymbols=false')
-    dotnet publish (Join-Path $sample 'App') -c Release -r win-x64 --self-contained -p:PublishSingleFile=false `
-        "-p:SampleBroken=$($Broken.IsPresent.ToString().ToLowerInvariant())" @versionArgs -o $publish
-    if ($LASTEXITCODE -ne 0) { throw "App publish failed for $Version." }
-    dotnet publish (Join-Path $sample 'Tool') -c Release -r win-x64 --self-contained -p:PublishSingleFile=true `
-        -p:IncludeNativeLibrariesForSelfExtract=true @versionArgs -o $tools
-    if ($LASTEXITCODE -ne 0) { throw "Tool publish failed for $Version." }
-    Copy-Item -LiteralPath (Join-Path $tools 'kitsample-tool.exe') -Destination $publish
+    & (Join-Path $sample 'publish.ps1') -Version $Version -Out $publish -Properties @(
+        "-p:SampleBroken=$($Broken.IsPresent.ToString().ToLowerInvariant())")
     $markerDir = Join-Path $publish 'version files'
     [void][IO.Directory]::CreateDirectory($markerDir)
     [IO.File]::WriteAllText((Join-Path $markerDir "only $Version.txt"), $Version)
@@ -102,19 +55,6 @@ function Build-LateCopy {
     $sampleScript = (Resolve-Path -LiteralPath (Join-Path $sample 'setup.iss')).Path
     Set-Content -LiteralPath $scriptPath -Encoding utf8 -Value @('#define PadinaTestLateCopy', "#include `"$sampleScript`"")
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script $scriptPath -Source (Join-Path $Out 'publish 1.0.2') -Out (Join-Path $Out 'late')
-}
-
-function Start-Setup([string]$Build, [string]$LogName, [string[]]$Options = @()) {
-    $setup = Join-Path $Out "$Build\kit-sample-Setup.exe"
-    $log = Join-Path $logs "$LogName.log"
-    Write-Host "$Build setup, log $log"
-    Start-Program $setup (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log") + $Options)
-}
-
-function Wait-Setup($Process) {
-    Assert-That ($Process.WaitForExit(90000)) "Setup PID $($Process.Id) timed out."
-    Write-Host "Setup PID $($Process.Id) exited with $($Process.ExitCode)."
-    $Process.ExitCode
 }
 
 function Invoke-Update([string]$Build, [string]$LogName, [string[]]$Extra = @()) {
@@ -314,20 +254,6 @@ function Test-ForeignFolder {
         [IO.File]::Delete($foreign)
         [IO.Directory]::Delete($folder)
     }
-}
-
-function Invoke-Uninstall([string]$Name, [string[]]$Extra = @()) {
-    $log = Join-Path $logs "$Name.log"
-    $uninstall = Start-Program (Join-Path $install 'unins000.exe') (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log") + $Extra)
-    Assert-That ($uninstall.WaitForExit(90000)) "Uninstaller PID $($uninstall.Id) timed out."
-    Assert-That ($uninstall.ExitCode -eq 0) "Uninstaller returned $($uninstall.ExitCode)."
-    # The launched EXE exits before its temporary copy finishes filesystem cleanup.
-    Wait-Until 'The uninstall log never recorded completion.' {
-        (Test-Path -LiteralPath $log) -and ((Get-Content -LiteralPath $log -Raw) -match 'Padina uninstall finished')
-    }
-    Assert-That (-not (Test-Path -LiteralPath $registry)) 'The Installed apps entry was left behind.'
-    Assert-That (-not (Test-Path -LiteralPath $shortcut)) 'The Start menu shortcut was left behind.'
-    Assert-That (-not (Test-Path -LiteralPath $install)) 'The program folder was left behind.'
 }
 
 function Test-UninstallKeepsData {
