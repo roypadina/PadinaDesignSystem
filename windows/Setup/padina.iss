@@ -460,7 +460,9 @@ begin
       Log('Program is still running after the watch.');
       Result := not Hidden;
     end else begin
-      if (State <> WaitSignaled) or not GetExitCodeProcess(Info.Process, Code) then
+      if State = WaitSignaled then
+        if not GetExitCodeProcess(Info.Process, Code) then State := WaitTimedOut;
+      if State <> WaitSignaled then
         RaiseException('Cannot read the exit code from {#PascalText(AppName)}.');
       Log('Program ended with exit code ' + IntToStr(Code) + '.');
       Result := Code = 0;

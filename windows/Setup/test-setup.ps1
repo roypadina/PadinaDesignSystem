@@ -379,6 +379,7 @@ try {
     Invoke-Step 'Build 1.0.1' { Build-Version '1.0.1' }
     Invoke-Step 'Build broken 1.0.2' { Build-Version '1.0.2' -Broken }
     Invoke-Step 'Build with a copy failure at the last file' { Build-LateCopy }
+    if ($script:failures -gt 0) { throw 'No setup to test.' }
     Invoke-Step '1. Fresh per-user install and first start' { Test-FreshInstall }
     Invoke-Step '2. Running tool survives a successful update' { Test-WorkingUpdate }
     Invoke-Step '3. Failed startup restores the previous install' { Test-Rollback '1.0.2' '03-broken' }
