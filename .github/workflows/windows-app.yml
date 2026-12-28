@@ -3,7 +3,13 @@ name: Windows app
 # In a repo with this kit checked out as a submodule, add .github/workflows/windows.yml:
 #
 # name: Windows
-# on: [push, pull_request]
+# on:
+#   push:
+#   pull_request:
+#   workflow_dispatch:
+#     inputs:
+#       release:
+#         type: boolean
 # permissions:
 #   contents: read
 # jobs:
@@ -15,9 +21,18 @@ name: Windows app
 #         dotnet test
 #       publish: ./windows/publish.ps1
 #       setup-script: ./windows/setup.iss
+#       release: ${{ inputs.release == true }}
+#       update-key: <the public key>
+#       feedback-endpoint: <the relay's address>
+#
+# Call it by commit, the same one as the submodule, instead of @main.
 #
 # publish.ps1 takes -Out and uses the app's version by default. The update test also
 # passes -Version and -Properties to build two versions with a throwaway feed.
+#
+# With release: true the setup gets this repo's own feed, the public key and the relay built in,
+# and build.json beside it says what was built. It is not signed here: no secret ever comes to CI.
+# Without it the app has no updates, reports or usage data, as a build from source.
 
 on:
   workflow_call:
@@ -34,6 +49,15 @@ on:
       setup-script:
         required: true
         type: string
+      release:
+        type: boolean
+        default: false
+      update-key:
+        type: string
+        default: ""
+      feedback-endpoint:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -79,16 +103,31 @@ jobs:
           KIT: ${{ inputs.kit }}
           APP_PUBLISH: ${{ inputs.publish }}
           APP_SETUP: ${{ inputs.setup-script }}
+          RELEASE: ${{ inputs.release }}
+          UPDATE_KEY: ${{ inputs.update-key }}
+          ENDPOINT: ${{ inputs.feedback-endpoint }}
         run: |
           $program = Join-Path $env:RUNNER_TEMP 'program'
           $out = Join-Path $env:RUNNER_TEMP 'setup'
-          & (Resolve-Path -LiteralPath $env:APP_PUBLISH).Path -Out $program
+          $built = [ordered]@{}
+          if ($env:RELEASE -eq 'true') {
+            if (-not $env:UPDATE_KEY) { throw 'A release needs update-key.' }
+            $built.KitUpdateFeed = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/appcast.xml"
+            $built.KitUpdateKey = $env:UPDATE_KEY
+            if ($env:ENDPOINT) { $built.KitFeedbackEndpoint = $env:ENDPOINT }
+          }
+          & (Resolve-Path -LiteralPath $env:APP_PUBLISH).Path -Out $program -Properties @($built.Keys | ForEach-Object { "-p:$_=$($built[$_])" })
           if ($LASTEXITCODE) { throw 'App publish failed.' }
           & (Join-Path $env:KIT 'windows/Setup/build-setup.ps1') -Script $env:APP_SETUP -Source $program -Out $out
+          if ($env:RELEASE -eq 'true') {
+            & (Join-Path $env:KIT 'windows/Setup/describe-setup.ps1') -Script $env:APP_SETUP -Source $program -Out $out -Built $built
+          }
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-setup
-          path: ${{ runner.temp }}/setup/*-Setup.exe
+          name: ${{ inputs.release && 'windows-release' || 'windows-setup' }}
+          path: |
+            ${{ runner.temp }}/setup/*-Setup.exe
+            ${{ runner.temp }}/setup/build.json
           if-no-files-found: error
           retention-days: 7
 

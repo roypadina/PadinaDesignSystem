@@ -9,11 +9,18 @@ on:
     branches: [main]
     paths: ["windows/**", ".github/workflows/windows-kit.yml", ".github/workflows/windows-app.yml"]
 
+  # A release build of the sample, to try the release tool with a throwaway key. Nothing is published.
+  workflow_dispatch:
+    inputs:
+      update-key:
+        required: true
+        type: string
+
 permissions:
   contents: read
 
 concurrency:
-  group: windows-kit-${{ github.ref }}
+  group: windows-kit-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -86,3 +93,5 @@ jobs:
         dotnet test --project Tests/Core
       publish: ./windows/KitSample/publish.ps1
       setup-script: ./windows/KitSample/setup.iss
+      release: ${{ github.event_name == 'workflow_dispatch' }}
+      update-key: ${{ inputs.update-key }}
