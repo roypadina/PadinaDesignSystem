@@ -53,6 +53,7 @@ internal static class Samples
         }), 420, 0, null),
         ("popup-body", DockMeter, 400, 0, null),
         ("emoji-cut", () => V(3, [.. Enumerable.Range(0, 16).Select(i => (UIElement)new Border { Width = 150 + i * 9, HorizontalAlignment = HorizontalAlignment.Left, Child = Text("✅ Saved 💾 and read 📖 today", PDFont.Body) })]).Margin(12, 12, 12, 12), 340, 0, null),
+        ("captions", Captions, 520, 0, null),
         ("settings-parts", () => V(16,
             new PDSegments<string>("Range", [("d", "Day"), ("w", "Week"), ("m", "Month")], "w", _ => { }),
             new PDGroup("Alerts", new PDPair(new PDToggle("Calls", true, _ => { }), new PDToggle("Messages", false, _ => { }, "Also while a call is on.")),
@@ -195,6 +196,19 @@ internal static class Samples
             new("3", "תצלומי הגינה", "photos · C:\\Harbor\\a folder with a rather long name in it", Said: true, Pill: new("No key", PDGlyph.Warning, PDRole.Turn), Control: () => Rank("Default (10)")),
         ], "2");
         return list.Margin(16, 16, 16, 16);
+    }
+
+    private static FrameworkElement Captions()
+    {
+        const string Long = "The list order is also the order of the trips: drag to sort. Boats with a lower number sail first; boats with the same number take turns and do not trade places before one is full. Run `harbor plan --week` to see the plan, and `harbor plan --help` for the rest.";
+        var open = new PDCaption(Long);
+        open.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        return V(16,
+            new PDGroup("Short", "Run `harbor status` to see it.", null, new PDToggle("Sail at night", false, Nothing, "Needs `lamps = on` in the plan")),
+            new PDGroup("Long", Long, new PDButton("Add…", Nothing, "", small: true), new PDToggle("Sail at night", false, Nothing)),
+            open,
+            new PDCaption("ההפלגות יוצאות לפי הסדר ברשימה: אפשר לגרור כדי לשנות. סירות עם מספר נמוך יוצאות קודם, ולכל סירה נקבע תור אחד בכל יום, חוץ מימי חג שבהם המזח סגור והפעילות עוברת ליום הבא. להצגת התוכנית: `harbor plan --week`.") { FlowDirection = FlowDirection.RightToLeft },
+            new PDCaption("One ` alone stays, and so do two in a row: ``.")).Margin(16, 16, 16, 16);
     }
 
     private static FrameworkElement PlainList()

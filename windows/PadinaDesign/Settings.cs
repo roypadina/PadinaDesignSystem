@@ -190,16 +190,16 @@ public sealed class PDGroup : StackPanel
 {
     private readonly Border _box;
     private readonly PDLines _lines;
-    private readonly TextBlock? _caption;
+    private readonly PDCaption? _caption;
     public string Title { get; }
 
-    /// <param name="caption">Explains the settings; it stands above them.</param>
+    /// <param name="caption">Explains the settings; it stands above them (<see cref="PDCaption"/>).</param>
     /// <param name="trailing">One small button at the right of the title ("Add…").</param>
     public PDGroup(string title, string caption, UIElement? trailing, params UIElement?[] lines)
     {
         Title = title;
         if (title.Length > 0) Children.Add(PD.Fill(PD.Text(title, PDFont.Title).Heading(2), right: trailing).Margin(4, 0, 4, caption.Length > 0 ? 1 : 6));
-        if (caption.Length > 0) Children.Add((_caption = PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true)).Margin(4, 0, 4, 7));
+        if (caption.Length > 0) Children.Add((_caption = new PDCaption(caption)).Margin(4, 0, 4, 7));
         _lines = new PDLines(lines);
         _box = PD.Box(_lines, PDColor.Soft, PDRadius.Group, 0, 3);
         _box.BorderThickness = new Thickness(PDLook.HighContrast ? 1 : 0);
@@ -232,6 +232,63 @@ public sealed class PDGroup : StackPanel
             both.Children.Clear();
             _box.Child = lines;
         }).Start();
+    }
+}
+
+/// <summary>
+/// Small explaining words. More than two lines fold behind "More", so a long explanation never pushes the settings away. `code` between backticks is drawn as code.
+/// A screen reader always hears all of it.
+/// </summary>
+public sealed class PDCaption : Panel
+{
+    /// <summary>What the folding button says, for the whole app: set it once for another language.</summary>
+    public sealed record Words(string More = "More", string Less = "Less", string MoreTip = "Show all of it", string LessTip = "Fold these words");
+    public static Words Said { get; set; } = new();
+
+    private const double Apart = 6;
+    private readonly TextBlock _words;
+    private readonly Button _fold = new();
+    private bool _open;
+
+    public PDCaption(string text)
+    {
+        _words = PD.Marked(text, PDFont.Caption, PDColor.SecondaryInk, lines: 2);
+        _words.MaxHeight = double.PositiveInfinity;  // set when folded
+        _words.VerticalAlignment = VerticalAlignment.Top;
+        _fold.SetResourceReference(StyleProperty, "PD.Bare");
+        _fold.Click += (_, _) => { _open = !_open; Paint(); InvalidateMeasure(); };
+        Children.Add(_words);
+        Children.Add(_fold);
+        Paint();
+    }
+
+    public string Text { set { PD.Mark(_words, value); InvalidateMeasure(); } }
+
+    private void Paint()
+    {
+        var words = _open ? Said.Less : Said.More;
+        _fold.Content = PD.Text(words, PDFont.Caption with { Weight = FontWeights.Bold }, PDColor.Accent);
+        _fold.Named(words, _open ? Said.LessTip : Said.MoreTip).Tip(_open ? Said.LessTip : Said.MoreTip);
+    }
+
+    protected override Size MeasureOverride(Size room)
+    {
+        var two = _words.LineHeight * 2.4;
+        _words.Measure(new Size(room.Width, double.PositiveInfinity));
+        var folds = _words.DesiredSize.Height > two;
+        _fold.Visibility = folds ? Visibility.Visible : Visibility.Collapsed;
+        _fold.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (!folds) return _words.DesiredSize;
+        _words.Measure(new Size(Math.Max(0, room.Width - _fold.DesiredSize.Width - Apart), _open ? double.PositiveInfinity : two));
+        return new Size(room.Width, _words.DesiredSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var fold = _fold.Visibility == Visibility.Visible ? _fold.DesiredSize : default;
+        _words.Arrange(new Rect(0, 0, Math.Max(0, size.Width - (fold.Width > 0 ? fold.Width + Apart : 0)), size.Height));
+        if (fold.Width > 0) _fold.Arrange(new Rect(size.Width - fold.Width, size.Height - fold.Height, fold.Width, fold.Height));
+        return size;
     }
 }
 
@@ -306,14 +363,14 @@ public class PDLine : Panel
         AutomationProperties.SetLiveSetting(_problem, AutomationLiveSetting.Assertive);
         _problemRow = PD.Fill(_problem, left: PD.Icon(PDGlyph.Warning, 12, PDColor.RoleInk(PDRole.Fix)).Margin(0, 0, 6));
         _problemRow.Visibility = Visibility.Collapsed;
-        _words = PD.V(1, PD.Text(title, PDFont.BodyStrong), caption.Length > 0 ? PD.Text(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true) : null);
+        _words = PD.V(1, PD.Text(title, PDFont.BodyStrong), caption.Length > 0 ? PD.Marked(caption, PDFont.Caption, PDColor.SecondaryInk, wrap: true) : null);
         UIElement words = glyph is null ? _words : PD.Fill(_words, left: PD.Icon(glyph, 16, PDColor.SecondaryInk).Margin(0, 0, 12));
         Children.Add(words);
         Children.Add(_problemRow);
         if (control is not null)
         {
             Children.Add(control);
-            if (!said && AutomationProperties.GetName(control).Length == 0) control.Named(title, caption);
+            if (!said && AutomationProperties.GetName(control).Length == 0) control.Named(title, PD.Unmarked(caption));
         }
         IsEnabledChanged += (_, _) =>
         {
@@ -558,7 +615,7 @@ public sealed class PDField : PDLine
         (box.Width, box.Text) = (width, text);
         if (mono) (box.FontFamily, box.FontSize) = (PDFont.MonoFamily, 13);
         PDHint.SetText(box, hint);
-        box.Named(title, caption.Length > 0 ? caption : hint);
+        box.Named(title, caption.Length > 0 ? PD.Unmarked(caption) : hint);
         box.FlowDirection = mono ? FlowDirection.LeftToRight : PD.Direction(text);
         box.TextChanged += (_, _) =>
         {
@@ -580,7 +637,7 @@ public sealed class PDSecret : PDLine
         Box = box;
         box.Width = width;
         PDHint.SetText(box, hint);
-        box.Named(title, hint.Length > 0 ? hint : caption);
+        box.Named(title, hint.Length > 0 ? hint : PD.Unmarked(caption));
         box.PasswordChanged += (_, _) => changed(box.Password);
     }
 }
@@ -1168,7 +1225,7 @@ public sealed class PDSetupSheet : DockPanel
 {
     public PDSetupSheet(string title, string text, UIElement? content, IEnumerable<UIElement> buttons, UIElement? leading = null, bool scrolls = false, UIElement? sign = null)
     {
-        UIElement words = PD.V(4, PD.Text(title, PDFont.Sentence with { Size = 21 }, wrap: true).Heading(1), text.Length > 0 ? PD.Text(text, PDFont.Body, PDColor.SecondaryInk, wrap: true) : null);
+        UIElement words = PD.V(4, PD.Text(title, PDFont.Sentence with { Size = 21 }, wrap: true).Heading(1), text.Length > 0 ? PD.Marked(text, PDFont.Body, PDColor.SecondaryInk, wrap: true) : null);
         var top = new Border { Child = sign is null ? words : PD.Fill(words, left: new Border { Child = sign, Margin = new Thickness(0, 0, 16, 0) }), Padding = new Thickness(24, 14, 24, 15) };
         top.SetResourceReference(Border.BackgroundProperty, PDColor.Hero);
         var foot = new Border { Child = PD.Fill(leading ?? new Border(), right: PD.H(8, [.. buttons])), Padding = new Thickness(24, 14, 24, 18) };

@@ -121,6 +121,19 @@ public static class PDEmoji
         if (BindingOperations.GetBinding(t, AutomationProperties.NameProperty)?.Converter is EmojiName)
             BindingOperations.ClearBinding(t, AutomationProperties.NameProperty);
 
+        if (Inlines(t, text) is not { } inlines) { t.Text = text; return; }
+        t.Inlines.Clear();
+        t.Inlines.AddRange(inlines);
+        // WPF leaves inline images out of Text. A later assignment to Text should still be read as written.
+        t.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(TextBlock.Text))
+        {
+            RelativeSource = RelativeSource.Self, Mode = BindingMode.OneWay, Converter = new EmojiName(t.Text, text),
+        });
+    }
+
+    /// <summary>The words with their emoji as pictures; null when there are none.</summary>
+    internal static List<Inline>? Inlines(TextBlock t, string text)
+    {
         List<Inline>? inlines = null;
         int at = 0, plain = 0;
         foreach (var (part, emoji) in Split(text))
@@ -140,15 +153,8 @@ public static class PDEmoji
             }
             at += part.Length;
         }
-        if (inlines is null) { t.Text = text; return; }
-        if (plain < text.Length) inlines.Add(new Run(text[plain..]));
-        t.Inlines.Clear();
-        t.Inlines.AddRange(inlines);
-        // WPF leaves inline images out of Text. A later assignment to Text should still be read as written.
-        t.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(TextBlock.Text))
-        {
-            RelativeSource = RelativeSource.Self, Mode = BindingMode.OneWay, Converter = new EmojiName(t.Text, text),
-        });
+        if (inlines is not null && plain < text.Length) inlines.Add(new Run(text[plain..]));
+        return inlines;
     }
 
     private sealed class EmojiName(string inlineText, string original) : IValueConverter

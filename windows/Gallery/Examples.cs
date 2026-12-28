@@ -181,6 +181,9 @@ internal static class Examples
                 new PDToggle("Show alerts", true, Save, "Off: they stay in the panel"),
                 new PDPicker<int>("Look for news", [(15, "Every 15 minutes"), (60, "Every hour")], 60, Save),
                 new PDStepper("Warn at", 80, 50, 95, 5, v => $"{v}%", Save)));
+        Part("PDCaption, PD.Marked", "The words over a group, by themselves. More than two lines fold behind More; `code` between backticks is drawn as code, in the caption of a setting too. `PD.Marked` does the same for a sentence of the app's own. Words from outside go through `Said`, which leaves backticks alone.", 360, () =>
+            V(12, new PDCaption("Boats sail in the order of the list: drag to sort. Boats with the same number take turns and do not trade places before one is full. Run `harbor plan` to see the week."),
+                Marked("Start it with `harbor sail`.", PDFont.Body)));
         Part("PDField, PDSecret, PDShortcut", "Words, a password that is never shown again, and a global shortcut. `Problem` says what is wrong, under the line.", 520, () =>
             new PDGroup("Office",
                 new PDField("Address", "https://harbor.example", Save, "https://…") { Problem = "This server does not answer." },

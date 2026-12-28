@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using PadinaDesign;
@@ -251,6 +252,57 @@ internal static class Checks
 
     private static void SettingsList(Action<string, object?, object?> isEqual)
     {
+        var caption = new PDCaption("Sail with `harbor sail`, one ` alone, and a sentence that is long enough for four lines or more in a narrow window, whatever the letters measure.");
+        var (told, more) = (caption.Children.OfType<TextBlock>().Single(), caption.Children.OfType<Button>().Single());
+        void Wide(double width) { caption.Measure(new Size(width, double.PositiveInfinity)); caption.Arrange(new Rect(0, 0, width, caption.DesiredSize.Height)); }
+        Wide(2000);
+        isEqual("a short caption has no More", Visibility.Collapsed, more.Visibility);
+        Wide(260);
+        var folded = caption.DesiredSize.Height;
+        isEqual("a long one folds to two lines", (Visibility.Visible, true), (more.Visibility, folded is > 28 and < 36));
+        isEqual("a screen reader hears all of it, without the marks of code", true, AutomationProperties.GetName(told).StartsWith("Sail with harbor sail, one ` alone", StringComparison.Ordinal) && AutomationProperties.GetName(told).EndsWith("measure.", StringComparison.Ordinal));
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Wide(260);
+        isEqual("More opens it", (true, "Less"), (caption.DesiredSize.Height > folded + 14, AutomationProperties.GetName(more)));
+        var words = string.Join(" ", Enumerable.Repeat("The boats sail in the order of the list", 12));
+        var cut = new List<string>();
+        foreach (var scale in new[] { 1, 1.1, 1.25, 1.5, 1.75, 2, 2.25 })
+        {
+            foreach (var font in new[] { PDFont.Caption, PDFont.Small, PDFont.Meta, PDFont.Body, PDFont.Title })
+                foreach (var lines in new[] { 2, 3 }) Try($"{font.Size} pt, {lines} lines at {scale:P0}", PD.Text(words, font, lines: lines), font.Family.LineSpacing * font.Size, lines);
+            foreach (var font in new[] { PDFont.Caption, PDFont.Body, PDFont.Title })
+            {
+                var free = PD.Text(words, font, wrap: true);
+                free.Measure(new Size(300, 600));
+                var one = font.Family.LineSpacing * font.Size;
+                Try($"{font.Size} pt, wrapping, at {scale:P0}", PD.Text(words, font, wrap: true), one, (int)Math.Round(free.DesiredSize.Height / one));
+            }
+            Try($"caption at {scale:P0}", new PDCaption(words), 16, 2);
+            Try($"caption with code at {scale:P0}", new PDCaption(words + " and `harbor plan --week` shows it. " + words), 16, 2);
+            Try($"caption with code early at {scale:P0}", new PDCaption("Run `harbor plan` often. " + words), 16, 2);
+            void Try(string what, FrameworkElement part, double line, int lines)
+            {
+                var root = new Border { Child = new StackPanel { Children = { part } }, Width = 300, UseLayoutRounding = true };
+                VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+                root.Measure(new Size(300, 600));
+                root.Arrange(new Rect(0, 0, 300, 600));
+                root.UpdateLayout();
+                var text = part as TextBlock ?? ((Panel)part).Children.OfType<TextBlock>().Single();
+                var place = text.TransformToAncestor(root).Transform(new Point(0, 0));
+                if (!Drawn(root, scale, new Rect(place.X + 4, place.Y + line * (lines - 1) + 3, 150, line - 6)) || part.ActualHeight > line * (lines + 0.5)) cut.Add(what);
+            }
+        }
+        // The layout knows more lines than it draws: only the picture tells.
+        static bool Drawn(Visual root, double scale, Rect at)
+        {
+            var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(300 * scale), (int)(400 * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            picture.Render(root);
+            var (x, y, w, h) = ((int)(at.X * scale), (int)(at.Y * scale), (int)(at.Width * scale), (int)(at.Height * scale));
+            var pixels = new int[w * h];
+            picture.CopyPixels(new Int32Rect(x, y, w, h), pixels, w * 4, 0);
+            return pixels.Any(p => p != 0);
+        }
+        isEqual("the last line that fits has words, at every scale", "", string.Join("; ", cut));
         isEqual("the room follows the scale of now", new Rect(0, 0, 1280, 688), PDScreen.InUnits(0, 0, 1920, 1032, 144));
         var views = new List<string>();
         var segments = new PDSegments<string>("Range", [("d", "Day"), ("w", "Week"), ("m", "Month")], "w", views.Add);

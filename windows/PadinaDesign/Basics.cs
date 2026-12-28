@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -27,21 +28,55 @@ public static class PD
     /// <summary>Words in one of the look's fonts and colours. One line that ends in "…", or as many lines as needed with <paramref name="wrap"/>.</summary>
     public static TextBlock Text(string text, PDFont font, string color = PDColor.Ink, bool wrap = false, int lines = 0)
     {
-        var t = new TextBlock
+        var t = new PDLinedText(lines > 1 ? font.Size * 1.36 : 0)
         {
             FontFamily = font.Family, FontSize = font.Size, FontWeight = font.Weight, VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = wrap || lines > 1 ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        if (lines > 1)
-        {
-            t.LineHeight = Math.Ceiling(font.Size * 1.36);
-            t.MaxHeight = t.LineHeight * lines + 1;  // rounded to whole pixels at 125% a line can be a hair higher
-        }
+        if (lines > 1) t.MaxHeight = Math.Ceiling(font.Size * 1.36) * (lines + 0.4);
         else if (!wrap) t.Padding = Spare;
         t.SetResourceReference(TextBlock.ForegroundProperty, color);
         PDEmoji.Fill(t, text);
         return t;
     }
+
+    /// <summary>The app's own explaining words, with `code` between backticks drawn as code. Not for words from outside: those keep their backticks with <see cref="Text"/>.</summary>
+    public static TextBlock Marked(string text, PDFont font, string color = PDColor.Ink, bool wrap = false, int lines = 0)
+    {
+        var t = Text("", font, color, wrap, lines);
+        Mark(t, text);
+        return t;
+    }
+
+    internal static void Mark(TextBlock t, string text)
+    {
+        if (!CodeMarks.IsMatch(text))
+        {
+            t.ClearValue(AutomationProperties.NameProperty);
+            PDEmoji.Fill(t, text);
+            return;
+        }
+        t.Inlines.Clear();
+        var at = 0;
+        foreach (Match code in CodeMarks.Matches(text))
+        {
+            Plain(text[at..code.Index]);
+            t.Inlines.Add(new Run(code.Groups[1].Value) { FontFamily = PDFont.MonoFamily, FontSize = Math.Round(t.FontSize * PDFont.Code.Size / PDFont.Body.Size, 1), FlowDirection = FlowDirection.LeftToRight });
+            at = code.Index + code.Length;
+        }
+        Plain(text[at..]);
+        AutomationProperties.SetName(t, Unmarked(text));
+
+        void Plain(string words)
+        {
+            if (words.Length > 0) t.Inlines.AddRange(PDEmoji.Inlines(t, words) ?? [new Run(words)]);
+        }
+    }
+
+    /// <summary>For a screen reader: the same words without the backticks.</summary>
+    internal static string Unmarked(string text) => CodeMarks.Replace(text, "$1");
+    private static readonly Regex CodeMarks = new("(?<!`)`(?!`)([^`\n]+)`(?!`)", RegexOptions.Compiled);
+
 
     /// <summary>Words that came from outside, in their own direction: Hebrew and Arabic start at the right.</summary>
     public static TextBlock Said(string text, PDFont font, string color = PDColor.Ink, bool wrap = false, int lines = 0)
@@ -205,6 +240,35 @@ public sealed class PDStack : Panel
             at += (Down ? d.Height : d.Width) + Gap;
         }
         return size;
+    }
+}
+
+/// <summary>
+/// Text for a set number of lines. WPF puts the "…" one line early when the next line misses the room by a fraction of a pixel, as it does at 125% with most heights:
+/// here a line is a whole number of pixels at the scale it is drawn with.
+/// </summary>
+internal sealed class PDLinedText : TextBlock
+{
+    private readonly double _line;
+
+    public PDLinedText(double line)
+    {
+        _line = line;
+        if (line > 0) Loaded += (_, _) => Fit();
+        Fit();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Fit();
+    }
+
+    private void Fit()
+    {
+        if (_line <= 0) return;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        LineHeight = Math.Ceiling(Math.Ceiling(_line) * scale - 0.001) / scale;
     }
 }
 

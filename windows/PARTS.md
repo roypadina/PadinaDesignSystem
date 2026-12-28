@@ -9,7 +9,7 @@ Made by `dotnet run --project windows/Gallery -- parts windows` from [Examples.c
 - **Panel**: [PDHeader, PDSentence](#pdheader-pdsentence), [PDPanelList, PDRows, PDRow, PDDetails, PDFact](#pdpanellist-pdrows-pdrow-pddetails-pdfact), [PDStepBox, PDCode, PDSelectable](#pdstepbox-pdcode-pdselectable), [PDFold](#pdfold), [PDSearch, PDChips, PDChipItem](#pdsearch-pdchips-pdchipitem), [PDBanner, PDUndo](#pdbanner-pdundo), [PDEmpty](#pdempty)
 - **Main window**: [PDWindowBar](#pdwindowbar), [PDColumns, PDColumn, PDSidebar, PDSidebarGroup, PDSidebarItem](#pdcolumns-pdcolumn-pdsidebar-pdsidebargroup-pdsidebaritem)
 - **Notifications**: [PDPopup, PDPopupContent, PDPopupButton](#pdpopup-pdpopupcontent-pdpopupbutton), [PDPopupLook, PDPopupPlace](#pdpopuplook-pdpopupplace), [PDPopupProgress](#pdpopupprogress), [PDPopupGroup, PDPopupGroupRow](#pdpopupgroup-pdpopupgrouprow)
-- **Settings**: [PDSettings, PDPage, PDPane](#pdsettings-pdpage-pdpane), [PDGroup, PDToggle, PDPicker, PDStepper](#pdgroup-pdtoggle-pdpicker-pdstepper), [PDField, PDSecret, PDShortcut](#pdfield-pdsecret-pdshortcut), [PDSegments, PDPair, PDLine](#pdsegments-pdpair-pdline), [PDBlock, PDNothing, PDSaveBar](#pdblock-pdnothing-pdsavebar), [PDSetupSheet](#pdsetupsheet)
+- **Settings**: [PDSettings, PDPage, PDPane](#pdsettings-pdpage-pdpane), [PDGroup, PDToggle, PDPicker, PDStepper](#pdgroup-pdtoggle-pdpicker-pdstepper), [PDCaption, PD.Marked](#pdcaption-pdmarked), [PDField, PDSecret, PDShortcut](#pdfield-pdsecret-pdshortcut), [PDSegments, PDPair, PDLine](#pdsegments-pdpair-pdline), [PDBlock, PDNothing, PDSaveBar](#pdblock-pdnothing-pdsavebar), [PDSetupSheet](#pdsetupsheet)
 - **Fields**: [PDRadios, PDChecks](#pdradios-pdchecks), [PDNumber, PDDateTime, PDTime, PDDays](#pdnumber-pddatetime-pdtime-pddays), [PDEditor](#pdeditor)
 - **Lists and data**: [PDList, PDListItem](#pdlist-pdlistitem), [PDTable, PDTableColumn](#pdtable-pdtablecolumn), [PDUsageBar, PDCopyRow](#pdusagebar-pdcopyrow)
 - **Tools**: [PDHint, PDScroll](#pdhint-pdscroll), [PDScreen](#pdscreen), [PDLater](#pdlater), [PDPicture](#pdpicture), [PDContrast](#pdcontrast)
@@ -331,6 +331,17 @@ new PDGroup("Alerts", "They wait while you are in a call.", null,
 ```
 
 <img src="pictures/parts/pdgroup.png" width="512" alt="PDGroup, PDToggle, PDPicker, PDStepper">
+
+### PDCaption, PD.Marked
+
+The words over a group, by themselves. More than two lines fold behind More; `code` between backticks is drawn as code, in the caption of a setting too. `PD.Marked` does the same for a sentence of the app's own. Words from outside go through `Said`, which leaves backticks alone.
+
+```csharp
+V(12, new PDCaption("Boats sail in the order of the list: drag to sort. Boats with the same number take turns and do not trade places before one is full. Run `harbor plan` to see the week."),
+    Marked("Start it with `harbor sail`.", PDFont.Body))
+```
+
+<img src="pictures/parts/pdcaption.png" width="392" alt="PDCaption, PD.Marked">
 
 ### PDField, PDSecret, PDShortcut
 
