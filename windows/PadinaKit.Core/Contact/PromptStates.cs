@@ -93,6 +93,12 @@ public sealed class SupportPromptState
         SnoozedUntil = now.AddDays(14);
     }
 
+    /// <summary>A card that the app closed within 10 seconds was barely seen: it does not count as an ask. The snooze stays.</summary>
+    public void ClosedByApp(DateTimeOffset now)
+    {
+        if (now - LastShown < TimeSpan.FromSeconds(10)) ShownAt = [.. ShownAt.Where(d => d != LastShown)];
+    }
+
     /// <summary>Records a tip, a snooze, or the version where the user opted out.</summary>
     public void Record(SupportAnswer answer, DateTimeOffset now, string appVersion)
     {

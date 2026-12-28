@@ -44,7 +44,7 @@ public sealed class ContactCards
     private FrameworkElement? card;
     private IReadOnlyList<PDMenuEntry> entries = [];
     private DateTimeOffset? shownAt;
-    private Action? defer;
+    private Action<bool>? defer;  // true: the app closes the card, not the time
     private DateTimeOffset? tipOpened;
     private int presentation;
 
@@ -100,7 +100,7 @@ public sealed class ContactCards
     /// <summary>Defers the current card when another app window needs the user's attention.</summary>
     public void Close()
     {
-        if (shownAt is not null && defer is { } giveUp) giveUp();
+        if (shownAt is not null && defer is { } giveUp) giveUp(true);
         else popup?.Close();
     }
 
@@ -129,7 +129,7 @@ public sealed class ContactCards
             {
                 feedback.RecordShown(clock());
                 feedback.Save(store);
-            }, () => Answer(FeedbackAnswer.NotNow));
+            }, _ => Answer(FeedbackAnswer.NotNow));
     }
 
     private void ShowSupport(SupportReceipt receipt)
@@ -165,7 +165,11 @@ public sealed class ContactCards
         {
             support.RecordShown(clock());
             support.Save(store);
-        }, () => Answer(SupportAnswer.Snooze));
+        }, byApp =>
+        {
+            if (byApp) support.ClosedByApp(clock());
+            Answer(SupportAnswer.Snooze);
+        });
     }
 
     private static async Task CloseThanks(PDPopup active)
@@ -174,7 +178,7 @@ public sealed class ContactCards
         active.Close();
     }
 
-    private void Show(FrameworkElement body, string title, Action recordShown, Action giveUp)
+    private void Show(FrameworkElement body, string title, Action recordShown, Action<bool> giveUp)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         card = body;
@@ -190,7 +194,7 @@ public sealed class ContactCards
         {
             if (clock() - shownAt >= TimeSpan.FromMinutes(5) ||
                 DesktopQuiet.SecondsSinceInput() > 120 || DesktopQuiet.MicrophoneInUse())
-                giveUp();
+                giveUp(false);
         };
         popup = PDPopup.Show(PopupContent(body, title), closed: _ =>
         {

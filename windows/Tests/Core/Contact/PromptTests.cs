@@ -114,6 +114,21 @@ public sealed class PromptTests
     }
 
     [Fact]
+    public void ASupportCardTheAppClosedAtOnceIsNoAskButStillSnoozes()
+    {
+        var state = new SupportPromptState();
+        var (first, second) = (Install.AddDays(10), Install.AddDays(40));
+        state.RecordShown(first);
+        state.ClosedByApp(first.AddSeconds(10));
+        Assert.Equal([first], state.ShownAt);
+        state.RecordShown(second);
+        state.ClosedByApp(second.AddSeconds(9));
+        Assert.Equal([first], state.ShownAt);
+        Assert.False(Support(state, 53.9));
+        Assert.True(Support(state, 54));
+    }
+
+    [Fact]
     public void SupportStaysQuietForOneHundredEightyDaysAfterTip()
     {
         var state = new SupportPromptState();
