@@ -27,20 +27,90 @@ public sealed class UsageTests
         Assert.Null(store.Node("usage.state"));
     }
 
-    [Fact]
-    public void SetupChoiceIsUsedBeforeCountingAndOnlyOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SetupChoiceIsUsedBeforeCountingAndOnlyOnce(bool hasSetup)
     {
         var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"contact-test-{Guid.NewGuid():N}"));
         try
         {
-            File.WriteAllText(Path.Combine(folder.FullName, "setup.json"), """{"usageData":false}""");
+            var path = Path.Combine(folder.FullName, "setup.json");
+            if (hasSetup) File.WriteAllText(path, """{"usageData":false}""");
             var app = App(path: folder.FullName);
             var store = KitStore.For(app);
             var data = Usage(store, app: app);
             data.Start(Start);
             data.Count(UsageCounter.SettingsOpened);
+            Assert.Equal(!hasSetup, data.Enabled);
+            Assert.Equal(hasSetup ? 0 : 2, store.Node("usage.state")!["Counts"]!.AsObject().Count);
+            if (!hasSetup) File.WriteAllText(path, """{"usageData":false}""");
+            data.Enabled = true;
+            Assert.True(Usage(KitStore.For(app), app: app).Enabled);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task HeldSetupPausesUsageUntilRestartOrSettings(bool setupChoice, bool? settingsChoice)
+    {
+        var folder = Directory.CreateTempSubdirectory("contact-test-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "setup.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(new { usageData = setupChoice }));
+            var app = App(path: folder.FullName);
+            var store = KitStore.For(app);
+            store.Set("usage.state", JsonSerializer.SerializeToNode(new { FirstSeen = Start }));
+            var before = store.Node("usage.state")!.ToJsonString();
+            using var http = new HttpClient(new LocalHandler((_, _) => throw new InvalidOperationException("Unexpected report")));
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var data = Usage(store, http, app);
+                Assert.False(data.Enabled);
+                data.Start(Start);
+                data.Count(UsageCounter.SettingsOpened);
+                Assert.False(await data.SendIfDueAsync(Start.AddDays(1), Start, TestContext.Current.CancellationToken));
+                Assert.Equal(before, store.Node("usage.state")!.ToJsonString());
+                if (settingsChoice is bool choice)
+                {
+                    data.Enabled = choice;
+                    Assert.Equal(choice, data.Enabled);
+                }
+            }
+            Assert.Equal(settingsChoice ?? setupChoice, Usage(KitStore.For(app), app: app).Enabled);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{}")]
+    [InlineData("{\"usageData\":\"true\"}")]
+    public async Task InvalidSetupStaysOffUntilEnabledInSettings(string content)
+    {
+        var folder = Directory.CreateTempSubdirectory("contact-test-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "setup.json");
+            File.WriteAllText(path, content);
+            var app = App(path: folder.FullName);
+            var store = KitStore.For(app);
+            using var http = new HttpClient(new LocalHandler((_, _) => throw new InvalidOperationException("Unexpected report")));
+            var data = Usage(store, http, app);
             Assert.False(data.Enabled);
+            data.Start(Start);
+            data.Count(UsageCounter.SettingsOpened);
             Assert.Empty(store.Node("usage.state")!["Counts"]!.AsObject());
+            Assert.False(await data.SendIfDueAsync(Start.AddDays(1), Start, TestContext.Current.CancellationToken));
+
+            File.WriteAllText(path, """{"usageData":true}""");
+            data = Usage(KitStore.For(app), app: app);
+            Assert.False(data.Enabled);
             data.Enabled = true;
             Assert.True(Usage(KitStore.For(app), app: app).Enabled);
         }

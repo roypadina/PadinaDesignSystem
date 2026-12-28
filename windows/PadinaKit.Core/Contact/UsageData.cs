@@ -59,8 +59,9 @@ public sealed class UsageData
         if (!HasEndpoint) return;
         if (!state.SetupRead)
         {
-            bool? setupChoice = ReadSetup(Path.Combine(app.DataFolder, "setup.json"));
-            state = state with { SetupRead = true, Enabled = setupChoice ?? state.Enabled };
+            var (setupRead, setupChoice) = ReadSetup(Path.Combine(app.DataFolder, "setup.json"));
+            state = state with { SetupRead = setupRead, Enabled = setupChoice ?? state.Enabled };
+            if (!setupRead) return;
             if (state.Enabled) Save();
             else Clear();
         }
@@ -77,10 +78,10 @@ public sealed class UsageData
         {
             lock (gate)
             {
-                if (!HasEndpoint || state.Enabled == value) return;
+                if (!HasEndpoint || (state.SetupRead && state.Enabled == value)) return;
                 if (value)
                 {
-                    state = state with { Enabled = true };
+                    state = state with { Enabled = true, SetupRead = true };
                     Save();
                 }
                 else
@@ -229,17 +230,23 @@ public sealed class UsageData
 
     private void Save() => store.Set(Key, JsonSerializer.SerializeToNode(state));
 
-    private static bool? ReadSetup(string path)
+    private static (bool Read, bool? Choice) ReadSetup(string path)
     {
+        if (KitFiles.ReadIfThere(path) is not { } bytes)
+        {
+            // Only confirmed absence keeps the default. Access errors leave the choice pending.
+            try { File.GetAttributes(path); }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return (true, null); }
+            catch (Exception e) when (KitFiles.IsFileError(e)) { }
+            return (false, false);
+        }
         try
         {
-            if (KitFiles.ReadIfThere(path) is not { } bytes) return null;
             using var json = JsonDocument.Parse(bytes);
-            return json.RootElement.ValueKind == JsonValueKind.Object &&
-                json.RootElement.TryGetProperty("usageData", out var flag) && flag.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? flag.GetBoolean() : null;
+            return (true, json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("usageData", out var flag) && flag.ValueKind == JsonValueKind.True);
         }
-        catch (JsonException) { return null; }
+        catch (JsonException) { return (true, false); }
     }
 
     private static string[] FindInstalled(KeyValuePair<string, string>[] keys)
