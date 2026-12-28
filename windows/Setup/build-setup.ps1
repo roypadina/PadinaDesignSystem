@@ -1,0 +1,91 @@
+#Requires -Version 7.2
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Script,
+    [Parameter(Mandatory)][string]$Source,
+    [Parameter(Mandatory)][string]$Out,
+    [string]$SignCommand
+)
+
+$ErrorActionPreference = 'Stop'
+$Script = (Resolve-Path -LiteralPath $Script).Path
+$Source = (Resolve-Path -LiteralPath $Source).Path
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+[void][IO.Directory]::CreateDirectory($Out)
+
+# The official release and its asset digest are both pinned.
+$version = '7.1.1'
+$sha256 = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+$asset = "innosetup-$version-x64.exe"
+$url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/$asset"
+$cache = Join-Path $env:LOCALAPPDATA "PadinaSetup\Inno Setup $version"
+$cachedCompiler = Join-Path $cache 'ISCC.exe'
+
+function Find-Compiler {
+    $candidates = @(
+        $cachedCompiler
+        (Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+        (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 7\ISCC.exe')
+        (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe')
+    )
+    foreach ($file in $candidates) {
+        if ($file -and [IO.File]::Exists($file)) {
+            $reported = & $file --version 2>$null
+            if ($LASTEXITCODE -eq 0 -and ($reported -join '').Trim() -eq $version) {
+                return $file
+            }
+        }
+    }
+}
+
+$compiler = Find-Compiler
+if (-not $compiler) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $cache))
+    # A private download avoids colliding with another build. The compiler install is serialized.
+    $lockPath = "$cache.lock"
+    $deadline = [DateTime]::UtcNow.AddMinutes(2)
+    do {
+        try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    } until ($lock)
+    try {
+        $compiler = Find-Compiler
+        if (-not $compiler) {
+            $download = Join-Path (Split-Path -Parent $cache) "$([Guid]::NewGuid().ToString('N'))-$asset"
+            try {
+                Write-Host "Downloading Inno Setup $version from $url"
+                Invoke-WebRequest -Uri $url -OutFile $download
+                $actual = (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash
+                if ($actual -ne $sha256) { throw "Inno Setup SHA-256 mismatch. Expected $sha256, got $actual." }
+                Write-Host "Verified Inno Setup SHA-256 $actual"
+                $start = [Diagnostics.ProcessStartInfo]::new($download)
+                foreach ($arg in @('/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+                        '/SP-', '/NOICONS', "/DIR=$cache", "/LOG=$(Join-Path $Out 'inno-bootstrap.log')")) {
+                    $start.ArgumentList.Add($arg)
+                }
+                $install = [Diagnostics.Process]::Start($start)
+                try {
+                    $install.WaitForExit()
+                    if ($install.ExitCode -ne 0) { throw "Inno Setup bootstrap exited $($install.ExitCode)." }
+                } finally {
+                    $install.Dispose()
+                }
+                $compiler = Find-Compiler
+                if (-not $compiler) { throw "Inno Setup $version was not installed in $cache." }
+            } finally {
+                if ([IO.File]::Exists($download)) { [IO.File]::Delete($download) }
+            }
+        }
+    } finally {
+        $lock.Dispose()
+    }
+}
+
+$compilerArgs = @('-ni', "-DSourceDir=$Source", "-O$Out")
+if ($SignCommand) { $compilerArgs += '-DPadinaSign', "-sPadina=$SignCommand" }
+Write-Host "Compiling $Script with $compiler"
+& $compiler @compilerArgs $Script
+if ($LASTEXITCODE -ne 0) { throw "ISCC exited $LASTEXITCODE compiling $Script." }
