@@ -15,7 +15,8 @@ internal sealed record GuideLabel(string? Badge, string? Changed = null);
 
 internal sealed class GuideView : Grid
 {
-    internal const double PageWidth = 560, PageHeight = 520;
+    // 40 more than on the Mac: the words are 14 pt here, and the longest text the rules allow must fit without scrolling.
+    internal const double PageWidth = 560, PageHeight = 560;
     private const double PictureHeight = 250;
     private readonly IReadOnlyList<GuidePage> pages;
     private readonly GuideLabel[] labels;
