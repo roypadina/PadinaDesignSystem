@@ -93,7 +93,7 @@ const
   InstallFailedExit = 21;
   CurrentUserKey = $80000001;
   ReadKey = $20119;
-  WriteKey = $2011F;
+  AllOfKey = $F013F; { RegCopyTree refuses a target that is only open for writing. }
 
 type
   TProcessEntry = record
@@ -653,7 +653,7 @@ begin
   try
     Options := 0;
     if Volatile then Options := 1;
-    Code := CreateKey(CurrentUserKey, DestKey, 0, 0, Options, WriteKey, 0, Destination, Disposition);
+    Code := CreateKey(CurrentUserKey, DestKey, 0, 0, Options, AllOfKey, 0, Destination, Disposition);
     if Code = 0 then begin
       try
         Code := CopyKey(Source, 0, Destination);
@@ -1073,7 +1073,7 @@ procedure DeinitializeSetup;
 begin
   if not Committed and (Backup <> '') then RollBack;
   if (RegistryCopy <> '') and not RestoreIncomplete then RegDeleteKeyIncludingSubkeys(HKCU64, RegistryCopy);
-  Moved.Free;
+  if Moved <> nil then Moved.Free;
   { Inno only calls GetCustomSetupExitCode on success. The wait timeout is a
     PrepareToInstall failure, before touching the program or app registration. }
   if FailureCode = TimeoutExit then begin
@@ -1140,6 +1140,6 @@ end;
 
 procedure DeinitializeUninstall;
 begin
-  Moved.Free;
+  if Moved <> nil then Moved.Free;
   if Transaction <> 0 then CloseHandle(Transaction);
 end;
