@@ -62,10 +62,11 @@ internal static class Program
             }
             return app.Run(new PDWindow("Harbor", sample.Make(), sample.Width, sample.Height > 0 ? sample.Height : 820));
         }
-        var folder = args.Length > 0 ? args[0] : "pictures";
+        var folder = args.Length > 0 && args[0] != "parts" ? args[0] : "pictures";
         Directory.CreateDirectory(folder);
         
         PDLook.Start(new Application(), "Harbor", icon: Anchor(), dark: false);
+        if (args is ["parts", var place]) { Examples.Write(place); return 0; }
         var failed = PDContrast.Problems(PDAccent.Sky).Count + Checks.Failed();
         foreach (var dark in new[] { false, true })
         {

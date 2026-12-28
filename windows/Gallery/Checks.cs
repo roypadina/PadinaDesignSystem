@@ -21,6 +21,7 @@ internal static class Checks
             Console.WriteLine($"check failed: {what}: {got}, not {want}");
         }
 
+        Is("every part has an example in Examples.cs", "", string.Join(", ", Examples.Missing()));
         var launched = "";
         PDRow Row(string key) => new(null, key) { Key = key, Details = () => new Border { Height = 200 }, Launch = () => launched += key };
         var rows = new PDRows();

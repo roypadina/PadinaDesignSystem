@@ -42,6 +42,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet run --project windows/Gallery -c Release -- pictures
+      # The page of parts is made from Gallery/Examples.cs.
+      - name: PARTS.md is up to date
+        run: |
+          dotnet run --project windows/Gallery -c Release -- parts windows
+          git diff --exit-code -- windows/PARTS.md
       - uses: actions/upload-artifact@v7
         with:
           name: windows-pictures
