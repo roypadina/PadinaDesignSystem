@@ -142,7 +142,7 @@ public sealed class UpdateWindow : IDisposable
 
         PDButton Later() => new("Remind Me Later", () => { close(); _ = updater.RemindLater(state.Version); }, "Keep the update in the tray menu");
         PDButton Install(string name, string tip, bool now = false) =>
-            new(name, () => _ = updater.Install(state.Version, now), tip, PDButtonKind.Filled) { IsDefault = !now };
+            new(name, () => _ = updater.Install(state.Version, now ? state.BusyWith : null), tip, PDButtonKind.Filled) { IsDefault = !now };
     }
 
     private static string DownloadWords(int percent) => $"{percent}% downloaded";

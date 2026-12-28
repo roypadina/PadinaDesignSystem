@@ -53,10 +53,15 @@ internal static class UpdateSetup
         return command;
     }
 
-    internal static bool Start(ProcessStartInfo command)
+    /// <summary>Null when it did not start, otherwise done when the setup has ended.</summary>
+    internal static Task? Start(ProcessStartInfo command)
     {
-        using var process = Process.Start(command);
-        return process is not null;
+        return Process.Start(command) is { } process ? Ended(process) : null;
+
+        static async Task Ended(Process process)
+        {
+            using (process) await process.WaitForExitAsync();
+        }
     }
 
     private static string? CopyEnvironment(IDictionary source, Dictionary<string, string> environment)

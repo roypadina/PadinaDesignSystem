@@ -11,12 +11,13 @@ public sealed record UpdateState(UpdateStatus Status, string? Version = null, st
     string? Message = null, int Progress = 0, string? BusyWith = null, bool Background = false);
 
 /// <summary>The work to finish before ending, and the app thread on which to ask about it.</summary>
-/// <param name="BusyWith">Null when the app can stop, otherwise the words to show to the user.</param>
-/// <param name="FinishWork">Save and finish the app's work before the updater starts the setup.</param>
+/// <param name="BusyWith">Null when the app can stop, otherwise the words to show to the user, the same words as long as it is the same work.</param>
+/// <param name="FinishWork">Save and finish the app's work before the updater starts the setup. The app goes on when the update
+/// then has to wait, so this can be called again. The token ends an attempt that took too long.</param>
 /// <param name="End">End the app after the setup starts.</param>
 /// <param name="OnAppThread">Run or post an action on the app thread.</param>
 /// <param name="SinceLastInput">How long the PC has been without keyboard or pointer input.</param>
-public sealed record UpdaterHost(Func<string?> BusyWith, Func<Task> FinishWork, Action End,
+public sealed record UpdaterHost(Func<string?> BusyWith, Func<CancellationToken, Task> FinishWork, Action End,
     Action<Action> OnAppThread, Func<TimeSpan> SinceLastInput);
 
 /// <summary>The previous version after an update, or the version the setup rolled back.</summary>

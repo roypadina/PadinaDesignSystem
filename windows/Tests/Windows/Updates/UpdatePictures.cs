@@ -21,7 +21,7 @@ public sealed class UpdatePictures
                 Name = "Harbor", Slug = "harbor", Version = "1.1", Repo = new("https://github.com/example/harbor"), DataFolder = folder,
                 UpdateFeed = new("https://github.com/example/harbor/releases/latest/download/appcast.xml"), UpdateKey = "pictures only"
             };
-            var host = new UpdaterHost(() => null, () => Task.CompletedTask, () => { }, run => run(), () => TimeSpan.Zero);
+            var host = new UpdaterHost(() => null, _ => Task.CompletedTask, () => { }, run => run(), () => TimeSpan.Zero);
             using var updater = new Updater(brand, new KitStore(null), host);
             PDLook.Start(app, brand.Name, dark: false);
 

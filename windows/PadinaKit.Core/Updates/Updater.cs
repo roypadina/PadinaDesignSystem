@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http;
 using System.Threading.Channels;
@@ -13,6 +12,8 @@ public sealed class Updater : IDisposable
     private const string LastFailure = "updates.lastFailedCheck";
     private const string LastResult = "updates.lastCheckResult";
     private const string Skipped = "updates.skippedVersion";
+    private const string Offered = "updates.offeredVersion";
+    private const string Shown = "updates.shownVersion";
     private const string CheckSetting = "updates.autoCheck";
     private const string InstallSetting = "updates.autoInstall";
     private const string CouldNotCheck = "Could not check for updates. Please try again later.";
@@ -23,7 +24,7 @@ public sealed class Updater : IDisposable
     private readonly KitStore store;
     private readonly UpdaterHost host;
     private readonly TimeProvider clock;
-    private readonly Func<ProcessStartInfo, bool> startSetup;
+    private readonly Func<ProcessStartInfo, Task?> startSetup;
     private readonly Func<Guid> newDownloadId;
     private readonly UpdateFeed feed;
     private readonly string folder;
@@ -32,15 +33,15 @@ public sealed class Updater : IDisposable
     private readonly Channel<bool> wake = Channel.CreateBounded<bool>(1);
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken stop;
-    private readonly ConcurrentDictionary<Version, byte> offered = new();
+    private readonly Lock launching = new();
     private volatile UpdateState state;
     private UpdateRelease? release;
     private string? downloaded;
-    private Task? finishing;
     private InstallRequest request;
     private bool automaticPaused;
     private bool cleaned;
-    private bool handedOver;
+    private volatile bool handedOver;
+    private int withdrawals;
     private int started;
     private int disposed;
 
@@ -51,7 +52,7 @@ public sealed class Updater : IDisposable
         : this(app, store, host, TimeProvider.System, Guid.NewGuid, UpdateSetup.Start) { }
 
     internal Updater(KitApp app, KitStore store, UpdaterHost host, TimeProvider clock, Func<Guid> newDownloadId,
-        Func<ProcessStartInfo, bool> startSetup)
+        Func<ProcessStartInfo, Task?> startSetup)
     {
         App = app;
         this.store = store;
@@ -93,7 +94,7 @@ public sealed class Updater : IDisposable
         get => store.Flag(InstallSetting) ?? false;
         set
         {
-            store.Set(InstallSetting, value);
+            lock (launching) store.Set(InstallSetting, value);
             wake.Writer.TryWrite(true);
         }
     }
@@ -118,37 +119,37 @@ public sealed class Updater : IDisposable
     /// <summary>Checks now and shows the result, including when the app is up to date.</summary>
     public Task CheckNow() => Run(() => Check(manual: true));
 
-    /// <summary>Downloads and installs the offered version. An explicit confirmation can install while the app is busy.</summary>
-    public Task Install(bool now = false) => Install(State.Version, now);
+    /// <summary>Downloads and installs the offered version. With <paramref name="now"/> also during the work that <see cref="State"/> names.</summary>
+    public Task Install(bool now = false) => Install(State.Version, now ? State.BusyWith : null);
 
-    internal Task Install(string? version, bool now) => RunForVersion(version, async () =>
+    /// <param name="interrupt">The work the user agreed to interrupt. Other work makes the update wait and warn again.</param>
+    internal Task Install(string? version, string? interrupt) => RunForVersion(version, async () =>
     {
         request = InstallRequest.Manual;
-        await Advance(now);
+        await Advance(interrupt);
         if (State.Status == UpdateStatus.WaitingFor) wake.Writer.TryWrite(true);
     });
 
     /// <summary>Skips the offered version and clears its download.</summary>
     public Task SkipVersion() => SkipVersion(State.Version);
 
-    internal Task SkipVersion(string? version) => RunForVersion(version, () =>
+    internal Task SkipVersion(string? version) => Withdraw(version, () =>
     {
         store.Set(Skipped, release!.Number.ToString());
+        store.Remove(Offered);
         ClearRelease();
         Set(UpdateStatus.Idle);
-        return Task.CompletedTask;
     });
 
     /// <summary>Leaves the update in the tray menu and pauses installation until another check or an explicit install.</summary>
     public Task RemindLater() => RemindLater(State.Version);
 
-    internal Task RemindLater(string? version) => RunForVersion(version, () =>
+    internal Task RemindLater(string? version) => Withdraw(version, () =>
     {
-        offered.TryAdd(release!.Number, 0);
+        store.Set(Shown, release!.Number.ToString());
         request = InstallRequest.None;
         automaticPaused = true;
         Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready);
-        return Task.CompletedTask;
     });
 
     /// <summary>Reports a rollback and prevents that version from installing automatically again.</summary>
@@ -167,29 +168,30 @@ public sealed class Updater : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        lifetime.Cancel();
+        lock (launching) lifetime.Cancel();
         feed.Dispose();
         lifetime.Dispose();
     }
 
     internal void ShowUpdate()
     {
-        if (UpdateFeed.Number(State.Version) is { } number) offered.TryAdd(number, 0);
+        if (UpdateFeed.Number(State.Version) is { } number) store.Set(Shown, number.ToString());
         Show(activate: true);
     }
 
     internal Task Poll(DateTimeOffset startedAt) => Run(async () =>
     {
-        var now = clock.GetUtcNow();
-        var good = store.Date(LastGood);
-        var failed = store.Date(LastFailure);
-        var due = failed is { } lastFailure && (good is null || lastFailure >= good) ? now - lastFailure >= TimeSpan.FromHours(1) :
-            good is null || now - good.Value >= TimeSpan.FromDays(1);
-        if (CheckAutomatically && now - startedAt >= FirstDelay && due)
+        // The offer itself is not saved: after a restart it comes from the feed again, without waiting a day.
+        var outstanding = release is null && State.Status != UpdateStatus.Failed &&
+            UpdateFeed.Number(store.Text(Offered)) > UpdateFeed.Number(App.Version);
+        var due = LastCheckFailed ? Since(store.Date(LastFailure)) >= TimeSpan.FromHours(1) :
+            outstanding || Since(store.Date(LastGood)) >= TimeSpan.FromDays(1);
+        if (CheckAutomatically && Since(startedAt) >= FirstDelay && due)
             await Check(manual: false);
 
         if (release is null || handedOver) return;
-        var auto = InstallAutomatically && !automaticPaused && store.Flag(FailedKey(release.Number)) != true;
+        // A failed check can mean the version was withdrawn: only the user installs it then.
+        var auto = InstallAutomatically && !automaticPaused && !LastCheckFailed && store.Flag(FailedKey(release.Number)) != true;
         if (request == InstallRequest.Automatic && !auto)
         {
             request = InstallRequest.None;
@@ -197,21 +199,34 @@ public sealed class Updater : IDisposable
         }
         if (auto && request == InstallRequest.None) request = InstallRequest.Automatic;
         if (State.Status is UpdateStatus.Available or UpdateStatus.Ready or UpdateStatus.WaitingFor &&
-            !offered.ContainsKey(release.Number) &&
-            await OnAppThread(host.BusyWith) is null && offered.TryAdd(release.Number, 0))
+            store.Text(Shown) != release.Number.ToString() && await OnAppThread(host.BusyWith) is null)
+        {
+            store.Set(Shown, release.Number.ToString());
             Show(activate: false);
+        }
         if (request != InstallRequest.None)
-            await Advance(now: false);
+            await Advance(interrupt: null);
     });
+
+    private bool LastCheckFailed => store.Date(LastFailure) is { } failed && !(store.Date(LastGood) > failed);
+
+    /// <summary>A time in the future, after the clock was set back, counts as long ago.</summary>
+    private TimeSpan Since(DateTimeOffset? time) =>
+        time is { } then && clock.GetUtcNow() is var now && now >= then ? now - then : TimeSpan.MaxValue;
 
     private async Task Loop(DateTimeOffset startedAt)
     {
         try
         {
-            while (!stop.IsCancellationRequested && !handedOver)
+            while (!stop.IsCancellationRequested)
             {
-                await Poll(startedAt);
-                if (!handedOver) await WaitToPoll();
+                try { await Poll(startedAt); }
+                catch (Exception e) when (!stop.IsCancellationRequested)
+                {
+                    // The app could not say whether it is busy. Ask again next time instead of never.
+                    Trace.TraceWarning($"Updates: {e}");
+                }
+                await WaitToPoll();
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -228,6 +243,24 @@ public sealed class Updater : IDisposable
 
     private Task RunForVersion(string? version, Func<Task> action) =>
         Run(() => release is not null && release.Version == version ? action() : Task.CompletedTask);
+
+    /// <summary>Holds back the setup from this moment, also while another step is running, and then does <paramref name="action"/>.</summary>
+    private async Task Withdraw(string? version, Action action)
+    {
+        var holds = true;
+        lock (launching) withdrawals++;
+        try { await RunForVersion(version, () => { action(); LetGo(); return Task.CompletedTask; }); }
+        finally { LetGo(); }
+
+        void LetGo()
+        {
+            lock (launching)
+            {
+                if (holds) withdrawals--;
+                holds = false;
+            }
+        }
+    }
 
     private Task Run(Func<Task> action, bool allowOff = false) => Task.Run(async () =>
     {
@@ -265,6 +298,7 @@ public sealed class Updater : IDisposable
             store.Set(LastResult, CouldNotCheck);
             if (release is null) Set(UpdateStatus.Failed, CouldNotCheck);
             else Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready, manual ? CouldNotCheck : null);
+            if (manual) wake.Writer.TryWrite(true);
             return;
         }
 
@@ -275,21 +309,23 @@ public sealed class Updater : IDisposable
         if (skipped || found is null)
         {
             ClearRelease();
+            store.Remove(Offered);
             var result = skipped ? $"Version {found!.Version} is skipped." : "You have the newest version.";
             store.Set(LastResult, result);
             Set(UpdateStatus.UpToDate, result);
             return;
         }
 
-        if (release != found) ClearRelease();
+        if (release is not null && release with { Notes = found.Notes } != found) ClearRelease();
         release = found;
+        store.Set(Offered, found.Number.ToString());
         store.Set(LastResult, $"Version {found.Version} is available.");
-        if (manual) offered.TryAdd(found.Number, 0);
+        if (manual) store.Set(Shown, found.Number.ToString());
         Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready);
-        if (manual && InstallAutomatically) wake.Writer.TryWrite(true);
+        if (manual) wake.Writer.TryWrite(true);
     }
 
-    private async Task Advance(bool now)
+    private async Task Advance(string? interrupt)
     {
         var current = release!;
         if (downloaded is null)
@@ -315,55 +351,44 @@ public sealed class Updater : IDisposable
         }
 
         var background = request == InstallRequest.Automatic;
-        if (background && !InstallAutomatically)
+        if (Withdrawn(background) || await MustWait(background, interrupt)) return;
+
+        Set(UpdateStatus.Installing, background: background);
+        using (var limit = CancellationTokenSource.CreateLinkedTokenSource(stop))
         {
-            request = InstallRequest.None;
-            Set(UpdateStatus.Ready);
-            return;
-        }
-        if (!now)
-        {
-            var busy = await OnAppThread(host.BusyWith);
-            if (busy is not null || (background && await OnAppThread(host.SinceLastInput) < IdleForInstall))
+            try
             {
-                Set(UpdateStatus.WaitingFor, busy is null ? "Waiting until this PC has been idle for five minutes." :
-                    $"Waiting to install while {busy}.", busy: busy);
+                await OnAppThread(() => host.FinishWork(limit.Token)).Unwrap().WaitAsync(FinishLimit, clock, stop);
+            }
+            catch (Exception)
+            {
+                limit.Cancel();
+                stop.ThrowIfCancellationRequested();
+                InstallFailed("The app could not finish its work. Please try the update again.");
                 return;
             }
         }
 
-        Set(UpdateStatus.Installing, background: background);
-        try
-        {
-            if (finishing is null || finishing.IsCompleted) finishing = OnAppThread(host.FinishWork).Unwrap();
-            await finishing.WaitAsync(FinishLimit, clock, stop);
-        }
-        catch (Exception)
-        {
-            stop.ThrowIfCancellationRequested();
-            InstallFailed("The app could not finish its work. Please try the update again.");
-            return;
-        }
-
-        stop.ThrowIfCancellationRequested();
-        if (background && !InstallAutomatically)
-        {
-            request = InstallRequest.None;
-            Set(UpdateStatus.Ready);
-            return;
-        }
         var pathToStart = downloaded!;
         var verified = false;
+        Task? ended;
         try
         {
             var setup = UpdateSetup.Command(pathToStart, background);
             using var held = File.Open(pathToStart, FileMode.Open, FileAccess.Read, FileShare.Read);
             feed.VerifySetup(current, held);
             verified = true;
-            if (!startSetup(setup)) throw new InvalidOperationException();
+            // Finishing and checking take time, in which work or the user can come back.
+            if (await MustWait(background, interrupt)) return;
+            lock (launching)
+            {
+                if (Withdrawn(background)) return;
+                ended = startSetup(setup) ?? throw new InvalidOperationException();
+            }
         }
         catch (Exception)
         {
+            stop.ThrowIfCancellationRequested();
             if (!verified)
             {
                 Delete(pathToStart);
@@ -375,7 +400,41 @@ public sealed class Updater : IDisposable
         }
 
         handedOver = true;
+        _ = AfterSetup(ended);
         host.OnAppThread(host.End);
+    }
+
+    /// <summary>The user chose Later or Skip, turned automatic installation off, or the app ends.</summary>
+    private bool Withdrawn(bool background)
+    {
+        lock (launching)
+            if (withdrawals == 0 && !stop.IsCancellationRequested && (!background || InstallAutomatically)) return false;
+        stop.ThrowIfCancellationRequested();
+        if (background) request = InstallRequest.None;
+        Set(UpdateStatus.Ready);
+        return true;
+    }
+
+    private async Task<bool> MustWait(bool background, string? interrupt)
+    {
+        var busy = await OnAppThread(host.BusyWith);
+        if (busy is null ? !background || await OnAppThread(host.SinceLastInput) >= IdleForInstall : busy == interrupt) return false;
+        Set(UpdateStatus.WaitingFor, busy is null ? "Waiting until this PC has been idle for five minutes." :
+            $"Waiting to install while {busy}.", busy: busy);
+        return true;
+    }
+
+    /// <summary>The setup waits for the app to end. When it is gone and the app is still here, it gave up.</summary>
+    private async Task AfterSetup(Task ended)
+    {
+        try { await ended.WaitAsync(stop); }
+        catch (Exception) when (stop.IsCancellationRequested) { return; }
+        handedOver = false;
+        await Run(() =>
+        {
+            InstallFailed("The update was not installed. Please try again.");
+            return Task.CompletedTask;
+        });
     }
 
     private void InstallFailed(string words)

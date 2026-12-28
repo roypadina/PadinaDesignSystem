@@ -19,8 +19,10 @@ public sealed class UpdaterTests : IAsyncLifetime
     private int nextDownload;
     private string? busy;
     private TimeSpan idle;
-    private Func<Task> finish = () => Task.CompletedTask;
-    private Func<ProcessStartInfo, bool> launch = _ => true;
+    private Func<string?>? askBusy;
+    private Func<CancellationToken, Task> finish = _ => Task.CompletedTask;
+    private static readonly Task StillOpen = new TaskCompletionSource().Task;
+    private Func<ProcessStartInfo, Task?> launch = _ => StillOpen;
 
     private string Downloads => Path.Combine(folder, "Updates");
     private KitApp App => new()
@@ -200,7 +202,7 @@ public sealed class UpdaterTests : IAsyncLifetime
     public async Task TheSetupIsCheckedAgainAfterFinishingWork()
     {
         server.Publish();
-        finish = () =>
+        finish = _ =>
         {
             var path = Assert.Single(Directory.GetFiles(Downloads));
             var changed = File.ReadAllBytes(path);
@@ -242,7 +244,7 @@ public sealed class UpdaterTests : IAsyncLifetime
                     Assert.ThrowsAny<IOException>(() => File.OpenWrite(command.FileName).Dispose());
                     Assert.ThrowsAny<IOException>(() => File.Move(command.FileName, command.FileName + ".moved"));
                 }
-                return true;
+                return StillOpen;
             };
             using var updater = Make();
             updater.InstallAutomatically = background;
@@ -334,7 +336,7 @@ public sealed class UpdaterTests : IAsyncLifetime
         var offered = updater.State.Version;
         server.Publish(server.Cast(server.Item("3")));
         await updater.CheckNow();
-        await updater.Install(offered, now: true);
+        await updater.Install(offered, interrupt: null);
         await updater.SkipVersion(offered);
         Assert.Equal("3", updater.State.Version);
         Assert.Equal(UpdateStatus.Available, updater.State.Status);
@@ -348,7 +350,7 @@ public sealed class UpdaterTests : IAsyncLifetime
     public async Task ASetupThatDoesNotStartLeavesTheAppRunning(bool throws)
     {
         server.Publish();
-        launch = _ => throws ? throw new InvalidOperationException() : false;
+        launch = _ => throws ? throw new InvalidOperationException() : null;
         using var updater = Make();
         await updater.CheckNow();
         await updater.Install();
@@ -356,7 +358,7 @@ public sealed class UpdaterTests : IAsyncLifetime
         Assert.Contains("setup did not start", updater.State.Message);
         Assert.Equal(["finish", "setup"], handover);
 
-        launch = _ => true;
+        launch = _ => StillOpen;
         await updater.Install();
         Assert.Equal(UpdateStatus.Installing, updater.State.Status);
         Assert.Equal(["finish", "setup", "finish", "setup", "end"], handover);
@@ -368,7 +370,8 @@ public sealed class UpdaterTests : IAsyncLifetime
     {
         server.Publish();
         var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        finish = () => stuck.Task;
+        var ended = CancellationToken.None;
+        finish = token => { ended = token; return stuck.Task; };
         using var updater = Make();
         await updater.CheckNow();
         var work = updater.Install();
@@ -380,7 +383,251 @@ public sealed class UpdaterTests : IAsyncLifetime
         Assert.Equal(UpdateStatus.Failed, updater.State.Status);
         Assert.Contains("could not finish", updater.State.Message);
         Assert.Equal(["finish"], handover);
+        Assert.True(ended.IsCancellationRequested);
+
+        // The next try finishes the work of its own time, not the old attempt's.
+        finish = _ => Task.CompletedTask;
+        await updater.Install();
+        Assert.Equal(["finish", "finish", "setup", "end"], handover);
         stuck.SetResult();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WorkThatStartsWhileFinishingHoldsTheSetupBack(bool agreedToOther)
+    {
+        server.Publish();
+        using var updater = Make();
+        await updater.CheckNow();
+        if (agreedToOther)
+        {
+            busy = "a review is running";
+            await updater.Install();
+        }
+        finish = _ => { busy = "a file is being sent"; return Task.CompletedTask; };
+        await updater.Install(now: true);
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        Assert.Equal("a file is being sent", updater.State.BusyWith);
+        Assert.Empty(starts);
+
+        finish = _ => Task.CompletedTask;
+        busy = null;
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task InstallNowFromAnIdleWaitStillWarnsAboutNewWork()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.InstallAutomatically = true;
+        await updater.CheckNow();
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Null(updater.State.BusyWith);
+        busy = "a review is running";
+        await updater.Install(now: true);
+        Assert.Equal(busy, updater.State.BusyWith);
+        Assert.Empty(starts);
+        await updater.Install(now: true);
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task InputDuringFinishingPutsOffAnAutomaticInstall()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.InstallAutomatically = true;
+        idle = TimeSpan.FromMinutes(6);
+        await updater.CheckNow();
+        finish = _ => { idle = TimeSpan.Zero; return Task.CompletedTask; };
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        Assert.Empty(starts);
+    }
+
+    [Theory]
+    [InlineData("later")]
+    [InlineData("skip")]
+    [InlineData("setting off")]
+    [InlineData("app ends")]
+    public async Task AChangeOfMindDuringTheLastStepsStopsTheSetup(string change)
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.InstallAutomatically = true;
+        idle = TimeSpan.FromMinutes(6);
+        await updater.CheckNow();
+        var decision = Task.CompletedTask;
+        finish = _ =>
+        {
+            if (change == "later") decision = updater.RemindLater();
+            if (change == "skip") decision = updater.SkipVersion();
+            if (change == "setting off") updater.InstallAutomatically = false;
+            if (change == "app ends") updater.Dispose();
+            return Task.CompletedTask;
+        };
+        await updater.Poll(clock.GetUtcNow());
+        await decision;
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Empty(starts);
+        Assert.DoesNotContain("end", handover);
+        if (change == "app ends") return;
+        Assert.Equal(change == "skip" ? UpdateStatus.Idle : UpdateStatus.Ready, updater.State.Status);
+        if (change == "skip") return;
+
+        // Asking for it again still works.
+        finish = _ => Task.CompletedTask;
+        await updater.Install();
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task LaterWinsWhileThePollStillAsksTheApp()
+    {
+        server.Publish();
+        using var updater = Make();
+        busy = "a review is running";
+        await updater.CheckNow();
+        await updater.Install();
+        var later = Task.CompletedTask;
+        askBusy = () =>
+        {
+            askBusy = null;
+            later = updater.RemindLater();
+            return null;
+        };
+        busy = null;
+        await updater.Poll(clock.GetUtcNow());
+        await later;
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.Ready, updater.State.Status);
+        Assert.Empty(starts);
+    }
+
+    [Fact]
+    public async Task ASetupThatGivesUpWhileTheAppIsOpenCanBeTriedAgain()
+    {
+        server.Publish();
+        var gaveUp = new TaskCompletionSource();
+        launch = _ => gaveUp.Task;
+        using var updater = Make();
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        updater.Changed += state => { if (state.Status == UpdateStatus.Failed) failed.TrySetResult(); };
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Installing, updater.State.Status);
+        gaveUp.SetResult();
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Contains("was not installed", updater.State.Message);
+
+        launch = _ => StillOpen;
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Installing, updater.State.Status);
+        Assert.Equal(2, starts.Count);
+    }
+
+    [Fact]
+    public async Task AfterAFailedCheckOnlyTheUserInstallsTheOldOffer()
+    {
+        server.Publish();
+        using var updater = Make();
+        await updater.CheckNow();
+        updater.InstallAutomatically = true;
+        idle = TimeSpan.FromMinutes(6);
+        server.Publish(missingSignature: true);
+        clock.Forward(TimeSpan.FromDays(1));
+        await updater.Poll(clock.GetUtcNow() - TimeSpan.FromHours(1));
+        await updater.Poll(clock.GetUtcNow());
+        Assert.StartsWith("Could not check", updater.LastCheckResult);
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+        Assert.Empty(starts);
+
+        server.Publish();
+        clock.Forward(TimeSpan.FromHours(1));
+        await updater.Poll(clock.GetUtcNow() - TimeSpan.FromHours(1));
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task NewNotesForTheSameSetupKeepTheDownloadAndTheRequest()
+    {
+        server.Publish();
+        using var updater = Make();
+        busy = "a review is running";
+        await updater.CheckNow();
+        await updater.Install();
+        var item = server.Item();
+        item.Element("description")!.Value = "Other words.";
+        server.Publish(server.Cast(item));
+        await updater.CheckNow();
+        Assert.Equal("Other words.", updater.State.Notes);
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        busy = null;
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Single(starts);
+        Assert.Single(server.Requests, path => path == LocalFeed.SetupPath);
+    }
+
+    [Fact]
+    public async Task AnAppThatCannotAnswerIsAskedAgain()
+    {
+        server.Publish();
+        using var updater = Make();
+        await updater.CheckNow();
+        busy = "a review is running";
+        await updater.Install();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        askBusy = () => { asked.TrySetResult(); throw new InvalidOperationException("made up"); };
+        updater.Start();
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await clock.TimerFor(TimeSpan.FromSeconds(2))
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Empty(starts);
+
+        var installed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        launch = _ => { installed.SetResult(); return StillOpen; };
+        askBusy = null;
+        busy = null;
+        await clock.TickUntil(installed.Task, TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task ARestartFindsTheOfferAgainWithoutShowingItTwice()
+    {
+        server.Publish();
+        using (var first = Make(saved: KitStore.For(App)))
+        {
+            await first.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+            Assert.Equal([false], shows);
+        }
+        using var again = Make(saved: KitStore.For(App));
+        clock.Forward(TimeSpan.FromHours(8));
+        await again.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+        Assert.Equal(UpdateStatus.Available, again.State.Status);
+        Assert.Equal([false], shows);
+
+        var asked = server.Requests.Count;
+        using var updated = Make(App with { Version = "2" }, KitStore.For(App));
+        await updated.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+        Assert.Equal(asked, server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task AClockThatWasSetBackDoesNotStopTheChecks()
+    {
+        server.Publish(server.Cast(server.Item("1")));
+        using var updater = Make();
+        var started = clock.GetUtcNow();
+        await updater.CheckNow();
+        clock.Forward(TimeSpan.FromDays(-90));
+        await updater.Poll(started);
+        Assert.Equal(4, server.Requests.Count);
+        await updater.Poll(started);
+        Assert.Equal(4, server.Requests.Count);
     }
 
     [Fact]
@@ -549,16 +796,15 @@ public sealed class UpdaterTests : IAsyncLifetime
 
         busy = "a review is running";
         await updater.Install();
-        var tick = await clock.TimerFor(TimeSpan.FromSeconds(2))
+        await clock.TimerFor(TimeSpan.FromSeconds(2))
             .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
         Assert.Empty(starts);
 
         var installed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        launch = _ => { installed.SetResult(); return true; };
+        launch = _ => { installed.SetResult(); return StillOpen; };
         busy = null;
-        tick();
-        await installed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await clock.TickUntil(installed.Task, TimeSpan.FromSeconds(2));
         Assert.Single(starts);
     }
 
@@ -702,7 +948,7 @@ public sealed class UpdaterTests : IAsyncLifetime
 
     private Updater Make(KitApp? app = null, KitStore? saved = null)
     {
-        var host = new UpdaterHost(() => busy, () => { handover.Add("finish"); return finish(); },
+        var host = new UpdaterHost(() => askBusy is { } ask ? ask() : busy, token => { handover.Add("finish"); return finish(token); },
             () => handover.Add("end"), run => run(), () => idle);
         var updater = new Updater(app ?? App, saved ?? store, host, clock,
             () => new Guid(++nextDownload, 0, 0, new byte[8]), setup =>
@@ -720,6 +966,19 @@ public sealed class UpdaterTests : IAsyncLifetime
     {
         private DateTimeOffset now = new(2026, 12, 28, 9, 0, 0, TimeSpan.Zero);
         private readonly ConcurrentDictionary<TimeSpan, TaskCompletionSource<Action>> timers = new();
+        private readonly ConcurrentDictionary<TimeSpan, Action> latest = new();
+
+        /// <summary>A loop that something else woke has a new timer of the same length, so the newest one ends each time.</summary>
+        internal async Task TickUntil(Task done, TimeSpan duration)
+        {
+            for (var i = 0; i < 500 && !done.IsCompleted; i++)
+            {
+                try { latest[duration](); } catch (ObjectDisposedException) { }
+                await Task.WhenAny(done, Task.Delay(10));
+            }
+            Assert.True(done.IsCompleted);
+        }
+
         internal Task<Action> TimerFor(TimeSpan duration) => Signal(duration).Task;
 
         private TaskCompletionSource<Action> Signal(TimeSpan duration) =>
@@ -728,6 +987,7 @@ public sealed class UpdaterTests : IAsyncLifetime
         internal void Forward(TimeSpan time) => now += time;
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            latest[dueTime] = () => callback(state);
             Signal(dueTime).TrySetResult(() => callback(state));
             return new TestTimer();
         }
