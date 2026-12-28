@@ -309,7 +309,8 @@ begin
     ImagePath := StringOfChar(#0, Size);
     if ProcessImage(Process, 0, ImagePath, Size) then
       Result := SamePath(Copy(ImagePath, 1, Size), ExePath)
-    else if WaitForSingleObject(Process, 0) <> WaitSignaled then
+    { A program that is ending loses its image a moment before it is gone. }
+    else if WaitForSingleObject(Process, 5000) <> WaitSignaled then
       RaiseException('Cannot read the image of process ' + IntToStr(Id) + '.');
   finally
     CloseHandle(Process);
