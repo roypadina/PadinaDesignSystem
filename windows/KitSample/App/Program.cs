@@ -43,6 +43,8 @@ internal static class Program
         var existing = File.Exists(Path.Combine(Data, "settings.json"));
         ReadSettings();
 #if BROKEN
+        // Opened by the user while the setup works: takes the setup's own start over, then ends.
+        if (args.Length == 0) { Thread.Sleep(8000); return 3; }
         // A program of the new version that is still open when the old one has to come back.
         var beat = Path.Combine(Data, "broken-beat.txt");
         System.Diagnostics.Process.Start(Path.Combine(AppContext.BaseDirectory, "kitsample-tool.exe"), ["stay", beat]);

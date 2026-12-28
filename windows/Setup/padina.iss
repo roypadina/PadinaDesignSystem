@@ -177,7 +177,7 @@ var
   FailureText, CopyError: string;
   ExistingApp, UpdateMode, CopyStarted, Committed, WriteUsage, UsageTouched, RegistrySaved, ShortcutSaved: Boolean;
   DeleteData, UninstallMoved, RestoreIncomplete, UnqueuedFiles: Boolean;
-  Interrupted, AppEnded, NewVersionRan: Boolean;
+  Interrupted, AppEnded, AppRan, Registered, NewVersionRan: Boolean;
   FailureCode, SetAside: Integer;
 
 function Argument(Name: string): string;
@@ -326,14 +326,15 @@ begin
   end;
 end;
 
-function AppIsRunning: Boolean;
+{ The process of the running copy, or 0. }
+function RunningApp: Cardinal;
 var
   Snapshot: THandle;
   Entry: TProcessEntry;
   Image: string;
   I: Integer;
 begin
-  Result := False;
+  Result := 0;
   Snapshot := CreateSnapshot(2, 0); { TH32CS_SNAPPROCESS }
   if Snapshot = THandle($FFFFFFFF) then RaiseException('Cannot list running programs.');
   try
@@ -346,17 +347,22 @@ begin
         Image := Image + Entry.Image[I];
       end;
       if SamePath(Image, '{#PascalText(AppExe)}') and ProcessUsesExe(Entry.ProcessId) then begin
-        Result := True;
+        Result := Entry.ProcessId;
         Exit;
       end;
     until not NextProcess(Snapshot, Entry);
     if DLLGetLastError <> 18 then RaiseException('Cannot finish listing running programs.');
-#ifdef AppMutex
-    Result := CheckForMutexes('{#PascalText(AppMutex)}');
-#endif
   finally
     CloseHandle(Snapshot);
   end;
+end;
+
+function AppIsRunning: Boolean;
+begin
+  Result := RunningApp <> 0;
+#ifdef AppMutex
+  if not Result then Result := CheckForMutexes('{#PascalText(AppMutex)}');
+#endif
 end;
 
 procedure StartApp(Params: string);
@@ -441,10 +447,11 @@ function RunAndWatch(Params: string; Limit: Integer; Hidden: Boolean): Boolean;
 var
   Startup: TStartupInfo;
   Info: TProcessInfo;
-  Code, State: Cardinal;
+  Code, State, Other: Cardinal;
   Command: string;
-  Token: THandle;
+  Token, Process: THandle;
   Started: Boolean;
+  Deadline, Left: Int64;
 begin
   Startup.Size := SizeOf(Startup);
   if Hidden then Startup.Flags := 1; { STARTF_USESHOWWINDOW, SW_HIDE }
@@ -464,22 +471,34 @@ begin
     if Token <> 0 then CloseHandle(Token);
   end;
   CloseHandle(Info.Thread);
-  try
-    State := WaitForSingleObject(Info.Process, Limit * 1000);
-    if State = WaitTimedOut then begin
-      Log('Program is still running after the watch.');
-      Result := not Hidden;
-    end else begin
+  Process := Info.Process;
+  Deadline := GetTickCount64 + Int64(Limit) * 1000;
+  repeat
+    try
+      Left := Deadline - GetTickCount64;
+      if Left < 0 then Left := 0;
+      State := WaitForSingleObject(Process, Left);
+      if State = WaitTimedOut then begin
+        Log('Program is still running after the watch.');
+        Result := not Hidden;
+        Exit;
+      end;
       if State = WaitSignaled then
-        if not GetExitCodeProcess(Info.Process, Code) then State := WaitTimedOut;
+        if not GetExitCodeProcess(Process, Code) then State := WaitTimedOut;
       if State <> WaitSignaled then
         RaiseException('Cannot read the exit code from {#PascalText(AppName)}.');
       Log('Program ended with exit code ' + IntToStr(Code) + '.');
       Result := Code = 0;
+    finally
+      CloseHandle(Process);
     end;
-  finally
-    CloseHandle(Info.Process);
-  end;
+    if not Result or Hidden then Exit;
+    { The user may have opened the program a moment earlier. Then ours only told that copy and ended: watch that one. }
+    Other := RunningApp;
+    if Other = 0 then Exit;
+    Process := OpenProcess($101000, False, Other); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
+    if Process <> 0 then Log('Another copy took over. Watching process ' + IntToStr(Other) + '.');
+  until Process = 0;
 end;
 
 procedure RequireDirectory(Path: string);
@@ -857,7 +876,7 @@ begin
   if UpdateMode then begin
     Params := '--update-failed {#AppVersion}';
     if Argument('BACKGROUND') = '1' then Params := Params + ' --background';
-  end;
+  end else if AppRan then Params := '--background';
   if not IsUninstaller then StartApp(Params)
   else if not Exec(ExePath, Params, InstallDir, SW_SHOWNORMAL, ewNoWait, Code) then
     RaiseException('Cannot restart {#PascalText(AppName)}.');
@@ -1067,10 +1086,12 @@ begin
     UpdateMode := Argument('UPDATE') = '1';
     Interrupted := WasInterrupted;
     if Interrupted then Log('An earlier setup was cut off. Installing over what it left.');
-    if not ExistingApp and not Interrupted and HasEntries(InstallDir) then
+    if not RegQueryStringValue(HKCU64, UninstallKey, 'InstallLocation', PreviousDir) then PreviousDir := '';
+    Registered := SamePath(RemoveBackslashUnlessRoot(PreviousDir), InstallDir);
+    { Registered here without its program: something took the file away, such as a virus scanner. This setup repairs it. }
+    if not ExistingApp and not Interrupted and not Registered and HasEntries(InstallDir) then
       RaiseException('The program folder contains files from another installation.');
-    if RegQueryStringValue(HKCU64, UninstallKey, 'InstallLocation', PreviousDir) and
-       not SamePath(RemoveBackslashUnlessRoot(PreviousDir), InstallDir) then
+    if (PreviousDir <> '') and not Registered then
       RaiseException('{#PascalText(AppName)} is already installed in another folder.');
     if UpdateMode and not ExistingApp then RaiseException('There is no installed version to update.');
     WriteUsage := AskUsage;
@@ -1087,6 +1108,7 @@ begin
     { The app ends only now that nothing stands in the way of the update. }
     if UpdateMode and not SaveStringToFile(ExpandConstant('{srcexe}') + '.ready', '', False) then
       RaiseException('Cannot tell {#PascalText(AppName)} that the setup is ready.');
+    AppRan := not UpdateMode and ExistingApp and AppIsRunning;
     if not WaitForApp(not UpdateMode and ExistingApp, Pid, Seconds('WAITSECONDS', 600)) then begin
       FailureCode := TimeoutExit;
       RaiseException('{#PascalText(AppName)} is still open. Close it and run Setup again.');
@@ -1097,7 +1119,7 @@ begin
     SaveState;
     { PrepareToInstall runs before PerformInstall calls GenerateUninstallInfoFilename.
       No uninstall log is open yet, so unins000.* can move with the rest. }
-    if ExistingApp or Interrupted then RepeatAtSignIn(True);
+    if ExistingApp or Interrupted or Registered then RepeatAtSignIn(True);
     if DirExists(InstallDir) then MoveProgram;
   except
     Result := GetExceptionMessage;
@@ -1140,14 +1162,21 @@ begin
     if not RegQueryStringValue(HKCU64, UninstallKey, 'DisplayVersion', Version) or
        (Version <> '{#AppVersion}') then RaiseException('Cannot register {#PascalText(AppName)} in Installed apps.');
     InstallShortcut;
-    if UpdateMode then begin
-      Params := '--updated-from ' + OldVersion;
-      if Argument('BACKGROUND') = '1' then Params := Params + ' --background';
+    if UpdateMode or AppRan then begin
+      Params := '--background';
+      if UpdateMode then begin
+        Params := '--updated-from ' + OldVersion;
+        if Argument('BACKGROUND') = '1' then Params := Params + ' --background';
+      end;
       WizardForm.StatusLabel.Caption := 'Checking that {#PascalText(AppName)} starts' + #8230;
       WizardForm.Update;
       NewVersionRan := True;
+#ifdef PadinaTestOpened
+      StartApp(''); { As if the user opened it at this moment. }
+      Sleep(4000);
+#endif
       if not RunAndWatch(Params, Seconds('WATCHSECONDS', 30), False) then
-        RaiseException('{#PascalText(AppName)} did not start after the update.');
+        RaiseException('{#PascalText(AppName)} did not start after the installation.');
     end else if WriteUsage and not FileExists(DataPath + '\setup.json') then begin
       CheckPath(DataPath + '\setup.json');
       RequireDirectory(DataPath);
@@ -1157,14 +1186,14 @@ begin
       if not SaveStringToFile(DataPath + '\setup.json', '{"usageData":' + Choice + '}', False) then
         RaiseException('Cannot save the usage data choice.');
     end;
-    if (Interrupted or not ExistingApp) and not UpdateMode and WizardSilent then StartApp('');
+    if (Interrupted or not ExistingApp) and not UpdateMode and not AppRan and WizardSilent then StartApp('');
     Committed := True;
   except
     FailureCode := InstallFailedExit;
     FailureText := GetExceptionMessage;
     Log(FailureText);
     RollBack;
-    if UpdateMode and not RestoreIncomplete then
+    if (UpdateMode or AppRan) and not RestoreIncomplete then
       FailureText := FailureText + #13#10 + 'The previous version was restored.';
     Backup := '';
   end;

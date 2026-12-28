@@ -76,6 +76,7 @@ The program goes into the folder `AppFolder`, the file is called `<SetupName>-Se
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
 - **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.
+- **Run by hand over a program that is open,** it starts it again with `--background` and watches it as in an update.
 - **It survives a power cut.** Cut off half way, it runs again at the next sign-in, and any later setup repairs what is there.
 - **It watches the new version start.** If that ends with an error within 30 seconds, the old program and the files in `SettingsFiles` come back. Never list a sign-in there: an old copy of one can log the user out.
 

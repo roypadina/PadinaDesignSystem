@@ -53,11 +53,11 @@ function Build-Version([string]$Version, [switch]$Broken, [switch]$FromSource) {
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script (Join-Path $sample 'setup.iss') -Source $publish -Out (Join-Path $Out $Version)
 }
 
-function Build-LateCopy {
-    $scriptPath = Join-Path $Out 'late-copy.iss'
+function Build-Fixture([string]$Name, [string]$Define) {
+    $scriptPath = Join-Path $Out "$Name.iss"
     $sampleScript = (Resolve-Path -LiteralPath (Join-Path $sample 'setup.iss')).Path
-    Set-Content -LiteralPath $scriptPath -Encoding utf8 -Value @('#define PadinaTestLateCopy', "#include `"$sampleScript`"")
-    & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script $scriptPath -Source (Join-Path $Out 'publish 1.0.2') -Out (Join-Path $Out 'late')
+    Set-Content -LiteralPath $scriptPath -Encoding utf8 -Value @("#define $Define", "#include `"$sampleScript`"")
+    & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script $scriptPath -Source (Join-Path $Out 'publish 1.0.2') -Out (Join-Path $Out $Name)
 }
 
 function Invoke-Update([string]$Build, [string]$LogName, [string[]]$Extra = @()) {
@@ -277,6 +277,37 @@ function Test-Interrupted {
     Check-Tool
 }
 
+function Test-RunningApp {
+    $before = Read-Marker
+    Assert-That ((Wait-Setup (Start-Setup '1.0.1' '06-running' '/WATCHSECONDS=5')) -eq 0) 'The setup over a running program failed.'
+    Wait-App '1.0.1' '--background'
+    Assert-That ((Read-Marker) -ne $before) 'The program was not started again.'
+    Check-PublishedFiles '1.0.1'
+
+    # A newer setup by hand. The user opens the program too early, and that copy ends with an error.
+    $hashes = Program-Hashes $install
+    $settingsBefore = File-Hash $settings
+    Remove-Item -LiteralPath $running
+    Assert-That ((Wait-Setup (Start-Setup 'opened' '06-opened')) -eq 21) 'The setup did not notice that the program had ended.'
+    $log = Get-Content -LiteralPath (Join-Path $logs '06-opened.log') -Raw
+    Assert-That ($log -match '(?s)exit code 0\..*Another copy took over.*exit code 3\.') 'The setup did not watch the copy that the user had opened.'
+    Wait-App '1.0.1' '--background'
+    Assert-That ((Program-Hashes $install) -ceq $hashes -and (File-Hash $settings) -eq $settingsBefore) 'The previous version did not come back whole.'
+    Check-Registration '1.0.1'
+    Check-Tool
+}
+
+function Test-MissingProgram {
+    Quit-App
+    Wait-Until 'The program did not end.' { -not (Get-Process -Name 'KitSample' -ErrorAction SilentlyContinue) }
+    Remove-Item -LiteralPath $exe
+    Assert-That ((Wait-Setup (Start-Setup '1.0.1' '06-missing')) -eq 0) 'The setup did not repair an installation without its program.'
+    Wait-App '1.0.1'
+    Check-PublishedFiles '1.0.1'
+    Check-Registration '1.0.1'
+    Check-Tool
+}
+
 function Test-Downgrade {
     $hashes = Program-Hashes $install
     $marker = Read-Marker
@@ -352,7 +383,8 @@ try {
     Invoke-Step 'Build 1.0.1' { Build-Version '1.0.1' }
     Invoke-Step 'Build broken 1.0.2' { Build-Version '1.0.2' -Broken }
     Invoke-Step 'Build 1.0.3 as from source, without a relay' { Build-Version '1.0.3' -FromSource }
-    Invoke-Step 'Build with a copy failure at the last file' { Build-LateCopy }
+    Invoke-Step 'Build with a copy failure at the last file' { Build-Fixture 'late' 'PadinaTestLateCopy' }
+    Invoke-Step 'Build where the user opens the program too early' { Build-Fixture 'opened' 'PadinaTestOpened' }
     if ($script:failures -gt 0) { throw 'No setup to test.' }
     Invoke-Step '1. Fresh per-user install and first start' { Test-FreshInstall }
     Invoke-Step '2. Running tool survives a successful update' { Test-WorkingUpdate }
@@ -361,6 +393,8 @@ try {
     Invoke-Step '5. Wait timeout changes nothing and a concurrent setup is refused' { Test-WaitTimeout }
     Invoke-Step '6. Locked file causes the moves to roll back' { Test-LockedFile }
     Invoke-Step '6b. A setup that was cut off is repaired by the next one' { Test-Interrupted }
+    Invoke-Step '6c. A program that ran runs again, or the old one comes back' { Test-RunningApp }
+    Invoke-Step '6d. An installation without its program is repaired' { Test-MissingProgram }
     Invoke-Step '7a. Downgrade is refused' { Test-Downgrade }
     Invoke-Step '7b. Foreign folder is refused' { Test-ForeignFolder }
     Invoke-Step '8a and 9. The tool survives uninstall, RunOnce cleans up, and settings stay' { Test-UninstallKeepsData }
