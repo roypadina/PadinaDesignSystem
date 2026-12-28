@@ -1,0 +1,742 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text;
+using System.Xml.Linq;
+
+namespace PadinaKit.Tests;
+
+public sealed class UpdaterTests : IAsyncLifetime
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("padina-update-").FullName;
+    private readonly LocalFeed server = new();
+    private readonly TestTime clock = new();
+    private readonly KitStore store = new(null);
+    private readonly List<UpdateState> changes = [];
+    private readonly List<bool> shows = [];
+    private readonly List<string> handover = [];
+    private readonly List<ProcessStartInfo> starts = [];
+    private int nextDownload;
+    private string? busy;
+    private TimeSpan idle;
+    private Func<Task> finish = () => Task.CompletedTask;
+    private Func<ProcessStartInfo, bool> launch = _ => true;
+
+    private string Downloads => Path.Combine(folder, "Updates");
+    private KitApp App => new()
+    {
+        Name = "Harbor", Slug = "harbor", Version = "1.0", DataFolder = folder, Repo = server.At("/owner/harbor"),
+        UpdateFeed = server.At("/appcast.xml"), UpdateKey = server.Key
+    };
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await server.DisposeAsync();
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("unsigned")]
+    [InlineData("changed")]
+    [InlineData("wrong key")]
+    [InlineData("other app")]
+    [InlineData("missing app")]
+    [InlineData("missing setup signature")]
+    [InlineData("invalid setup signature")]
+    [InlineData("invalid length")]
+    [InlineData("DTD")]
+    public async Task BadFeedsAreRefusedBeforeAnySetupRequest(string fault)
+    {
+        var cast = server.Cast(server.Item());
+        var app = App;
+        switch (fault)
+        {
+            case "missing": server.Publish(missingSignature: true); break;
+            case "unsigned": server.Publish(signature: ""); break;
+            case "changed": server.Publish([.. cast, (byte)' '], server.Sign(cast)); break;
+            case "wrong key":
+                await using (var other = new LocalFeed()) app = app with { UpdateKey = other.Key };
+                server.Publish();
+                break;
+            case "other app": server.Publish(server.Cast(server.Item(slug: "another-app"))); break;
+            case "missing app":
+                var item = server.Item();
+                item.Attribute(XName.Get("app", "https://padina.dev/kit"))!.Remove();
+                server.Publish(server.Cast(item));
+                break;
+            case "missing setup signature": server.Publish(server.Cast(server.Item(omitSignature: true))); break;
+            case "invalid setup signature": server.Publish(server.Cast(server.Item(signature: "invalid"))); break;
+            case "invalid length": server.Publish(server.Cast(server.Item(length: 0))); break;
+            case "DTD": server.Publish([.. Encoding.UTF8.GetBytes("<!DOCTYPE rss [<!ENTITY a 'words'>]>"), .. cast]); break;
+        }
+        using var updater = Make(app);
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.StartsWith("Could not check", updater.State.Message);
+        Assert.All(server.Requests, path => Assert.StartsWith("/appcast.xml", path));
+        Assert.False(Directory.Exists(Downloads));
+        Assert.Empty(starts);
+    }
+
+    [Theory]
+    [InlineData("/other/harbor/releases/download/v2/Setup.exe")]
+    [InlineData("/owner/harbor-other/releases/download/v2/Setup.exe")]
+    [InlineData("/owner/harbor/releases/download/v2/Setup.zip")]
+    [InlineData("/owner/harbor/releases/download/v2%2Felse/Setup.exe")]
+    [InlineData("/owner/harbor/releases/download/v2/%2e%2e/%2e%2e/Setup.exe")]
+    [InlineData("http://downloads.example/owner/harbor/releases/download/v2/Setup.exe")]
+    [InlineData("https://downloads.example/owner/harbor/releases/download/v2/Setup.exe")]
+    [InlineData("ftp://127.0.0.1/owner/harbor/releases/download/v2/Setup.exe")]
+    public async Task OnlyThisReposSetupCanBeDownloaded(string url)
+    {
+        server.Publish(server.Cast(server.Item(url: url.StartsWith('/') ? server.At(url).AbsoluteUri : url)));
+        using var updater = Make();
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.All(server.Requests, path => Assert.StartsWith("/appcast.xml", path));
+        Assert.Empty(starts);
+    }
+
+    [Fact]
+    public void HttpLoopbackIsOnlyForABuiltInHttpLoopbackFeed()
+    {
+        var path = server.At(LocalFeed.SetupPath);
+        using var http = new UpdateFeed(App, clock);
+        using var https = new UpdateFeed(App with { UpdateFeed = new Uri("https://127.0.0.1/appcast.xml") }, clock);
+        using var remote = new UpdateFeed(App with { UpdateFeed = new Uri("http://example.com/appcast.xml") }, clock);
+        Assert.True(http.IsSetupAddress(path));
+        using var separateLoopback = new UpdateFeed(App with { UpdateFeed = new Uri("http://localhost:43123/appcast.xml") }, clock);
+        Assert.True(separateLoopback.IsSetupAddress(path));
+        Assert.False(https.IsSetupAddress(path));
+        Assert.False(remote.IsSetupAddress(path));
+    }
+
+    [Fact]
+    public async Task AnHttpsReleaseOfThisRepoIsAccepted()
+    {
+        var repo = new Uri("https://github.com/owner/harbor");
+        server.Publish(server.Cast(server.Item(url: "https://github.com/owner/harbor/releases/download/v2/Harbor%20Setup.exe?download=1")));
+        using var updater = Make(App with { Repo = repo });
+        await updater.CheckNow();
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+        Assert.Equal("<script>plain text</script>\nA made-up release.", updater.State.Notes);
+        Assert.DoesNotContain("/never-read", server.Requests);
+    }
+
+    [Theory]
+    [InlineData("feed")]
+    [InlineData("setup")]
+    public async Task RedirectsCannotLeaveTheAllowedOrigin(string redirect)
+    {
+        await using var other = new LocalFeed();
+        server.Publish();
+        var path = redirect == "feed" ? "/appcast.xml" : LocalFeed.SetupPath;
+        server.Redirect(path, other.At(path).AbsoluteUri);
+        using var updater = Make();
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.Empty(other.Requests);
+        Assert.Empty(starts);
+    }
+
+    [Theory]
+    [InlineData("0.99.99.99", UpdateStatus.UpToDate)]
+    [InlineData("1", UpdateStatus.UpToDate)]
+    [InlineData("1.0.0.0", UpdateStatus.UpToDate)]
+    [InlineData("1.0.0.1", UpdateStatus.Available)]
+    [InlineData("2", UpdateStatus.Available)]
+    [InlineData("2.0.0.0.1", UpdateStatus.Failed)]
+    [InlineData("2.0-beta", UpdateStatus.Failed)]
+    [InlineData("+2", UpdateStatus.Failed)]
+    [InlineData(" 2", UpdateStatus.Failed)]
+    public async Task OnlyHigherPlainNumericVersionsAreOffered(string version, UpdateStatus status)
+    {
+        server.Publish(server.Cast(server.Item(version)));
+        using var updater = Make();
+        await updater.CheckNow();
+        Assert.Equal(status, updater.State.Status);
+        if (status == UpdateStatus.UpToDate) Assert.Equal("You have the newest version.", updater.State.Message);
+        Assert.Equal([true], shows);
+        Assert.DoesNotContain(LocalFeed.SetupPath, server.Requests);
+    }
+
+    [Fact]
+    public async Task HighestVersionWinsNumerically()
+    {
+        server.Publish(server.Cast(server.Item("1.9"), server.Item("1.10"), server.Item("1.9.9")));
+        using var updater = Make();
+        await updater.CheckNow();
+        Assert.Equal("1.10", updater.State.Version);
+    }
+
+    [Theory]
+    [InlineData("changed")]
+    [InlineData("truncated")]
+    [InlineData("oversize")]
+    [InlineData("oversize without length")]
+    public async Task AnUnverifiedOrWrongSizeDownloadIsDeleted(string fault)
+    {
+        server.Publish();
+        var body = server.Setup.ToArray();
+        if (fault == "changed") body[0] ^= 1;
+        if (fault == "truncated") body = body[..^1];
+        if (fault.StartsWith("oversize")) body = [.. body, 42];
+        server.Put(LocalFeed.SetupPath, body, sendLength: fault != "oversize without length");
+        using var updater = Make();
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.Empty(starts);
+        Assert.Empty(Directory.GetFiles(Downloads));
+    }
+
+    [Fact]
+    public async Task TheSetupIsCheckedAgainAfterFinishingWork()
+    {
+        server.Publish();
+        finish = () =>
+        {
+            var path = Assert.Single(Directory.GetFiles(Downloads));
+            var changed = File.ReadAllBytes(path);
+            changed[0] ^= 1;
+            File.WriteAllBytes(path, changed);
+            return Task.CompletedTask;
+        };
+        using var updater = Make();
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Contains(changes, s => s.Status == UpdateStatus.Ready);
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.Contains("could not be verified", updater.State.Message);
+        Assert.Empty(starts);
+        Assert.Empty(Directory.GetFiles(Downloads));
+        Assert.Equal(["finish"], handover);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetupGetsOnlyTheExpectedArgumentsAndEnvironment(bool background)
+    {
+        server.Publish();
+        Directory.CreateDirectory(Downloads);
+        var stale = Path.Combine(Downloads, $"setup-{Guid.NewGuid():N}.exe");
+        File.WriteAllText(stale, "old setup");
+        var unrelated = Path.Combine(Downloads, "keep.exe");
+        File.WriteAllText(unrelated, "unrelated");
+        var dummy = $"PADINAKIT_TEST_{Guid.NewGuid():N}";
+        Environment.SetEnvironmentVariable(dummy, "app-only value");
+        try
+        {
+            launch = command =>
+            {
+                Assert.Equal(server.Setup, File.ReadAllBytes(command.FileName));
+                if (OperatingSystem.IsWindows())
+                {
+                    Assert.ThrowsAny<IOException>(() => File.OpenWrite(command.FileName).Dispose());
+                    Assert.ThrowsAny<IOException>(() => File.Move(command.FileName, command.FileName + ".moved"));
+                }
+                return true;
+            };
+            using var updater = Make();
+            updater.InstallAutomatically = background;
+            idle = TimeSpan.FromMinutes(5);
+            await updater.CheckNow();
+            if (background) await updater.Poll(clock.GetUtcNow());
+            else await updater.Install();
+
+            var setup = Assert.Single(starts);
+            Assert.Equal(UpdateStatus.Installing, updater.State.Status);
+            Assert.Equal(background, updater.State.Background);
+            Assert.Equal(["finish", "setup", "end"], handover);
+            Assert.False(setup.UseShellExecute);
+            Assert.Equal(Downloads, setup.WorkingDirectory);
+            Assert.Equal(Downloads, Path.GetDirectoryName(setup.FileName));
+            Assert.Matches("^setup-[0-9a-f]{32}\\.exe$", Path.GetFileName(setup.FileName));
+            Assert.False(setup.Environment.ContainsKey(dummy));
+            Assert.False(File.Exists(stale));
+            Assert.True(File.Exists(unrelated));
+            var expected = new List<string> { background ? "/VERYSILENT" : "/SILENT",
+                "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1", $"/WAITPID={Environment.ProcessId}" };
+            if (background) expected.Add("/BACKGROUND=1");
+            Assert.Equal(expected, setup.ArgumentList);
+            Assert.Empty(setup.Arguments);
+            Assert.Contains(changes, s => s is { Status: UpdateStatus.Downloading, Progress: 100 });
+        }
+        finally { Environment.SetEnvironmentVariable(dummy, null); }
+    }
+
+    [Fact]
+    public void SetupUsesMachineAndUserEnvironmentWithACaseInsensitivePathJoin()
+    {
+        var machine = new Hashtable
+        {
+            ["Path"] = @"C:\Windows\System32;C:\Program Files\Git\cmd;",
+            ["SAMPLE_SETTING"] = "machine",
+            ["SAMPLE_MACHINE"] = "machine only",
+            ["USERNAME"] = "SYSTEM"
+        };
+        var user = new Hashtable
+        {
+            ["pATH"] = @"C:\Sample\bin",
+            ["sample_setting"] = "user",
+            ["SAMPLE_USER"] = "user only",
+            ["teMp"] = @"C:\Sample\Temp"
+        };
+        var processOnly = $"PADINAKIT_TEST_{Guid.NewGuid():N}";
+        Environment.SetEnvironmentVariable(processOnly, "process only");
+        var userName = Environment.GetEnvironmentVariable("USERNAME");
+        Environment.SetEnvironmentVariable("USERNAME", "dana");
+        try
+        {
+            var environment = UpdateSetup.Command(Path.Combine(Downloads, "setup.exe"), false, machine, user).Environment;
+            Assert.Equal(@"C:\Windows\System32;C:\Program Files\Git\cmd;C:\Sample\bin", Value("PATH"));
+            Assert.Equal("user", Value("SAMPLE_SETTING"));
+            Assert.Equal("machine only", Value("SAMPLE_MACHINE"));
+            Assert.Equal("user only", Value("SAMPLE_USER"));
+            Assert.Equal(@"C:\Sample\Temp", Value("TEMP"));
+            Assert.False(environment.ContainsKey(processOnly));
+            Assert.Equal("dana", Value("USERNAME"));
+
+            string? Value(string name) =>
+                Assert.Single(environment, entry => entry.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(processOnly, null);
+            Environment.SetEnvironmentVariable("USERNAME", userName);
+        }
+    }
+
+    [Fact]
+    public void TheSetupsWorkingFolderIsOutsideTheProgramEvenForPortableData()
+    {
+        var setup = Path.Combine(AppContext.BaseDirectory, "data", "Updates", "setup.exe");
+        var command = UpdateSetup.Command(setup, background: false);
+        Assert.NotEqual(Path.GetDirectoryName(setup), command.WorkingDirectory);
+        var relative = Path.GetRelativePath(AppContext.BaseDirectory, command.WorkingDirectory);
+        Assert.True(relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative));
+    }
+
+    [Fact]
+    public async Task AButtonForAnOlderOfferCannotInstallTheNewOne()
+    {
+        server.Publish();
+        using var updater = Make();
+        await updater.CheckNow();
+        var offered = updater.State.Version;
+        server.Publish(server.Cast(server.Item("3")));
+        await updater.CheckNow();
+        await updater.Install(offered, now: true);
+        await updater.SkipVersion(offered);
+        Assert.Equal("3", updater.State.Version);
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+        Assert.DoesNotContain(LocalFeed.SetupPath, server.Requests);
+        Assert.Empty(starts);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASetupThatDoesNotStartLeavesTheAppRunning(bool throws)
+    {
+        server.Publish();
+        launch = _ => throws ? throw new InvalidOperationException() : false;
+        using var updater = Make();
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.Contains("setup did not start", updater.State.Message);
+        Assert.Equal(["finish", "setup"], handover);
+
+        launch = _ => true;
+        await updater.Install();
+        Assert.Equal(UpdateStatus.Installing, updater.State.Status);
+        Assert.Equal(["finish", "setup", "finish", "setup", "end"], handover);
+        Assert.Single(server.Requests, path => path == LocalFeed.SetupPath);
+    }
+
+    [Fact]
+    public async Task FinishingWorkHasATenMinuteLimit()
+    {
+        server.Publish();
+        var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        finish = () => stuck.Task;
+        using var updater = Make();
+        await updater.CheckNow();
+        var work = updater.Install();
+        var timer = await clock.TimerFor(TimeSpan.FromMinutes(10))
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(work.IsCompleted);
+        timer();
+        await work;
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.Contains("could not finish", updater.State.Message);
+        Assert.Equal(["finish"], handover);
+        stuck.SetResult();
+    }
+
+    [Fact]
+    public async Task BusyManualInstallWaitsUntilFreeAndIgnoresIdleTime()
+    {
+        server.Publish();
+        using var updater = Make();
+        busy = "a review is running";
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        Assert.Equal(busy, updater.State.BusyWith);
+        Assert.Contains(busy, updater.State.Message);
+        Assert.Empty(starts);
+        busy = null;
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task InstallNowCanGoAheadWhileBusy()
+    {
+        server.Publish();
+        using var updater = Make();
+        busy = "a review is running";
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Empty(starts);
+        await updater.Install(now: true);
+        Assert.Single(starts);
+        Assert.Equal(["finish", "setup", "end"], handover);
+    }
+
+    [Fact]
+    public async Task AutomaticInstallWaitsForBothTheAppAndThePC()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.InstallAutomatically = true;
+        await updater.CheckNow();
+        busy = "a review is running";
+        idle = TimeSpan.FromMinutes(5);
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        Assert.Empty(starts);
+
+        busy = null;
+        idle = TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1);
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        Assert.Contains("idle for five minutes", updater.State.Message);
+        Assert.Empty(starts);
+
+        idle = TimeSpan.FromMinutes(5);
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Contains("/BACKGROUND=1", Assert.Single(starts).ArgumentList);
+    }
+
+    [Fact]
+    public async Task TurningOffAutomaticInstallCancelsWaiting()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.InstallAutomatically = true;
+        await updater.CheckNow();
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+
+        updater.InstallAutomatically = false;
+        idle = TimeSpan.FromMinutes(6);
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.Ready, updater.State.Status);
+        Assert.Empty(starts);
+    }
+
+    [Fact]
+    public async Task ChecksWaitThreeMinutesThenUseTheStoredDayAndRetryAfterAnHour()
+    {
+        server.Publish(missingSignature: true);
+        var data = KitStore.For(App);
+        var started = clock.GetUtcNow();
+        using (var first = Make(saved: data))
+        {
+            Assert.True(first.CheckAutomatically);
+            Assert.False(first.InstallAutomatically);
+            clock.Forward(TimeSpan.FromMinutes(3) - TimeSpan.FromSeconds(1));
+            await first.Poll(started);
+            Assert.Empty(server.Requests);
+            clock.Forward(TimeSpan.FromSeconds(1));
+            await first.Poll(started);
+            Assert.Equal(UpdateStatus.Failed, first.State.Status);
+            Assert.Empty(shows);
+            Assert.Single(server.Requests);
+        }
+        // Resume with a new store and a clock jump as after sleep or a restart.
+        server.Publish(server.Cast(server.Item("1")));
+        using var again = Make(saved: KitStore.For(App));
+        clock.Forward(TimeSpan.FromHours(1) - TimeSpan.FromSeconds(1));
+        await again.Poll(started);
+        Assert.Single(server.Requests);
+        clock.Forward(TimeSpan.FromSeconds(1));
+        await again.Poll(started);
+        Assert.Equal(UpdateStatus.UpToDate, again.State.Status);
+        Assert.Equal(3, server.Requests.Count);
+        using (var afterRestart = Make(saved: KitStore.For(App)))
+            Assert.Equal("You have the newest version.", afterRestart.LastCheckResult);
+        clock.Forward(TimeSpan.FromHours(23));
+        await again.Poll(started);
+        Assert.Equal(3, server.Requests.Count);
+        clock.Forward(TimeSpan.FromHours(2));
+        await again.Poll(started);
+        Assert.Equal(5, server.Requests.Count);
+        Assert.Empty(shows);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AFailedRefreshKeepsTheVerifiedOffer(bool downloaded, bool manual)
+    {
+        server.Publish();
+        using var updater = Make();
+        var started = clock.GetUtcNow();
+        await updater.CheckNow();
+        var offer = updater.State;
+        var staged = "";
+        if (downloaded)
+        {
+            busy = "a review is running";
+            await updater.Install();
+            await updater.RemindLater();
+            staged = Assert.Single(Directory.GetFiles(Downloads));
+        }
+
+        server.Publish(missingSignature: true);
+        clock.Forward(TimeSpan.FromDays(1));
+        if (manual) await updater.CheckNow();
+        else await updater.Poll(started);
+
+        Assert.Equal(downloaded ? UpdateStatus.Ready : UpdateStatus.Available, updater.State.Status);
+        Assert.Equal(offer.Version, updater.State.Version);
+        Assert.Equal(offer.Notes, updater.State.Notes);
+        Assert.StartsWith("Could not check", updater.LastCheckResult);
+        if (manual) Assert.Equal(updater.LastCheckResult, updater.State.Message);
+        else Assert.Null(updater.State.Message);
+        Assert.Equal(manual ? new[] { true, true } : [true], shows);
+        if (downloaded) Assert.True(File.Exists(staged));
+
+        busy = null;
+        await updater.Install();
+        Assert.Single(starts);
+        Assert.Single(server.Requests, path => path == LocalFeed.SetupPath);
+    }
+
+    [Fact]
+    public async Task AWaitingInstallWakesTheLoopAndPollsEveryTwoSeconds()
+    {
+        server.Publish();
+        using var updater = Make();
+        await updater.CheckNow();
+        updater.Start();
+        await clock.TimerFor(TimeSpan.FromMinutes(1))
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        busy = "a review is running";
+        await updater.Install();
+        var tick = await clock.TimerFor(TimeSpan.FromSeconds(2))
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+        Assert.Empty(starts);
+
+        var installed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        launch = _ => { installed.SetResult(); return true; };
+        busy = null;
+        tick();
+        await installed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task StartRunsTheDelayedCheckAndOnlyStartsOneLoop()
+    {
+        server.Publish(server.Cast(server.Item("1")));
+        using var updater = Make();
+        var checkedOnce = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        updater.Changed += state =>
+        {
+            if (state.Status == UpdateStatus.UpToDate) checkedOnce.TrySetResult();
+        };
+        updater.Start();
+        updater.Start();
+        var tick = await clock.TimerFor(TimeSpan.FromMinutes(1))
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Empty(server.Requests);
+        clock.Forward(TimeSpan.FromMinutes(3));
+        tick();
+        await checkedOnce.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task AutomaticFindsShowOnceWhenFreeAndNeverActivate()
+    {
+        server.Publish();
+        using var updater = Make();
+        busy = "a review is running";
+        var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+        await updater.Poll(started);
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+        Assert.Empty(shows);
+        busy = null;
+        await updater.Poll(started);
+        await updater.Poll(started);
+        Assert.Equal([false], shows);
+
+        updater.ShowUpdate();
+        Assert.Equal([false, true], shows);
+    }
+
+    [Fact]
+    public async Task TurningOffChecksStillAllowsCheckNow()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.CheckAutomatically = false;
+        await updater.Poll(clock.GetUtcNow() - TimeSpan.FromDays(2));
+        Assert.Empty(server.Requests);
+        await updater.CheckNow();
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+        Assert.Equal([true], shows);
+    }
+
+    [Fact]
+    public async Task WithoutABuiltInFeedOrKeyTheUpdaterIsOff()
+    {
+        foreach (var app in new[] { App with { UpdateFeed = null }, App with { UpdateKey = null } })
+        {
+            using var updater = Make(app);
+            updater.Start();
+            await updater.CheckNow();
+            await updater.Poll(clock.GetUtcNow() - TimeSpan.FromDays(2));
+            Assert.Equal(UpdateStatus.Off, updater.State.Status);
+        }
+        Assert.Empty(server.Requests);
+        Assert.Empty(shows);
+    }
+
+    [Fact]
+    public async Task SkipIsStoredAndAffectsTheNumericVersionOnly()
+    {
+        server.Publish();
+        var data = KitStore.For(App);
+        using (var updater = Make(saved: data))
+        {
+            await updater.CheckNow();
+            await updater.SkipVersion();
+            Assert.Equal(UpdateStatus.Idle, updater.State.Status);
+        }
+        using var again = Make(saved: KitStore.For(App));
+        server.Publish(server.Cast(server.Item("2.0.0.0")));
+        await again.CheckNow();
+        Assert.Equal("Version 2.0.0.0 is skipped.", again.State.Message);
+        server.Publish(server.Cast(server.Item("2.0.0.1")));
+        await again.CheckNow();
+        Assert.Equal(UpdateStatus.Available, again.State.Status);
+    }
+
+    [Fact]
+    public async Task RemindLaterKeepsTheDownloadAndCancelsThePendingInstall()
+    {
+        server.Publish();
+        using var updater = Make();
+        busy = "a review is running";
+        await updater.CheckNow();
+        await updater.Install();
+        await updater.RemindLater();
+        busy = null;
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.Ready, updater.State.Status);
+        Assert.Empty(starts);
+        await updater.Install();
+        Assert.Single(starts);
+        Assert.Single(server.Requests, path => path == LocalFeed.SetupPath);
+    }
+
+    [Fact]
+    public async Task AFailedVersionIsRememberedButCanBeInstalledManually()
+    {
+        server.Publish();
+        var data = KitStore.For(App);
+        using (var first = Make(saved: data))
+        {
+            var outcome = UpdateOutcome.From(["--background", "--update-failed", "2"]);
+            Assert.Equal(new UpdateOutcome("2", true), outcome);
+            await first.ApplyOutcome(outcome);
+            Assert.Equal(UpdateStatus.Failed, first.State.Status);
+            Assert.Equal("The update to 2 did not start. You are back on version 1.0.", first.State.Message);
+        }
+        using var updater = Make(saved: KitStore.For(App));
+        updater.InstallAutomatically = true;
+        idle = TimeSpan.FromMinutes(6);
+        await updater.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+        Assert.DoesNotContain(LocalFeed.SetupPath, server.Requests);
+        await updater.Install();
+        Assert.Contains("/SILENT", Assert.Single(starts).ArgumentList);
+    }
+
+    [Fact]
+    public void SuccessfulAndInvalidOutcomeArguments()
+    {
+        Assert.Equal(new UpdateOutcome("1.8.5.0", false), UpdateOutcome.From(["--background", "--updated-from", "1.8.5.0"]));
+        Assert.Null(UpdateOutcome.From(["--update-failed", "3-beta"]));
+        Assert.Null(UpdateOutcome.From(["--updated-from"]));
+        Assert.Null(UpdateOutcome.From(["--other", "2"]));
+    }
+
+    private Updater Make(KitApp? app = null, KitStore? saved = null)
+    {
+        var host = new UpdaterHost(() => busy, () => { handover.Add("finish"); return finish(); },
+            () => handover.Add("end"), run => run(), () => idle);
+        var updater = new Updater(app ?? App, saved ?? store, host, clock,
+            () => new Guid(++nextDownload, 0, 0, new byte[8]), setup =>
+        {
+            handover.Add("setup");
+            starts.Add(setup);
+            return launch(setup);
+        });
+        updater.Changed += changes.Add;
+        updater.ShowRequested += shows.Add;
+        return updater;
+    }
+
+    private sealed class TestTime : TimeProvider
+    {
+        private DateTimeOffset now = new(2026, 12, 28, 9, 0, 0, TimeSpan.Zero);
+        private readonly ConcurrentDictionary<TimeSpan, TaskCompletionSource<Action>> timers = new();
+        internal Task<Action> TimerFor(TimeSpan duration) => Signal(duration).Task;
+
+        private TaskCompletionSource<Action> Signal(TimeSpan duration) =>
+            timers.GetOrAdd(duration, _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+        public override DateTimeOffset GetUtcNow() => now;
+        internal void Forward(TimeSpan time) => now += time;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Signal(dueTime).TrySetResult(() => callback(state));
+            return new TestTimer();
+        }
+
+        private sealed class TestTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+}
