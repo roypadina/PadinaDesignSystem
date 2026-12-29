@@ -58,6 +58,7 @@ public sealed class ReportWindow
         }
     }
 
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(0.5), Later = TimeSpan.FromSeconds(10);
     private string DraftFile => Path.Combine(app.DataFolder, "report-draft.json");
 
     /// <summary>Call it once at the start: a report that is not sent is back after a quit, an update or a crash. It is one file in the
@@ -71,7 +72,7 @@ public sealed class ReportWindow
                 Draft = (kept.Kind, kept.Title, kept.Details, kept.IncludeDetails);
         }
         catch (JsonException) { }
-        unsaved = new() { Interval = TimeSpan.FromSeconds(0.5) };
+        unsaved = new() { Interval = Soon };
         unsaved.Tick += (_, _) => SaveDraft();
         unsaved.Dispatcher.ShutdownStarted += (_, _) => { if (unsaved.IsEnabled) SaveDraft(); };
     }
@@ -85,8 +86,14 @@ public sealed class ReportWindow
             if (Draft is var (kind, title, details, includeDetails))
                 KitFiles.Write(DraftFile, JsonSerializer.SerializeToUtf8Bytes(new KeptDraft(kind, title, details, includeDetails)));
             else KitFiles.Retrying(() => File.Delete(DraftFile));
+            unsaved.Interval = Soon;
         }
-        catch (Exception e) when (KitFiles.IsFileError(e)) { }  // the next edit tries again
+        catch (DirectoryNotFoundException) { }  // nothing was ever saved
+        catch (Exception e) when (KitFiles.IsFileError(e))
+        {
+            unsaved.Interval = Later;
+            unsaved.Start();
+        }
     }
 
     private sealed record KeptDraft([property: JsonConverter(typeof(JsonStringEnumConverter<FeedbackKind>))] FeedbackKind Kind,
@@ -193,8 +200,8 @@ public sealed class ReportWindow
             kind, value => { kind = value; UpdateKind(); unsaved?.Start(); });
         titleBox.TextChanged += (_, _) => { title = titleBox.Text; UpdateFields(); unsaved?.Start(); };
         detailsBox.TextChanged += (_, _) => { details = detailsBox.Text; UpdateFields(); unsaved?.Start(); };
-        check.Checked += (_, _) => { includeDetails = true; unsaved?.Start(); };
-        check.Unchecked += (_, _) => { includeDetails = false; unsaved?.Start(); };
+        check.Checked += (_, _) => { includeDetails = true; SaveDraft(); };
+        check.Unchecked += (_, _) => { includeDetails = false; SaveDraft(); };  // at once: a crash must not undo this choice
         foreach (var field in new FrameworkElement[] { kindBox, titleBox, detailsBox, check }) field.IsEnabled = !sending;
         UpdateKind();
         UpdateFields();

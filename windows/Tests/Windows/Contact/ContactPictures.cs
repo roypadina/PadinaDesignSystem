@@ -122,13 +122,15 @@ public sealed class ContactPictures
                 form = Started(app).Form();
                 FillDraft(form);
                 Details(form).IsChecked = false;
+                Assert.Contains("\"IncludeDetails\":false", File.ReadAllText(file));  // the choice does not wait
+                Field(form, "Title").Text = "Newer title";
             });
-            await Until(() => File.Exists(file));
+            await Until(() => File.ReadAllText(file).Contains("Newer title"));
 
             Sta.Run(() =>  // the first one never ended: a crash
             {
                 var next = Started(app).Form();
-                Assert.Equal("Alert count stays at zero", Field(next, "Title").Text);
+                Assert.Equal("Newer title", Field(next, "Title").Text);
                 Assert.False(Details(next).IsChecked);
                 Field(form, "Title").Text = Field(form, "Details").Text = "";
             });
@@ -173,7 +175,7 @@ public sealed class ContactPictures
             Assert.NotNull(report.BusyWith);
             Assert.Equal("Alert count stays at zero", report.Draft?.Title);
         });
-        Assert.True(File.Exists(file));
+        await Until(() => File.Exists(file));
 
         reply.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent("""{"number":41,"url":"https://github.com/example/harbor/issues/41"}""", null, "application/json") });
