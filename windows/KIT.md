@@ -31,7 +31,7 @@ Three build properties, fixed in the program: no setting can point a released ap
 
 `ContactCards` and `ReportWindow` accept optional `supporterNote` text. The form shows it above the details checkbox for feature requests.
 
-A report that is not sent ends with the app. To keep it over a quit or an update, store `ReportWindow.Draft` when the app ends and set it at the next start.
+A report that is not sent ends with the app, unless the app calls `Report.KeepDraft()` at its start: then the text, the kind and the choice about the details are back after a quit, an update or a crash. They are in `report-draft.json` in the data folder until the report is sent or its text is cleared. Never list that file in `SettingsFiles`. An app that has its own place for drafts uses `Report.Draft` instead.
 
 ## Updates
 

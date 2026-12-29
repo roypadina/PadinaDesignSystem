@@ -95,7 +95,8 @@ public sealed class ContactPictures
         Field(form, "Details").Text = " \n";
         Assert.Null(report.Draft);
         Field(form, "Title").Text = "Sort the docks";
-        Assert.Equal((FeedbackKind.Feature, "Sort the docks", " \n"), report.Draft);
+        Assert.Equal((FeedbackKind.Feature, "Sort the docks", " \n", true), report.Draft);
+        Details(form).IsChecked = false;
 
         var next = new ReportWindow(Harbor, 42) { Draft = report.Draft };
         next.Draft = null;
@@ -105,7 +106,50 @@ public sealed class ContactPictures
         Assert.Equal("Sort the docks", Field(again, "Title").Text);
         Assert.Equal(" \n", Field(again, "Details").Text);
         Assert.True(Choice(again, "Feature Request").IsChecked);
+        Assert.False(Details(again).IsChecked);  // never more than the user chose
     });
+
+    [Fact]
+    public async Task AKeptDraftIsBackAfterACrashUntilItIsCleared()
+    {
+        var app = Harbor with { DataFolder = Path.Combine(Path.GetTempPath(), $"kit-draft-{Guid.NewGuid():N}") };
+        var file = Path.Combine(app.DataFolder, "report-draft.json");
+        try
+        {
+            FrameworkElement form = null!;
+            Sta.Run(() =>
+            {
+                form = Started(app).Form();
+                FillDraft(form);
+                Details(form).IsChecked = false;
+            });
+            await Until(() => File.Exists(file));
+
+            Sta.Run(() =>  // the first one never ended: a crash
+            {
+                var next = Started(app).Form();
+                Assert.Equal("Alert count stays at zero", Field(next, "Title").Text);
+                Assert.False(Details(next).IsChecked);
+                Field(form, "Title").Text = Field(form, "Details").Text = "";
+            });
+            await Until(() => !File.Exists(file));
+
+            foreach (var damaged in new[] { "{", "null", """{"Kind":"Bug","Title":"No choice","Details":"about the details"}""",
+                """{"Kind":"Bug","Title":null,"Details":"No title","IncludeDetails":true}""" })
+            {
+                File.WriteAllText(file, damaged);
+                Sta.Run(() => Assert.Null(Started(app).Draft));
+            }
+        }
+        finally { Directory.Delete(app.DataFolder, recursive: true); }
+
+        static ReportWindow Started(KitApp app)
+        {
+            var report = new ReportWindow(app, 42);
+            report.KeepDraft();
+            return report;
+        }
+    }
 
     [Fact]
     public async Task TheDraftStaysUntilTheReportIsSent()
@@ -113,9 +157,12 @@ public sealed class ContactPictures
         var reply = new TaskCompletionSource<HttpResponseMessage>();
         var asked = new TaskCompletionSource();
         ReportWindow report = null!;
+        var app = Harbor with { DataFolder = Path.Combine(Path.GetTempPath(), $"kit-draft-{Guid.NewGuid():N}") };
+        var file = Path.Combine(app.DataFolder, "report-draft.json");
         Sta.Run(() =>
         {
-            report = new ReportWindow(Harbor, 42) { Http = new HttpClient(new Relay(() => { asked.TrySetResult(); return reply.Task; })) };
+            report = new ReportWindow(app, 42) { Http = new HttpClient(new Relay(() => { asked.TrySetResult(); return reply.Task; })) };
+            report.KeepDraft();
             var form = report.Form();
             FillDraft(form);
             Elements(form).OfType<PDButton>().Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -126,16 +173,22 @@ public sealed class ContactPictures
             Assert.NotNull(report.BusyWith);
             Assert.Equal("Alert count stays at zero", report.Draft?.Title);
         });
+        Assert.True(File.Exists(file));
 
         reply.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new StringContent("""{"number":41,"url":"https://github.com/example/harbor/issues/41"}""", null, "application/json") });
-        bool busy = true;
-        for (var i = 0; busy && i < 100; i++)
-        {
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-            Sta.Run(() => busy = report.BusyWith is not null);
-        }
+        await Until(() => !File.Exists(file));
         Sta.Run(() => Assert.Null(report.Draft));
+        Directory.Delete(app.DataFolder);
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; !done(); i++)
+        {
+            Assert.True(i < 200);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
     }
 
     private sealed class Relay(Func<Task<HttpResponseMessage>> reply) : HttpMessageHandler
@@ -176,6 +229,8 @@ public sealed class ContactPictures
 
     private static RadioButton Choice(FrameworkElement form, string name) =>
         Elements(form).OfType<RadioButton>().Single(button => AutomationProperties.GetName(button) == name);
+
+    private static CheckBox Details(FrameworkElement form) => Elements(form).OfType<CheckBox>().Single();
 
     private static TextBox Field(FrameworkElement form, string name) =>
         Elements(form).OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == name);

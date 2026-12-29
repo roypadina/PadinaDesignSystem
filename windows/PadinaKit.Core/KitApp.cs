@@ -17,7 +17,7 @@ public sealed record KitApp
     /// <summary>"1.26.0": the program file says it, nothing else does.</summary>
     public required string Version { get; init; }
 
-    /// <summary>The app's data folder. The kit keeps one file there, <c>kit.json</c>, and the folder <c>Updates</c>.</summary>
+    /// <summary>The app's data folder. The kit keeps <c>kit.json</c> and the folder <c>Updates</c> there, and <c>report-draft.json</c> while a report is not sent.</summary>
     public required string DataFolder { get; init; }
 
     /// <summary>The signed update feed and the key it must be signed with (base64). Null: this build does not update itself.</summary>

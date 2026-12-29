@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -20,6 +23,7 @@ public sealed class ReportWindow
     private readonly Action? bugSent;
     private readonly string? supporterNote;
     private readonly Stopwatch age = new();
+    private DispatcherTimer? unsaved;  // runs while the kept draft is older than the text
     private PDWindow? window;
     private FeedbackKind kind;
     private string title = "", details = "";
@@ -37,21 +41,58 @@ public sealed class ReportWindow
         diagnostics = () => [FeedbackClient.SystemDetails(app, build), .. extraDetails?.Invoke() ?? []];
     }
 
-    /// <summary>For the updater's <c>busyWith</c>: words while a report is being written or sent, otherwise null. The draft ends with the app, unless the app keeps <see cref="Draft"/>.</summary>
+    /// <summary>For the updater's <c>busyWith</c>: words while a report is being written or sent, otherwise null. The draft ends with the app, unless it is kept: <see cref="KeepDraft"/>.</summary>
     public string? BusyWith => sending || (window is not null && !string.IsNullOrWhiteSpace(title + details)) ? "your report is not sent yet" : null;
 
     /// <summary>The text that is not sent yet, also while the window is closed or a send still runs; null when there is none.
-    /// An app that keeps it over a restart puts it back here: the window stays closed, and null changes nothing.</summary>
-    public (FeedbackKind Kind, string Title, string Details)? Draft
+    /// An app that has its own place for drafts puts it back here: the window stays closed, and null changes nothing.
+    /// IncludeDetails is the user's choice about the app and system details. Keep it with the text, or more is sent than they chose.</summary>
+    public (FeedbackKind Kind, string Title, string Details, bool IncludeDetails)? Draft
     {
-        get => string.IsNullOrWhiteSpace(title + details) ? null : (kind, title, details);
+        get => string.IsNullOrWhiteSpace(title + details) ? null : (kind, title, details, includeDetails);
         set
         {
             if (value is not { } draft) return;
-            (kind, title, details) = draft;
+            (kind, title, details, includeDetails) = draft;
             Refresh();
         }
     }
+
+    private string DraftFile => Path.Combine(app.DataFolder, "report-draft.json");
+
+    /// <summary>Call it once at the start: a report that is not sent is back after a quit, an update or a crash. It is one file in the
+    /// app's data folder, half a second behind the typing, and goes when the report is sent or its text is cleared.
+    /// A report that is on its way while the app ends comes back too, sent or not: losing it would be worse.</summary>
+    public void KeepDraft()
+    {
+        try
+        {
+            if (KitFiles.ReadIfThere(DraftFile) is { } data && JsonSerializer.Deserialize<KeptDraft>(data, Whole) is { } kept)
+                Draft = (kept.Kind, kept.Title, kept.Details, kept.IncludeDetails);
+        }
+        catch (JsonException) { }
+        unsaved = new() { Interval = TimeSpan.FromSeconds(0.5) };
+        unsaved.Tick += (_, _) => SaveDraft();
+        unsaved.Dispatcher.ShutdownStarted += (_, _) => { if (unsaved.IsEnabled) SaveDraft(); };
+    }
+
+    private void SaveDraft()
+    {
+        if (unsaved is null) return;
+        unsaved.Stop();
+        try
+        {
+            if (Draft is var (kind, title, details, includeDetails))
+                KitFiles.Write(DraftFile, JsonSerializer.SerializeToUtf8Bytes(new KeptDraft(kind, title, details, includeDetails)));
+            else KitFiles.Retrying(() => File.Delete(DraftFile));
+        }
+        catch (Exception e) when (KitFiles.IsFileError(e)) { }  // the next edit tries again
+    }
+
+    private sealed record KeptDraft([property: JsonConverter(typeof(JsonStringEnumConverter<FeedbackKind>))] FeedbackKind Kind,
+        string Title, string Details, bool IncludeDetails);
+
+    private static readonly JsonSerializerOptions Whole = new() { RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true };
 
     internal HttpClient Http { init => client = new FeedbackClient(app) { Http = value }; }
 
@@ -149,11 +190,11 @@ public sealed class ReportWindow
 
         var kindBox = new PDSegments<FeedbackKind>("Kind",
             [(FeedbackKind.Bug, "Bug Report"), (FeedbackKind.Feature, "Feature Request")],
-            kind, value => { kind = value; UpdateKind(); });
-        titleBox.TextChanged += (_, _) => { title = titleBox.Text; UpdateFields(); };
-        detailsBox.TextChanged += (_, _) => { details = detailsBox.Text; UpdateFields(); };
-        check.Checked += (_, _) => includeDetails = true;
-        check.Unchecked += (_, _) => includeDetails = false;
+            kind, value => { kind = value; UpdateKind(); unsaved?.Start(); });
+        titleBox.TextChanged += (_, _) => { title = titleBox.Text; UpdateFields(); unsaved?.Start(); };
+        detailsBox.TextChanged += (_, _) => { details = detailsBox.Text; UpdateFields(); unsaved?.Start(); };
+        check.Checked += (_, _) => { includeDetails = true; unsaved?.Start(); };
+        check.Unchecked += (_, _) => { includeDetails = false; unsaved?.Start(); };
         foreach (var field in new FrameworkElement[] { kindBox, titleBox, detailsBox, check }) field.IsEnabled = !sending;
         UpdateKind();
         UpdateFields();
@@ -202,6 +243,7 @@ public sealed class ReportWindow
         title = details = "";
         includeDetails = true;
         age.Reset();
+        SaveDraft();
     }
 
     internal FrameworkElement Sent(FeedbackResult sent)
