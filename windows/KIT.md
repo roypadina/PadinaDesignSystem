@@ -78,10 +78,27 @@ While the files are being unpacked, for some seconds, the program is not there. 
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
 - **Open in another Windows session of the same user,** it stops at once and says so: `--quit` does not reach that copy.
-- **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.
+- **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on; one that is a single file needs the step below. What is left of them goes with the next update.
 - **Run by hand over a program that is open,** it starts it again with `--updated-from X --background`, where X can be the same version, and watches it as in an update.
 - **It survives a power cut.** Cut off half way, it runs again at the next sign-in, and any later setup repairs what is there.
 - **It watches the new version start.** If that ends with an error within 30 seconds, the old program and the files in `SettingsFiles` come back. Never list a sign-in there: an old copy of one can log the user out.
+
+**A command that is one file (`PublishSingleFile`) and keeps running during an update** must load all its parts when it starts. .NET reads each part from the file's own path when it is first needed, and after the update that path holds another file or none: "Could not load file or assembly". Call this first, it takes a few milliseconds. The app itself ends before the update and does not need it.
+
+```csharp
+static void LoadEverything()
+{
+    var seen = new HashSet<string>();
+    var open = new Stack<Assembly>([Assembly.GetExecutingAssembly()]);
+    while (open.TryPop(out var assembly))
+        foreach (var name in assembly.GetReferencedAssemblies())
+        {
+            if (!seen.Add(name.FullName)) continue;
+            try { open.Push(Assembly.Load(name)); }
+            catch (Exception e) when (e is IOException or BadImageFormatException) { }  // trimmed away: not needed
+        }
+}
+```
 
 The app answers these:
 
