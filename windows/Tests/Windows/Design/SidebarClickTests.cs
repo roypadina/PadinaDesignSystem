@@ -35,6 +35,7 @@ public sealed class SidebarClickTests
         Assert.SkipUnless(Environment.GetEnvironmentVariable("CI") == "true" || Environment.GetEnvironmentVariable("KIT_CLICKS") == "1", "moves the real pointer");
         Sta.Run(() =>
         {
+            PDLook.Start(Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }, "Harbor", dark: false);
             var settings = new PDSettings([.. Pages.Select(page => new PDPage(page.Title, PDGlyph.Add,
                 () => new PDPane([.. Enumerable.Range(1, page.Groups).Select(i => (UIElement)new PDGroup($"{page.Title} {i}", new PDBlock(new Border { Height = 40 })))])))], from);
             var window = new PDWindow("Settings", settings, 780, 560) { Topmost = true };
