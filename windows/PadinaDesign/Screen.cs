@@ -28,18 +28,19 @@ public static class PDScreen
         window.UpdateLayout();
         var (room, found) = (Room(window), new List<string>());
         var at = new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight);
-        if (at.Left < room.Left - 0.5 || at.Top < room.Top - 0.5 || at.Right > room.Right + 0.5 || at.Bottom > room.Bottom + 0.5) found.Add($"the window {at} in {room}");
-        var page = (FrameworkElement)window.Content;
-        var whole = new Rect(-0.5, -0.5, page.ActualWidth + 1, page.ActualHeight + 1);
-        Look(page);
+        if (at.Left < room.Left - 1 || at.Top < room.Top - 1 || at.Right > room.Right + 1 || at.Bottom > room.Bottom + 1) found.Add($"the window {at} in {room}");
+        // Not the page itself: one that is too high for the window says that it has the height it wanted.
+        var frame = (FrameworkElement)VisualTreeHelper.GetParent((Visual)window.Content);
+        var whole = new Rect(-1, -1, frame.ActualWidth + 2, frame.ActualHeight + 2);
+        Look(frame);
         return found;
 
         void Look(DependencyObject from)
         {
             for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
             {
-                if (VisualTreeHelper.GetChild(from, i) is not UIElement { IsVisible: true } child || child is ScrollViewer { ScrollableHeight: > 0 }) continue;
-                if (child is ButtonBase or TextBoxBase or PasswordBox or Selector && !whole.Contains(child.TransformToAncestor(page).TransformBounds(new Rect(child.RenderSize))))
+                if (VisualTreeHelper.GetChild(from, i) is not UIElement { IsVisible: true } child || child is ScrollViewer { ScrollableHeight: > 0 } or ScrollViewer { ScrollableWidth: > 0 }) continue;
+                if (child is ButtonBase or TextBoxBase or PasswordBox or Selector && !whole.Contains(child.TransformToAncestor(frame).TransformBounds(new Rect(child.RenderSize))))
                     found.Add($"{child.GetType().Name} \"{AutomationProperties.GetName(child)}\"");
                 Look(child);
             }

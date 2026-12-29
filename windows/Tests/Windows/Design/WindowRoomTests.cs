@@ -24,7 +24,11 @@ public sealed class WindowRoomTests
             (window.Left, window.Top, window.Width, window.Height) = (place.Left, place.Top, place.Width, place.Height);
             _ = new WindowInteropHelper(window).EnsureHandle();
             AssertInside(window, room);
-            if (room.Contains(place)) Assert.Equal(place, new Rect(window.Left, window.Top, window.Width, window.Height));
+            if (room.Contains(place))
+            {
+                Assert.Equal(place.Size, new Size(window.Width, window.Height));
+                Assert.Equal((place.Left, place.Top), (window.Left, window.Top), Near);
+            }
             window.Close();
         }
     });
@@ -72,11 +76,14 @@ public sealed class WindowRoomTests
         scrolls.Close();
     });
 
+    // Windows puts a window on whole pixels.
+    private static bool Near((double X, double Y) a, (double X, double Y) b) => Math.Abs(a.X - b.X) < 1 && Math.Abs(a.Y - b.Y) < 1;
+
     private static void AssertInside(Window window, Rect room)
     {
         Assert.True(window.Width <= room.Width && window.Height <= room.Height, $"{window.Width} x {window.Height} in {room}");
         Assert.True(window.Left >= room.Left && window.Top >= room.Top, $"{window.Left}, {window.Top} in {room}");
-        Assert.True(window.Left + window.Width <= room.Right + 0.01 && window.Top + window.Height <= room.Bottom + 0.01, $"{window.Left}, {window.Top}, {window.Width} x {window.Height} in {room}");
+        Assert.True(window.Left + window.Width < room.Right + 1 && window.Top + window.Height < room.Bottom + 1, $"{window.Left}, {window.Top}, {window.Width} x {window.Height} in {room}");
     }
 
     private static void In(double width, double height, Action<Rect> test) => Sta.Run(() =>
