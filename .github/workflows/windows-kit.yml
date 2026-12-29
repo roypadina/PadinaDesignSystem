@@ -75,6 +75,14 @@ jobs:
           New-Item -ItemType Directory -Path $logs -Force | Out-Null
           & ./windows/Setup/test-setup.ps1 -Out $out *>&1 | Tee-Object -FilePath (Join-Path $logs 'test.log')
           exit $LASTEXITCODE
+      - name: Take pictures of the setup in light and dark
+        shell: pwsh
+        run: ./windows/Setup/setup-pictures.ps1 -Setup (Join-Path $env:RUNNER_TEMP 'kit-setup\1.0.0\KitSample-Setup.exe') -Out (Join-Path $env:RUNNER_TEMP 'kit-setup-pictures')
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: kit-setup-pictures
+          path: ${{ runner.temp }}/kit-setup-pictures
       - name: Upload setup logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v7

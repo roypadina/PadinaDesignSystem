@@ -3,6 +3,7 @@
 #define AppId "{DA557D3B-5986-4270-97B6-0F03EDDB8156}"
 #define SetupName "KitSample"
 #define AppExe "KitSample.exe"
+#define AppIcon "App\AppIcon.ico"
 #define Publisher "Padina"
 #define RepoUrl "https://github.com/roypadina/PadinaDesignSystem"
 #define DataDir "{localappdata}\KitSample"

@@ -84,15 +84,47 @@ if (-not $compiler) {
     }
 }
 
+# The app's icon as a sharp picture for the corner of the window, in the sizes that Inno's help lists for 100 to 250 %.
+function Save-SmallImages([string]$Icon, [string]$Folder) {
+    Add-Type -AssemblyName System.Drawing
+    [void][IO.Directory]::CreateDirectory($Folder)
+    $largest = [Drawing.Icon]::new($Icon, 256, 256)
+    $picture = $largest.ToBitmap()
+    $edges = [Drawing.Imaging.ImageAttributes]::new()
+    $edges.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
+    foreach ($size in 58, 77, 97, 116, 124, 143, 159) {
+        $small = [Drawing.Bitmap]::new($size, $size)
+        $graphics = [Drawing.Graphics]::FromImage($small)
+        $graphics.InterpolationMode = 'HighQualityBicubic'
+        $graphics.PixelOffsetMode = 'HighQuality'
+        $graphics.DrawImage($picture, [Drawing.Rectangle]::new(0, 0, $size, $size), 0, 0, $picture.Width, $picture.Height, 'Pixel', $edges)
+        $graphics.Dispose()
+        $small.Save((Join-Path $Folder "$size.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $small.Dispose()
+    }
+    $edges.Dispose(); $picture.Dispose(); $largest.Dispose()
+}
+
 $compilerArgs = @('-ni', "-DSourceDir=$Source", "-O$Out")
 # Is the relay's address built in (PadinaKit.targets)? In the program, the name stands right before the length of the value.
-$appExe = [regex]::Match((Get-Content -LiteralPath $Script -Raw), '(?m)^\s*#define\s+AppExe\s+"([^"]+)"').Groups[1].Value
+$text = Get-Content -LiteralPath $Script -Raw
+$appExe = [regex]::Match($text, '(?m)^\s*#define\s+AppExe\s+"([^"]+)"').Groups[1].Value
 if ($appExe) {
     $code = [IO.Path]::ChangeExtension((Join-Path $Source $appExe), '.dll')
     if (-not [IO.File]::Exists($code)) { $code = Join-Path $Source $appExe }
     if ([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($code)) -cnotmatch 'KitFeedbackEndpoint[\x01-\xFE]') { $compilerArgs += '-DNoUsageData' }
 }
 if ($SignCommand) { $compilerArgs += '-DPadinaSign', "-sPadina=$SignCommand" }
-Write-Host "Compiling $Script with $compiler"
-& $compiler @compilerArgs $Script
-if ($LASTEXITCODE -ne 0) { throw "ISCC exited $LASTEXITCODE compiling $Script." }
+$images = Join-Path ([IO.Path]::GetTempPath()) "padina-setup-$([Guid]::NewGuid().ToString('N'))"
+try {
+    $appIcon = [regex]::Match($text, '(?m)^\s*#define\s+AppIcon\s+"([^"]+)"').Groups[1].Value
+    if ($appIcon) {
+        Save-SmallImages (Join-Path ([IO.Path]::GetDirectoryName($Script)) $appIcon) $images
+        $compilerArgs += "-DSmallImages=$images\*.png"
+    }
+    Write-Host "Compiling $Script with $compiler"
+    & $compiler @compilerArgs $Script
+    if ($LASTEXITCODE -ne 0) { throw "ISCC exited $LASTEXITCODE compiling $Script." }
+} finally {
+    if ([IO.Directory]::Exists($images)) { [IO.Directory]::Delete($images, $true) }
+}

@@ -1,6 +1,10 @@
 ; Define the app values before including this file. AppId is a GUID including braces.
 ; build-setup.ps1 passes SourceDir from its -Source parameter.
 ; SettingsFiles is a semicolon-separated list of paths relative to DataDir.
+; AppIcon is the app's .ico file, relative to the app's script.
+#ifndef AppIcon
+  #error Define AppIcon, the .ico file of the app.
+#endif
 #ifndef AppFolder
   #define AppFolder AppSlug
 #endif
@@ -38,6 +42,12 @@ DefaultDirName={localappdata}\Programs\{#AppFolder}
 DefaultGroupName={#AppName}
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
+WizardStyle=modern dynamic
+SetupIconFile={#AppIcon}
+#ifdef SmallImages
+; The icon again, for the corner of the window. build-setup.ps1 makes the pictures.
+WizardSmallImageFile={#SmallImages}
+#endif
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

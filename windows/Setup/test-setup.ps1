@@ -58,6 +58,9 @@ function Build-Fixture([string]$Name, [string[]]$Defines) {
     $scriptPath = Join-Path $Out "$Name.iss"
     $sampleScript = (Resolve-Path -LiteralPath (Join-Path $sample 'setup.iss')).Path
     Set-Content -LiteralPath $scriptPath -Encoding utf8 -Value (@($Defines | ForEach-Object { "#define $_" }) + "#include `"$sampleScript`"")
+    # The sample names its icon relative to the script that is compiled.
+    [void][IO.Directory]::CreateDirectory((Join-Path $Out 'App'))
+    Copy-Item -LiteralPath (Join-Path $sample 'App\AppIcon.ico') -Destination (Join-Path $Out 'App')
     & (Join-Path $PSScriptRoot 'build-setup.ps1') -Script $scriptPath -Source (Join-Path $Out 'publish 1.0.2') -Out (Join-Path $Out $Name)
 }
 

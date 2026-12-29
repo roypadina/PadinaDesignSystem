@@ -5,6 +5,7 @@
     <AssemblyName>KitSample</AssemblyName>
     <RootNamespace>KitSample</RootNamespace>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>..\..\Gallery\app.manifest</ApplicationManifest>
     <!-- CI: a version that changes its settings file and then ends with an error, to see the old one come back. -->
     <DefineConstants Condition="'$(SampleBroken)' == 'true'">$(DefineConstants);BROKEN</DefineConstants>
