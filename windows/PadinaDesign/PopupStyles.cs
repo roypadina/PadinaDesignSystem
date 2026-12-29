@@ -245,7 +245,7 @@ public sealed partial class PDPopup
     private static TextBlock? More(PDPopupContent c) => c.More.Length > 0 ? PD.Text(c.More, PDFont.Meta, PDColor.SecondaryInk) : null;
     private static PDPill? StatePill(PDPopupContent c) =>
         c.Pill ?? (c.Role is { } role ? new PDPill(RoleWord(role), RoleGlyph(role), role, filled: true) : null);
-    private static Image? AppIcon(double size = 16) => PDLook.AppIcon is { } icon ? new Image { Source = icon, Width = size, Height = size } : null;
+    private static Image? AppIcon(double size = 16) => PDLook.AppIcon is { } icon ? new Image { Source = icon, Width = size, Height = size }.Smooth() : null;
     internal static PDStack SourceTag() => PD.H(6, AppIcon(PDFont.Small.Size)?.Margin(0, PD.Lower), PD.Text(PDLook.AppName, PDFont.SmallStrong, PDColor.SecondaryInk));
 
     private static PDButton CloseButton(Action close)

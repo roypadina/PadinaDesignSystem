@@ -119,6 +119,7 @@ internal sealed class GuideView : Grid
             var current = i == index;
             var marked = !isNews && labels[i].Badge is not null;
             dots[i].Content = Dot(current, marked);
+            dots[i].Width = current ? 35 : 24;  // the long dot is 11 wider: the gaps stay even
             AutomationProperties.SetItemStatus(dots[i], current ? "Current page" : marked ? labels[i].Badge! : "");
         }
         if (wordsHadFocus || (index == 0 && back.IsKeyboardFocused)) FocusNext();

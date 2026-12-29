@@ -16,8 +16,8 @@ public static class UsageSettings
         if (!usage.HasEndpoint) return null;
         return new PDGroup("Usage Data",
             usage.Explanation(never), null, new PDToggle("Share anonymous usage data", usage.Enabled, value => usage.Enabled = value),
-            new PDLine("Last report", "", new PDButton("Show the last report", () => Show(usage.LastReport, owner),
-                "See exactly what was sent", small: true)));
+            new PDLine("Last report", "", new PDButton("Show", () => Show(usage.LastReport, owner),
+                "See exactly what was sent", small: true).Named("Show the last report")));
     }
 
     private static void Show(string? report, Window? owner)

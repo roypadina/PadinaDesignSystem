@@ -133,9 +133,17 @@ public static class PD
         return p;
     }
 
+    /// <summary>One value is the left side only. The same on all sides: <c>e.Margin = new(20)</c>.</summary>
     public static T Margin<T>(this T e, double left, double top = 0, double right = 0, double bottom = 0) where T : FrameworkElement
     {
         e.Margin = new Thickness(left, top, right, bottom);
+        return e;
+    }
+
+    /// <summary>For a large picture drawn small, such as the app's icon: without it the edges are jagged.</summary>
+    public static T Smooth<T>(this T e) where T : FrameworkElement
+    {
+        RenderOptions.SetBitmapScalingMode(e, BitmapScalingMode.HighQuality);
         return e;
     }
 
@@ -570,6 +578,7 @@ public sealed class PDRing : FrameworkElement
     {
         _counts = [.. counts.Where(c => c.Count > 0)];
         (Width, Height) = (size, size);
+        this.Smooth();
     }
 
     /// <summary>What the arcs and the legend show: with something to do, only that.</summary>

@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Windows: `windows/PadinaKit`, the parts that Windows apps share besides the look. Signed updates that wait while the app works, a setup that brings the old version back when the new one does not start, a guide with What's New, bug reports, anonymous usage data with a switch, and the base under them. How to use it: [windows/KIT.md](windows/KIT.md). A sample app is in `windows/KitSample`. Nothing changes for Mac apps.
 
+### Fixed
+- Windows: the app's icon has smooth edges in notifications and in the panel's ring.
+
 ## [0.2.0] - 2026-12-28
 
 Breaking by the README's rule: pop-ups with long titles look different.

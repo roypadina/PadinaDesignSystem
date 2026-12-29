@@ -388,7 +388,7 @@ public static class PDPicture
     private static Border Bar(string title, bool resizes)
     {
         var buttons = PD.H(0, (resizes ? new[] { "\uE921", "\uE922", "\uE8BB" } : ["\uE8BB"]).Select(g => (UIElement)new Border { Width = 46, Child = PD.Icon(g, 10) }).ToArray());
-        var icon = PDLook.AppIcon is null ? null : new Image { Source = PDLook.AppIcon, Width = 16, Height = 16 }.Margin(12, 0, 8);
+        var icon = PDLook.AppIcon is null ? null : new Image { Source = PDLook.AppIcon, Width = 16, Height = 16 }.Smooth().Margin(12, 0, 8);
         return new Border { Height = 32, Child = PD.Fill(PD.Text(title, PDFont.Small).Margin(icon is null ? 12 : 0), left: icon, right: buttons) }.Color(Border.BackgroundProperty, PDColor.HeroTop);
     }
 }

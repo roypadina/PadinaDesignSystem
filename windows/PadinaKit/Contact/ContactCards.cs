@@ -29,7 +29,8 @@ public sealed class ContactCards
     internal const double Width = 390;
     // Paper is the same in light and dark, as on the Mac.
     private const uint Paper = 0xFAF7ED, Ink = 0x292621, Muted = 0x5C544A, SlotInk = 0x171512;
-    private const uint KofiRed = 0xC8302D, KofiHover = 0xAB2926, OnKofi = 0xFFFFFF;
+    // Deep red with white words, or in dark coral with dark words, as on the Mac.
+    private static (uint Fill, uint Hover, uint Words) Kofi => PDLook.Dark ? (0xFF5E5Bu, 0xFF7F7Du, 0x0D1221u) : (0xC8302Du, 0xAB2926u, 0xFFFFFFu);
     private const string PaperFill = "PD.Contact.Paper", PaperInk = "PD.Contact.PaperInk",
         PaperMuted = "PD.Contact.PaperMuted";
 
@@ -280,9 +281,9 @@ public sealed class ContactCards
             ticket.Resources[PaperInk] = contrast ? SystemColors.WindowTextBrush : Brush(Ink);
             ticket.Resources[PaperMuted] = contrast ? SystemColors.WindowTextBrush : Brush(Muted);
             slot.Background = contrast ? SystemColors.WindowTextBrush : Brush(SlotInk);
-            tip.Resources[PDColor.Accent] = contrast ? SystemColors.HighlightBrush : Brush(KofiRed);
-            tip.Resources[PDColor.AccentHover] = contrast ? SystemColors.HighlightBrush : Brush(KofiHover);
-            tip.Resources[PDColor.OnAccent] = contrast ? SystemColors.HighlightTextBrush : Brush(OnKofi);
+            tip.Resources[PDColor.Accent] = contrast ? SystemColors.HighlightBrush : Brush(Kofi.Fill);
+            tip.Resources[PDColor.AccentHover] = contrast ? SystemColors.HighlightBrush : Brush(Kofi.Hover);
+            tip.Resources[PDColor.OnAccent] = contrast ? SystemColors.HighlightTextBrush : Brush(Kofi.Words);
         }
         Paint();
         surface.Loaded += (_, _) => { Paint(); PDLook.Changed += Paint; };
@@ -374,7 +375,7 @@ public sealed class ContactCards
     }
 
     private static FrameworkElement AppIcon(double size) => PDLook.AppIcon is { } icon
-        ? new DecorativeImage { Source = icon, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }
+        ? new DecorativeImage { Source = icon, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }.Smooth()
         : new PDSign(PDRole.News, new PDIcon(PDGlyph.Info), size);
 
     private sealed class DecorativeImage : Image
