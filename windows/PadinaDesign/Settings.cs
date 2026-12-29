@@ -54,7 +54,13 @@ public sealed class PDSettings : Grid
             _list.SelectionChanged += (_, _) =>
             {
                 if (_filling || _list.SelectedItem is not ListBoxItem { Tag: (string page, string group) }) return;
-                if (page != Open) Go(page);
+                if (page != Open)
+                {
+                    Go(page);
+                    // WPF gave the list the mouse at the press and takes it back when the list hears the release. The pressed row is gone now,
+                    // so the list may never hear it: the window would hold the mouse, and a screen reader could not close it.
+                    _list.ReleaseMouseCapture();
+                }
                 else if (group.Length > 0) Jump(group);
             };
             // A click on the group that is already chosen goes there again.
