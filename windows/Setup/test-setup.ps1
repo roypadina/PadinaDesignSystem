@@ -18,6 +18,7 @@ $env:KITSAMPLE_HOME = $data
 $running = Join-Path $data 'running.txt'
 $settings = Join-Path $data 'settings.json'
 $usage = Join-Path $data 'setup.json'
+$kitFile = Join-Path $data 'kit.json'
 $shortcut = Join-Path $programs 'Kit Sample.lnk'
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{DA557D3B-5986-4270-97B6-0F03EDDB8156}_is1'
 $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
@@ -365,7 +366,12 @@ function Test-CleanupFails {
 
 function Test-UninstallKeepsData {
     $settingsBefore = File-Hash $settings
+    $updates = Join-Path $data 'Updates'
+    [void][IO.Directory]::CreateDirectory($updates)
+    # Not named like a download: the sample itself would clear that when it starts for its clean-up.
+    [IO.File]::WriteAllText((Join-Path $updates 'left.bin'), 'a downloaded setup')
     Invoke-Uninstall '08-uninstall-keep'
+    Assert-That (-not (Test-Path -LiteralPath $updates)) 'Uninstall left downloaded setups behind.'
     Check-Tool
     Assert-That ((File-Hash $settings) -eq $settingsBefore) 'Silent uninstall did not preserve settings.'
     $old = @(Get-ChildItem -Path "$install.old-*" -Directory | Where-Object { $_.FullName -notin $ownFolders })
@@ -393,8 +399,19 @@ function Test-UninstallKeepsData {
     Assert-That ([IO.File]::ReadAllText($sentinel) -ceq 'outside the cleanup folder') 'RunOnce followed a junction.'
 }
 
+# The app keeps to the choice in kit.json, so the setup must not ask for one that nobody reads.
+function Test-ReinstallKeepsChoice {
+    [IO.File]::Delete($usage)
+    Assert-That (Test-Path -LiteralPath $kitFile) 'Uninstall did not keep kit.json.'
+    Assert-That ((Wait-Setup (Start-Setup '1.0.1' '08-reinstall-keep')) -eq 0) 'Reinstall over kept data failed.'
+    Wait-App '1.0.1'
+    Assert-That (-not (Test-Path -LiteralPath $usage)) 'Setup recorded a second choice about usage data, which the app ignores.'
+    Invoke-Uninstall '08-uninstall-keep-again'
+}
+
 function Test-UninstallDeletesData {
     [IO.File]::Delete($usage)
+    [IO.File]::Delete($kitFile)
     Assert-That ((Wait-Setup (Start-Setup '1.0.3' '08-reinstall')) -eq 0) 'Reinstall failed.'
     Wait-App '1.0.3'
     Assert-That (-not (Test-Path -LiteralPath $usage)) 'A setup whose program sends nothing recorded a choice about usage data.'
@@ -432,7 +449,8 @@ try {
     Invoke-Step '7b. Foreign folder is refused' { Test-ForeignFolder }
     Invoke-Step '7c. A clean-up that fails or takes too long keeps the program' { Test-CleanupFails }
     Invoke-Step '8a and 9. The tool survives uninstall, RunOnce cleans up, and settings stay' { Test-UninstallKeepsData }
-    Invoke-Step '8b. Explicit data deletion' { Test-UninstallDeletesData }
+    Invoke-Step '8b. Installing again over kept data keeps the choice about usage data' { Test-ReinstallKeepsChoice }
+    Invoke-Step '8c. Explicit data deletion' { Test-UninstallDeletesData }
 } finally {
     Invoke-Step 'Stop the test tool cleanly' { Stop-Tool }
     if (Test-Path -LiteralPath $exe) { Invoke-Step 'Ask the remaining sample app to quit' { Quit-App } }

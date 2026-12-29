@@ -1022,10 +1022,12 @@ begin
     Log('Cannot prepare to run again at the next sign-in.');
 end;
 
+{ kit.json is left when an uninstall kept the data. The app then goes by the choice in it and would ignore a new answer. }
 function FirstInstall: Boolean;
 begin
   Result := (Argument('UPDATE') <> '1') and not FileExists(WizardDirValue + '\{#PascalText(AppExe)}') and
-    not FileExists(ExpandConstant('{#PascalText(DataDir)}\setup.json')) and not RegKeyExists(HKCU64, UninstallKey);
+    not FileExists(ExpandConstant('{#PascalText(DataDir)}\setup.json')) and
+    not FileExists(ExpandConstant('{#PascalText(DataDir)}\kit.json')) and not RegKeyExists(HKCU64, UninstallKey);
 end;
 
 { build-setup.ps1 defines NoUsageData for a program that has no address to send to: a build from source. }
@@ -1353,8 +1355,11 @@ begin
     end;
     if not RemoveTree(InstallDir) then
       SuppressibleMsgBox('The program folder is still in use.', mbInformation, MB_OK, IDOK);
-    if DeleteData and not RemoveTree(DataPath) then
-      SuppressibleMsgBox('Some of the saved data could not be removed.', mbError, MB_OK, IDOK);
+    if DeleteData then begin
+      if not RemoveTree(DataPath) then
+        SuppressibleMsgBox('Some of the saved data could not be removed.', mbError, MB_OK, IDOK);
+    end else
+      RemoveTree(DataPath + '\Updates'); { Downloaded setups. The app clears them at its next start, and there is none. }
     Log('Padina uninstall finished.');
   end;
 end;
