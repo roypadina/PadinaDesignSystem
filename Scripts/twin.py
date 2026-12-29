@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+
+GRACE = timedelta(hours=24)  # so long a change may wait for an answer before an issue is opened
 
 
 def run(*args, cwd=None, body=None):
@@ -48,9 +51,27 @@ def twin_commit(seen, path, other):
     return commit
 
 
-def read_answers(path, other):
-    """The commits that have an answer in the list, and the lines that still wait for one."""
-    answered, waiting = set(), []
+def old_commits(gh, repo, other, now):
+    """The commits that were on the twin's default branch before the grace time: when they were pushed counts."""
+    branch = git("symbolic-ref", "--short", "HEAD", cwd=other).strip()
+    pages = json.loads(gh("api", f"repos/{repo}/activity?ref=refs/heads/{branch}&time_period=week&per_page=100", "--paginate", "--slurp"))
+    limit = now - GRACE
+    recent = [(when, push["before"]) for page in pages for push in page
+              if (when := datetime.fromisoformat(push["timestamp"].replace("Z", "+00:00"))) > limit]
+    tip = min(recent)[1] if recent else "HEAD"
+    try:
+        git("--no-lazy-fetch", "rev-parse", "--verify", "--quiet", f"{tip}^{{commit}}", cwd=other)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        return set()  # the branch was new or rewritten within the grace time
+    # GitHub can list a push late, so the commit itself must be old enough too.
+    return set(git("rev-list", f"--min-age={int(limit.timestamp())}", tip, cwd=other).split())
+
+
+def read_answers(path, other, old, now):
+    """The commits that have an answer in the list, the lines that still wait for one, and whether one of those waits too long."""
+    answered, waiting, late = set(), [], False
     lines = enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1)
     rows = [(number, [cell.strip() for cell in line.strip().strip("|").split("|")])
             for number, line in lines if line.lstrip().startswith("|")]
@@ -59,18 +80,28 @@ def read_answers(path, other):
     for number, cells in rows[2:]:  # after the head and the line under it
         if len(cells) != 4:
             raise ValueError(f"Line {number} of {path!r} does not have four cells.")
-        what, commits, _, state = cells
-        if state == "no answer yet":
-            waiting.append(what)
-        elif re.fullmatch(r"to do|done `[0-9a-f]{7,40}`|not for Windows: .+", state):
-            for commit in re.findall(r"`([^`]+)`", commits):
-                try:
-                    answered.add(git("--no-lazy-fetch", "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", cwd=other).strip())
-                except subprocess.CalledProcessError as error:
-                    raise ValueError(f"Line {number} of {path!r} names something that is not one commit of the twin repo.") from error
-        else:
+        what, commits, date, state = cells
+        if not re.fullmatch(r"no answer yet|to do|done `[0-9a-f]{7,40}`|not for Windows: .+", state):
             raise ValueError(f"Line {number} of {path!r} has an unknown state.")
-    return answered, waiting
+        named = set()
+        for commit in re.findall(r"`([^`]+)`", commits):
+            try:
+                named.add(git("--no-lazy-fetch", "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", cwd=other).strip())
+            except subprocess.CalledProcessError as error:
+                raise ValueError(f"Line {number} of {path!r} names something that is not one commit of the twin repo.") from error
+        if state != "no answer yet":
+            answered |= named
+            continue
+        waiting.append(what)
+        if named:
+            late |= bool(named & old)
+        else:
+            try:
+                noted = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            except ValueError as error:
+                raise ValueError(f"Line {number} of {path!r} needs a date like 2026-12-29.") from error
+            late |= noted + timedelta(days=1) + GRACE <= now  # the line has a day, not a time: counted from its end
+    return answered, waiting, late
 
 
 def code_span(subject):
@@ -83,7 +114,16 @@ def path_list(text):
     return [line for line in lines if line]
 
 
-def update_issue(gh, caller, repo, commits, waiting=(), answers=None):
+def list_entries(repo, commits, waiting=()):
+    entries = [f"- {code_span(what)}" for what in waiting]
+    for record in commits:
+        sha, date, subject = record.split("\t", 2)
+        entries.append(f"- [{sha[:12]}](https://github.com/{repo}/commit/{sha}) {date} {code_span(subject)}")
+    return entries
+
+
+def update_issue(gh, caller, repo, entries, late, answers=None):
+    """Opens the issue only when a change waits too long. No comments: each one is a notification."""
     def get(resource, query=""):
         pages = json.loads(gh("api", f"repos/{caller}/{resource}?per_page=100{query}", "--paginate", "--slurp"))
         return (item for page in pages for item in page)
@@ -92,19 +132,16 @@ def update_issue(gh, caller, repo, commits, waiting=(), answers=None):
         gh("label", "create", "twin", "--repo", caller)
     issues = get("issues", "&state=open&labels=twin&sort=created&direction=asc")
     issue = next((item for item in issues if "pull_request" not in item), None)
-    if not commits and not waiting:
+    if not entries:
         if issue:
-            gh("issue", "close", str(issue["number"]), "--repo", caller,
-               "--comment", "Every change has an answer." if answers else "The pin has moved past every commit.")
+            gh("issue", "close", str(issue["number"]), "--repo", caller)
+        return
+    if issue is None and not late:
         return
 
     title = f"Review changes in {repo}"
     lines = [f"These changes have no answer in `{answers}` yet: to do, done or not for Windows." if answers
              else "Review these twin changes and update the seen commit when done.", ""]
-    entries = [f"- {code_span(what)}" for what in waiting]
-    for record in commits:
-        sha, date, subject = record.split("\t", 2)
-        entries.append(f"- [{sha[:12]}](https://github.com/{repo}/commit/{sha}) {date} {code_span(subject)}")
     lines += entries[:100]
     if len(entries) > 100:
         lines.extend(["", f"and {len(entries) - 100} more"])
@@ -124,7 +161,7 @@ def report(message, failed=False):
     return int(failed)
 
 
-def check(repo, seen, code, shared, caller, gh, source=None, answers=None, since=None):
+def check(repo, seen, code, shared, caller, gh, source=None, answers=None, since=None, now=None):
     if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", repo):
         raise ValueError("The twin repo must be given as owner/name.")
     with tempfile.TemporaryDirectory() as other:
@@ -138,14 +175,20 @@ def check(repo, seen, code, shared, caller, gh, source=None, answers=None, since
         log = git("log", "-z", "--full-history", "--reverse", "--date-order", "--format=%H%x09%cs%x09%s",
                   f"{start}..HEAD", "--", *paths, cwd=other)
         commits = log.rstrip("\0").split("\0") if log else []
-        problems, waiting = [], []
+        problems, waiting, late = [], [], False
+        now = now or datetime.now(timezone.utc)
+        old = old_commits(gh, repo, other, now)
         if answers:
-            answered, waiting = read_answers(answers, other)
+            answered, waiting, late = read_answers(answers, other, old, now)
             commits = [record for record in commits if record.split("\t")[0] not in answered]
             passed = set(git("rev-list", base, cwd=other).split())
             problems = [f"The pin has passed {record[:12]}, which has no answer in {answers!r}."
                         for record in commits if record.split("\t")[0] in passed]
-        update_issue(gh, caller, repo, commits, waiting, answers)
+        entries = list_entries(repo, commits, waiting)
+        if entries:  # release-state.sh reads this list from the log, up to the first line that is no entry
+            report("\n".join([f"Open changes in {repo}: {len(entries)}. An issue is opened when one has waited for 24 hours.", "",
+                              *entries, ""]).replace("##[", "# #["))
+        update_issue(gh, caller, repo, entries, late or any(record.split("\t")[0] in old for record in commits), answers)
         if shared:
             paths = path_list(Path(shared).read_text(encoding="utf-8"))
             if not paths:
@@ -162,7 +205,7 @@ def check(repo, seen, code, shared, caller, gh, source=None, answers=None, since
             print("::error::" + ("Write the missing answers, or f" if answers else "F")
                   + "ix the shared path list or sync the changed files and update the seen commit.")
             return report(f"Twin check found a problem with {'answers or ' if answers else ''}shared files.", failed=True)
-        return report("Twin check passed. See the twin issue for code changes." if commits or waiting else "Twin check passed.")
+        return report("Twin check passed.")
 
 
 if __name__ == "__main__":

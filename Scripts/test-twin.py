@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
@@ -11,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-from twin import check, git, run, update_issue
+from twin import check, git, list_entries, run, update_issue
 
 
 class FakeGH:
@@ -19,6 +20,7 @@ class FakeGH:
         self.calls = []
         self.labels = []
         self.issues = []
+        self.pushes = []
 
     def __call__(self, *args, body=None):
         self.calls.append(args[:2])
@@ -30,6 +32,8 @@ class FakeGH:
                 return json.dumps([self.labels])
             if endpoint == "repos/example/caller/issues":
                 return json.dumps([[issue for issue in self.issues if issue["open"]]])
+            if args[1] == "repos/example/other/activity?ref=refs/heads/trunk&time_period=week&per_page=100":
+                return json.dumps([self.pushes[:1], self.pushes[1:]])
             raise AssertionError(args)
         if args[args.index("--repo") + 1] != "example/caller":
             raise AssertionError(args)
@@ -37,8 +41,9 @@ class FakeGH:
             self.labels.append({"name": args[2]})
             return
         if args[:2] == ("issue", "close"):
-            issue = self.issues[int(args[2]) - 1]
-            issue.update(open=False, comment=args[args.index("--comment") + 1])
+            if len(args) != 5:  # a comment would be one more notification
+                raise AssertionError(args)
+            self.issues[int(args[2]) - 1]["open"] = False
             return
         if args[:2] == ("issue", "create"):
             if args[args.index("--label") + 1] != "twin" or {"name": "twin"} not in self.labels:
@@ -78,6 +83,7 @@ class TwinTests(unittest.TestCase):
         self.pin(self.base)
         os.chdir(self.app)
         self.gh = FakeGH()
+        self.now = datetime.now(timezone.utc) + timedelta(days=9)  # most tests: every change is old enough for an issue
 
     def write(self, path, content):
         file = self.other / path
@@ -110,7 +116,7 @@ class TwinTests(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             status = check("example/other", seen, "Sources", shared,
-                           "example/caller", self.gh, source=self.other, **answers)
+                           "example/caller", self.gh, source=self.other, now=self.now, **answers)
         return status, output.getvalue()
 
     def test_equal(self):
@@ -161,7 +167,6 @@ class TwinTests(unittest.TestCase):
         self.assertEqual(self.invoke()[0], 0)
         issue = self.gh.issues[0]
         self.assertFalse(issue["open"])
-        self.assertEqual(issue["comment"], "The pin has moved past every commit.")
 
     def test_text_pin_without_shared_check(self):
         (self.app / "seen.txt").write_text(f"{self.base} reviewed\n")
@@ -200,7 +205,7 @@ class TwinTests(unittest.TestCase):
 
     def test_long_subjects_fit_an_issue(self):
         commits = [f"{number:040x}\t2026-12-28\t{'long `' * 2000}" for number in range(102)]
-        update_issue(self.gh, "example/caller", "example/other", commits)
+        update_issue(self.gh, "example/caller", "example/other", list_entries("example/other", commits), True)
         self.assertLess(len(self.gh.issues[0]["body"]), 65000)
 
     def test_slash_after_a_shared_path(self):
@@ -260,13 +265,13 @@ class TwinTests(unittest.TestCase):
 
     def test_issue_lists_at_most_100_commits(self):
         commits = [f"{number:040x}\t2026-12-28\tChange {number}" for number in range(102)]
-        update_issue(self.gh, "example/caller", "example/other", commits)
+        update_issue(self.gh, "example/caller", "example/other", list_entries("example/other", commits), True)
         body = self.gh.issues[0]["body"]
         self.assertEqual(body.count("\n- ["), 100)
         self.assertTrue(body.endswith("and 2 more"))
 
     def test_many_lines_without_an_answer_fit_an_issue(self):
-        update_issue(self.gh, "example/caller", "example/other", [], ["x" * 300] * 330, "ANSWERS.md")
+        update_issue(self.gh, "example/caller", "example/other", list_entries("example/other", [], ["x" * 300] * 330), True, "ANSWERS.md")
         body = self.gh.issues[0]["body"]
         self.assertLess(len(body), 65000)
         self.assertTrue(body.endswith("and 230 more"))
@@ -305,12 +310,13 @@ class TwinTests(unittest.TestCase):
         self.assertIn(sha, body)
         self.answer("Old gap | – | 2026-12-29 | to do", f"New one | `{sha[:7]}` | 2026-12-29 | to do")
         self.assertEqual(self.ask()[0], 0)
-        self.assertEqual(self.gh.issues[0]["comment"], "Every change has an answer.")
+        self.assertFalse(self.gh.issues[0]["open"])
 
     def test_broken_list_is_an_error(self):
         for row, message in (("A | – | 2026-12-29 | ##[warning]later", "unknown state"), ("A | – | 2026-12-29 | done", "unknown state"),
                              ("A | – | 2026-12-29 | done 20261229", "unknown state"), ("A | – | 2026-12-29 | not for Windows", "unknown state"),
-                             ("A | to do", "four cells"), ("A | `abcdef0` | 2026-12-29 | to do", "not one commit")):
+                             ("A | to do", "four cells"), ("A | `abcdef0` | 2026-12-29 | to do", "not one commit"),
+                             ("A | – | today | no answer yet", "needs a date")):
             self.answer(row)
             with self.assertRaisesRegex(ValueError, f"Line 5 .*{message}") as caught:
                 self.ask()
@@ -321,7 +327,86 @@ class TwinTests(unittest.TestCase):
         self.answer()
         with self.assertRaisesRegex(ValueError, "full commit ID"):
             self.invoke(answers="ANSWERS.md")
-        self.assertEqual(self.gh.calls, [])
+        self.assertTrue(all(command == "api" for command, _ in self.gh.calls))
+
+    def pushed(self, hours, before, after):
+        self.gh.pushes.insert(0, {"timestamp": (self.now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                  "before": before, "after": after})
+
+    def test_issue_waits_for_24_hours_after_the_push(self):
+        self.answer()
+        first = self.code_change("First", "1")  # days old by its own date
+        self.pushed(23, self.base, first)
+        status, output = self.ask()
+        self.assertEqual((status, self.gh.issues), (0, []))
+        self.assertIn(f"Open changes in example/other: 1. An issue is opened when one has waited for 24 hours.\n\n- [{first[:12]}]", output)
+        self.assertEqual(self.summary.read_text(), output)
+        self.now += timedelta(hours=2)
+        self.assertEqual(self.ask()[0], 0)
+        self.assertIn(first, self.gh.issues[0]["body"])
+
+    def test_a_young_change_joins_the_open_issue_and_the_answers_close_it(self):
+        self.answer()
+        first, second = self.code_change("First", "1"), self.code_change("Second", "2")
+        self.pushed(25, self.base, first)
+        self.ask()
+        self.assertIn("Second", self.gh.issues[0]["body"])  # its push is not listed yet; the first one is what counts
+        self.pushed(1, first, second)
+        self.gh.calls.clear()
+        self.ask()
+        self.assertNotIn(("issue", "edit"), self.gh.calls)
+        self.answer(f"First | `{first[:7]}` | 2026-12-29 | to do")
+        self.ask()
+        self.assertTrue(self.gh.issues[0]["open"])
+        self.assertNotIn("First", self.gh.issues[0]["body"])
+        self.answer(f"Both | `{first[:7]}`, `{second[:7]}` | 2026-12-29 | to do")
+        self.assertEqual(self.ask(), (0, "Twin check passed.\n"))
+        self.assertFalse(self.gh.issues[0]["open"])
+        self.assertEqual(len(self.gh.issues), 1)
+
+    def test_a_change_answered_within_the_day_opens_nothing(self):
+        first = self.code_change()
+        self.pushed(23, self.base, first)
+        self.answer()
+        self.ask()
+        self.answer(f"First | `{first[:7]}` | 2026-12-29 | to do")
+        self.now += timedelta(hours=5)
+        self.ask()
+        self.assertEqual(self.gh.issues, [])
+
+    def test_a_push_that_is_not_listed_yet_is_not_old(self):
+        self.answer()
+        self.code_change()
+        self.now = datetime.now(timezone.utc) + timedelta(minutes=1)
+        self.ask()
+        self.assertEqual(self.gh.issues, [])
+
+    def test_a_rewritten_branch_counts_as_new(self):
+        self.answer()
+        self.pushed(1, "f" * 40, self.code_change())
+        self.assertEqual(self.ask()[0], 0)
+        self.assertEqual(self.gh.issues, [])
+
+    def test_a_young_line_without_an_answer_waits_too(self):
+        first = self.code_change()
+        self.pushed(23, self.base, first)
+        day = self.now.date()
+        self.answer(f"With a commit | `{first[:7]}` | 2026-01-01 | no answer yet", f"Without | – | {day - timedelta(days=1)} | no answer yet")
+        output = self.ask()[1]
+        self.assertIn("- `Without`", output)
+        self.assertEqual(self.gh.issues, [])
+        self.answer(f"Without | – | {day - timedelta(days=2)} | no answer yet")
+        self.ask()
+        self.assertEqual(len(self.gh.issues), 1)
+
+    def test_red_does_not_wait(self):
+        first = self.code_change()
+        self.pushed(1, self.base, first)
+        self.answer()
+        self.pin(first)
+        status, output = self.ask()
+        self.assertEqual((status, self.gh.issues), (1, []))
+        self.assertIn(f"passed {first[:12]}", output)
 
     def test_failed_command_propagates(self):
         with self.assertRaises(subprocess.CalledProcessError):
