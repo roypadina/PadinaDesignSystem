@@ -100,6 +100,8 @@ static void LoadEverything()
 }
 ```
 
+A start in the very moment of the change can still fail: the file is missing for about a second, and a one-file program that is just starting opens its file by its path once more and ends with "MVID mismatch". Whoever calls such a command should try again after a second. An app that replaces such a file itself should wait until no copy of it is younger than a quarter of a second.
+
 The app answers these:
 
 | Start with | Do |
