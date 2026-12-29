@@ -47,7 +47,9 @@ SetupIconFile={#AppIcon}
 #ifdef IconPictures
 ; The icon again, in the corner of the window and on the last page. build-setup.ps1 makes the pictures.
 WizardSmallImageFile={#IconPictures}\small-*.png
+WizardSmallImageFileDynamicDark={#IconPictures}\small-*.png
 WizardImageFile={#IconPictures}\large-*.png
+WizardImageFileDynamicDark={#IconPictures}\large-*.png
 #endif
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
