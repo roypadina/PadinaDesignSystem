@@ -121,7 +121,7 @@ The first start finds `setup.json` in the data folder with the user's choice abo
 
 Settings files must stay readable for the version before: add fields, never give an old one a new meaning.
 
-The `AppId` of the five apps stands in `KitApps.UninstallKeys`: take it from there. Usage data finds the other apps by it.
+The `AppId` of the six apps stands in `KitApps.UninstallKeys`: take it from there. Usage data finds the other apps by it.
 
 ## CI for an app
 
