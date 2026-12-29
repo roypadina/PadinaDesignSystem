@@ -31,6 +31,8 @@ Three build properties, fixed in the program: no setting can point a released ap
 
 `ContactCards` and `ReportWindow` accept optional `supporterNote` text. The form shows it above the details checkbox for feature requests.
 
+A report that is not sent ends with the app. To keep it over a quit or an update, store `ReportWindow.Draft` when the app ends and set it at the next start.
+
 ## Updates
 
 The app says whether it can stop:

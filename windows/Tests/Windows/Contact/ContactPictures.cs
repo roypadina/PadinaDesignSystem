@@ -1,7 +1,10 @@
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using PadinaDesign;
 
@@ -82,6 +85,65 @@ public sealed class ContactPictures
     });
 
     [Fact]
+    public void AnAppCanKeepTheDraftAndPutItBack() => Sta.Run(() =>
+    {
+        var report = new ReportWindow(Harbor, 42);
+        Assert.Null(report.Draft);
+        var form = report.Form();
+        Choice(form, "Feature Request").IsChecked = true;
+        Assert.Null(report.Draft);
+        Field(form, "Details").Text = " \n";
+        Assert.Null(report.Draft);
+        Field(form, "Title").Text = "Sort the docks";
+        Assert.Equal((FeedbackKind.Feature, "Sort the docks", " \n"), report.Draft);
+
+        var next = new ReportWindow(Harbor, 42) { Draft = report.Draft };
+        next.Draft = null;
+        Assert.Equal(report.Draft, next.Draft);
+        Assert.Null(next.BusyWith);  // the window is still closed
+        var again = next.Form();
+        Assert.Equal("Sort the docks", Field(again, "Title").Text);
+        Assert.Equal(" \n", Field(again, "Details").Text);
+        Assert.True(Choice(again, "Feature Request").IsChecked);
+    });
+
+    [Fact]
+    public async Task TheDraftStaysUntilTheReportIsSent()
+    {
+        var reply = new TaskCompletionSource<HttpResponseMessage>();
+        var asked = new TaskCompletionSource();
+        ReportWindow report = null!;
+        Sta.Run(() =>
+        {
+            report = new ReportWindow(Harbor, 42) { Http = new HttpClient(new Relay(() => { asked.TrySetResult(); return reply.Task; })) };
+            var form = report.Form();
+            FillDraft(form);
+            Elements(form).OfType<PDButton>().Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        });
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Sta.Run(() =>
+        {
+            Assert.NotNull(report.BusyWith);
+            Assert.Equal("Alert count stays at zero", report.Draft?.Title);
+        });
+
+        reply.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent("""{"number":41,"url":"https://github.com/example/harbor/issues/41"}""", null, "application/json") });
+        bool busy = true;
+        for (var i = 0; busy && i < 100; i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            Sta.Run(() => busy = report.BusyWith is not null);
+        }
+        Sta.Run(() => Assert.Null(report.Draft));
+    }
+
+    private sealed class Relay(Func<Task<HttpResponseMessage>> reply) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => reply();
+    }
+
+    [Fact]
     public void ReceiptInkAndTipMeetTextContrastInBothThemes() => Sta.Run(() =>
     {
         if (Application.Current is null)
@@ -115,11 +177,13 @@ public sealed class ContactPictures
     private static RadioButton Choice(FrameworkElement form, string name) =>
         Elements(form).OfType<RadioButton>().Single(button => AutomationProperties.GetName(button) == name);
 
+    private static TextBox Field(FrameworkElement form, string name) =>
+        Elements(form).OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == name);
+
     private static void FillDraft(FrameworkElement form)
     {
-        var fields = Elements(form).OfType<TextBox>().ToDictionary(box => AutomationProperties.GetName(box));
-        fields["Title"].Text = "Alert count stays at zero";
-        fields["Details"].Text = "After Windows wakes up, the count stays at zero until I click Refresh.";
+        Field(form, "Title").Text = "Alert count stays at zero";
+        Field(form, "Details").Text = "After Windows wakes up, the count stays at zero until I click Refresh.";
     }
 
     private static IEnumerable<DependencyObject> Elements(DependencyObject root)

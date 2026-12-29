@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -36,8 +37,23 @@ public sealed class ReportWindow
         diagnostics = () => [FeedbackClient.SystemDetails(app, build), .. extraDetails?.Invoke() ?? []];
     }
 
-    /// <summary>For the updater's <c>busyWith</c>: words while a report is being written or sent, otherwise null. The draft ends with the app.</summary>
+    /// <summary>For the updater's <c>busyWith</c>: words while a report is being written or sent, otherwise null. The draft ends with the app, unless the app keeps <see cref="Draft"/>.</summary>
     public string? BusyWith => sending || (window is not null && !string.IsNullOrWhiteSpace(title + details)) ? "your report is not sent yet" : null;
+
+    /// <summary>The text that is not sent yet, also while the window is closed or a send still runs; null when there is none.
+    /// An app that keeps it over a restart puts it back here: the window stays closed, and null changes nothing.</summary>
+    public (FeedbackKind Kind, string Title, string Details)? Draft
+    {
+        get => string.IsNullOrWhiteSpace(title + details) ? null : (kind, title, details);
+        set
+        {
+            if (value is not { } draft) return;
+            (kind, title, details) = draft;
+            Refresh();
+        }
+    }
+
+    internal HttpClient Http { init => client = new FeedbackClient(app) { Http = value }; }
 
     /// <summary>Opens or brings forward the requested issue form.</summary>
     public void Show(FeedbackKind requested)
