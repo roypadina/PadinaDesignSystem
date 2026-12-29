@@ -13,7 +13,7 @@ $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 $install = Join-Path $env:LOCALAPPDATA 'Programs\kit-sample'
 $data = Join-Path $env:LOCALAPPDATA 'KitSample'
 $env:KITSAMPLE_HOME = $data
-$icon = Join-Path $PSScriptRoot '..\KitSample\App\AppIcon.ico'
+$icon = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\KitSample\App\AppIcon.ico')).Path
 $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -106,7 +106,7 @@ function Step-Window([string]$Name, [string]$Label, [IntPtr]$After = [IntPtr]::Z
 function Compare-Icon([string]$File, [string]$Name) {
     $shown = [Drawing.Icon]::ExtractIcon($File, 0, 256).ToBitmap()
     $shown.Save((Join-Path $Out "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
-    $own = [Drawing.Icon]::new($icon, 256, 256).ToBitmap()
+    $own = [Drawing.Icon]::ExtractIcon($icon, 0, 256).ToBitmap()
     $different = 0
     foreach ($x in 0..15) {
         foreach ($y in 0..15) {

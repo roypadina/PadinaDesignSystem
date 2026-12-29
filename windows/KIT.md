@@ -73,7 +73,7 @@ An app has a short `.iss` file: a few `#define` lines and an `#include` of the t
 
 The program goes into the folder `AppFolder`, the file is called `<SetupName>-Setup.exe`. Without the two lines, both are the `AppSlug`; without `SetupName` alone, it is the `AppFolder`. A folder may have a space, the file may not: GitHub changes it in the name of a download.
 
-`AppIcon` is the app's `.ico` file, relative to your `.iss` file. Setup and uninstall show it, on the file, in the taskbar and in the corner of the window, so it needs a picture of 256 pixels. Both follow Windows' light or dark mode.
+`AppIcon` is the app's `.ico` file, relative to your `.iss` file. Setup and uninstall show it, on the file, in the taskbar and inside the window, so it needs a picture of 256 pixels. Both follow Windows' light or dark mode.
 
 While the files are being unpacked, for some seconds, the program is not there. If other programs start one of its files at any moment, put that file in a subfolder and name it with `#define FirstFolder "bin"`: it is installed before the rest.
 

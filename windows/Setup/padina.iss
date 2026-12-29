@@ -44,9 +44,10 @@ UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
 WizardStyle=modern dynamic
 SetupIconFile={#AppIcon}
-#ifdef SmallImages
-; The icon again, for the corner of the window. build-setup.ps1 makes the pictures.
-WizardSmallImageFile={#SmallImages}
+#ifdef IconPictures
+; The icon again, in the corner of the window and on the last page. build-setup.ps1 makes the pictures.
+WizardSmallImageFile={#IconPictures}\small-*.png
+WizardImageFile={#IconPictures}\large-*.png
 #endif
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

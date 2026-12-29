@@ -84,24 +84,29 @@ if (-not $compiler) {
     }
 }
 
-# The app's icon as a sharp picture for the corner of the window, in the sizes that Inno's help lists for 100 to 250 %.
-function Save-SmallImages([string]$Icon, [string]$Folder) {
+# The app's icon as a sharp picture for the corner of the window and for the last page, in the sizes that Inno's help lists for 100 to 250 %.
+function Save-Pictures([string]$Icon, [string]$Folder) {
     Add-Type -AssemblyName System.Drawing
     [void][IO.Directory]::CreateDirectory($Folder)
-    $largest = [Drawing.Icon]::new($Icon, 256, 256)
+    # Not Icon's constructor: it never finds the picture of 256 pixels.
+    $largest = [Drawing.Icon]::ExtractIcon($Icon, 0, 256)
     $picture = $largest.ToBitmap()
+    if ($picture.Width -ne 256) { throw "Cannot read a picture of 256 pixels from $Icon." }
     $edges = [Drawing.Imaging.ImageAttributes]::new()
     $edges.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
-    foreach ($size in 58, 77, 97, 116, 124, 143, 159) {
-        $small = [Drawing.Bitmap]::new($size, $size)
+    foreach ($size in '58x58', '77x77', '97x97', '116x116', '124x124', '143x143', '159x159',
+        '202x386', '269x515', '336x643', '403x772', '430x824', '498x953', '534x1022') {
+        [int]$width, [int]$height = $size -split 'x'
+        $small = [Drawing.Bitmap]::new($width, $height)
         $graphics = [Drawing.Graphics]::FromImage($small)
         $graphics.InterpolationMode = 'HighQualityBicubic'
         $graphics.PixelOffsetMode = 'HighQuality'
-        $margin = [int]($size * 0.12)  # The picture's place reaches to the window's edge.
-        $inner = $size - 2 * $margin
-        $graphics.DrawImage($picture, [Drawing.Rectangle]::new($margin, $margin, $inner, $inner), 0, 0, $picture.Width, $picture.Height, 'Pixel', $edges)
+        $kind, $part = if ($width -eq $height) { 'small', 0.76 } else { 'large', 0.5 }  # Its place reaches to the window's edge.
+        $inner = [int]($width * $part)
+        $place = [Drawing.Rectangle]::new([int](($width - $inner) / 2), [int](($height - $inner) / 2), $inner, $inner)
+        $graphics.DrawImage($picture, $place, 0, 0, $picture.Width, $picture.Height, 'Pixel', $edges)
         $graphics.Dispose()
-        $small.Save((Join-Path $Folder "$size.png"), [Drawing.Imaging.ImageFormat]::Png)
+        $small.Save((Join-Path $Folder "$kind-$size.png"), [Drawing.Imaging.ImageFormat]::Png)
         $small.Dispose()
     }
     $edges.Dispose(); $picture.Dispose(); $largest.Dispose()
@@ -121,8 +126,8 @@ $images = Join-Path ([IO.Path]::GetTempPath()) "padina-setup-$([Guid]::NewGuid()
 try {
     $appIcon = [regex]::Match($text, '(?m)^\s*#define\s+AppIcon\s+"([^"]+)"').Groups[1].Value
     if ($appIcon) {
-        Save-SmallImages (Join-Path ([IO.Path]::GetDirectoryName($Script)) $appIcon) $images
-        $compilerArgs += "-DSmallImages=$images\*.png"
+        Save-Pictures (Join-Path ([IO.Path]::GetDirectoryName($Script)) $appIcon) $images
+        $compilerArgs += "-DIconPictures=$images"
     }
     Write-Host "Compiling $Script with $compiler"
     & $compiler @compilerArgs $Script
