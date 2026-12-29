@@ -25,6 +25,16 @@ internal static class Program
     {
         if (args.Contains("--cleanup"))
         {
+            // For the test of the setup: a clean-up that fails, or takes too long.
+            switch (KitFiles.ReadIfThere(Path.Combine(Data, "test-cleanup.txt")) is { } test ? System.Text.Encoding.UTF8.GetString(test) : "")
+            {
+                case "fail":
+                    KitFiles.Write(Path.Combine(Data, "uninstall-problem.txt"), "The sample refuses: שלום.\n"u8.ToArray());
+                    return 1;
+                case "slow":
+                    Thread.Sleep(10000);
+                    return 0;
+            }
             new SignInStart("KitSample", Environment.ProcessPath!, "--background").TurnOff();
             return 0;
         }

@@ -77,6 +77,7 @@ While the files are being unpacked, for some seconds, the program is not there. 
 
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
+- **Open in another Windows session of the same user,** it stops at once and says so: `--quit` does not reach that copy.
 - **It moves the old version aside** and puts the new one in its place. Programs that still run from the old files go on. What is left of them goes with the next update.
 - **Run by hand over a program that is open,** it starts it again with `--updated-from X --background`, where X can be the same version, and watches it as in an update.
 - **It survives a power cut.** Cut off half way, it runs again at the next sign-in, and any later setup repairs what is there.
@@ -87,7 +88,7 @@ The app answers these:
 | Start with | Do |
 |---|---|
 | `--quit` | Ask the running copy to end, then end |
-| `--cleanup` | Before uninstalling: undo what the app set up outside its folder. End with 0 |
+| `--cleanup` | Before uninstalling: undo what the app set up outside its folder, within a minute. End with 0. If it fails: end with an error and write why, in a few plain lines, into `uninstall-problem.txt` in `DataDir`. The user reads it |
 | `--updated-from X`, `--update-failed X` | Give them to `UpdateOutcome.From`. If the app cannot start, end with an error and show no message: the setup takes a program that waits behind one for a program that runs |
 | `--background` | Start without a window |
 | `--install-update` | The running copy checks and installs now. The test of a real update uses it |

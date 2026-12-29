@@ -336,6 +336,33 @@ function Test-ForeignFolder {
     }
 }
 
+function Start-FailingUninstall([string]$Name, [string]$Kind, [string]$Expected) {
+    [IO.File]::WriteAllText((Join-Path $data 'test-cleanup.txt'), $Kind)
+    $log = Join-Path $logs "$Name.log"
+    $uninstall = Start-Program (Join-Path $install 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log", '/CLEANUPSECONDS=3')
+    Assert-That ($uninstall.WaitForExit(60000)) 'The uninstaller did not end.'
+    Wait-Until "The uninstall log does not say '$Expected'." {
+        (Test-Path -LiteralPath $log) -and (Get-Content -LiteralPath $log -Raw).Contains($Expected)
+    }
+}
+
+function Test-CleanupFails {
+    $hashes = Program-Hashes $install
+    Remove-Item -LiteralPath $running
+    Start-FailingUninstall '08-cleanup-fails' 'fail' 'The sample refuses: שלום.'
+    Wait-App '1.0.1'
+    Assert-That ((Program-Hashes $install) -ceq $hashes) 'A failed clean-up changed the program.'
+    Check-Registration '1.0.1'
+
+    Remove-Item -LiteralPath $running
+    Start-FailingUninstall '08-cleanup-slow' 'slow' 'is still cleaning up'
+    Wait-Until 'The clean-up did not end.' { -not (Get-Process -Name 'KitSample' -ErrorAction SilentlyContinue) }
+    Assert-That (-not (Test-Path -LiteralPath $running)) 'The program was started beside its own clean-up.'
+    Assert-That ((Program-Hashes $install) -ceq $hashes) 'A slow clean-up changed the program.'
+    Check-Registration '1.0.1'
+    Remove-Item -LiteralPath (Join-Path $data 'test-cleanup.txt')
+}
+
 function Test-UninstallKeepsData {
     $settingsBefore = File-Hash $settings
     Invoke-Uninstall '08-uninstall-keep'
@@ -403,6 +430,7 @@ try {
     Invoke-Step '6d. An installation without its program is repaired' { Test-MissingProgram }
     Invoke-Step '7a. Downgrade is refused' { Test-Downgrade }
     Invoke-Step '7b. Foreign folder is refused' { Test-ForeignFolder }
+    Invoke-Step '7c. A clean-up that fails or takes too long keeps the program' { Test-CleanupFails }
     Invoke-Step '8a and 9. The tool survives uninstall, RunOnce cleans up, and settings stay' { Test-UninstallKeepsData }
     Invoke-Step '8b. Explicit data deletion' { Test-UninstallDeletesData }
 } finally {

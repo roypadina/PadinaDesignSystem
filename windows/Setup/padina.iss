@@ -153,6 +153,10 @@ function CreateProcess(Name, Command: string; ProcessSecurity, ThreadSecurity: C
   Inherit: BOOL; Flags, Environment: Cardinal; WorkingDir: string; var Startup: TStartupInfo;
   var Info: TProcessInfo): BOOL;
   external 'CreateProcessW@kernel32.dll stdcall';
+function CurrentProcessId: Cardinal;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+function SessionOf(ProcessId: Cardinal; var Session: Cardinal): BOOL;
+  external 'ProcessIdToSessionId@kernel32.dll stdcall';
 function CurrentProcess: THandle;
   external 'GetCurrentProcess@kernel32.dll stdcall';
 function OpenProcessToken(Process: THandle; Rights: Cardinal; var Token: THandle): BOOL;
@@ -333,8 +337,17 @@ begin
   end;
 end;
 
-{ The process of the running copy, or 0. }
-function RunningApp: Cardinal;
+function InOtherSession(Id: Cardinal): Boolean;
+var
+  Mine, Other: Cardinal;
+begin
+  Result := False;
+  if SessionOf(CurrentProcessId, Mine) then
+    if SessionOf(Id, Other) then Result := Mine <> Other;
+end;
+
+{ The process of a running copy, or 0. Elsewhere: only one in another Windows session of this user. }
+function RunningApp(Elsewhere: Boolean): Cardinal;
 var
   Snapshot: THandle;
   Entry: TProcessEntry;
@@ -353,7 +366,8 @@ begin
         if Entry.Image[I] = #0 then Break;
         Image := Image + Entry.Image[I];
       end;
-      if SamePath(Image, '{#PascalText(AppExe)}') and ProcessUsesExe(Entry.ProcessId) then begin
+      if SamePath(Image, '{#PascalText(AppExe)}') and ProcessUsesExe(Entry.ProcessId) and
+         (not Elsewhere or InOtherSession(Entry.ProcessId)) then begin
         Result := Entry.ProcessId;
         Exit;
       end;
@@ -366,10 +380,17 @@ end;
 
 function AppIsRunning: Boolean;
 begin
-  Result := RunningApp <> 0;
+  Result := RunningApp(False) <> 0;
 #ifdef AppMutex
   if not Result then Result := CheckForMutexes('{#PascalText(AppMutex)}');
 #endif
+end;
+
+{ --quit reaches only the copy in our own session. Say so at once, before the app here ends for nothing. }
+procedure CheckOtherSessions;
+begin
+  if RunningApp(True) <> 0 then
+    RaiseException('{#PascalText(AppName)} is also open in another Windows session of yours. Quit it there and try again.');
 end;
 
 procedure StartApp(Params: string);
@@ -501,7 +522,7 @@ begin
     end;
     if not Result or Hidden then Exit;
     { The user may have opened the program a moment earlier. Then ours only told that copy and ended: watch that one. }
-    Other := RunningApp;
+    Other := RunningApp(False);
     if Other = 0 then Exit;
     Process := OpenProcess($101000, False, Other); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
     if Process <> 0 then Log('Another copy took over. Watching process ' + IntToStr(Other) + '.');
@@ -1112,6 +1133,7 @@ begin
     end;
     Pid := StrToIntDef(Argument('WAITPID'), 0);
     if (Argument('WAITPID') <> '') and (Pid <= 0) then RaiseException('Invalid /WAITPID.');
+    if ExistingApp then CheckOtherSessions;
     { The app ends only now that nothing stands in the way of the update. }
     if UpdateMode and not SaveStringToFile(ExpandConstant('{srcexe}') + '.ready', '', False) then
       RaiseException('Cannot tell {#PascalText(AppName)} that the setup is ready.');
@@ -1253,6 +1275,23 @@ begin
   Result := ClaimTransaction;
 end;
 
+{ What the app wrote about its failed clean-up, for the user. }
+function CleanupProblem: string;
+var
+  Lines: TArrayOfString;
+  Line: string;
+  I: Integer;
+begin
+  Result := '';
+  if LoadStringsFromFile(DataPath + '\uninstall-problem.txt', Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do begin
+      { One step at a time: Inno loses letters such as Hebrew ones when Copy or Trim stands inside another expression. }
+      Line := Trim(Lines[I]);
+      Line := Copy(Line, 1, 300);
+      if (I < 10) and (Line <> '') then Result := Result + #13#10 + Line;
+    end;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   UninstallError: string;
@@ -1261,6 +1300,7 @@ begin
     try
       SetPaths;
       ExistingApp := FileExists(ExePath);
+      if ExistingApp then CheckOtherSessions;
       if not WaitForApp(True, 0, 60) then
         RaiseException('{#PascalText(AppName)} is still open. Close it and try uninstalling again.');
       DeleteData := Argument('DELETEDATA') = '1';
@@ -1274,8 +1314,14 @@ begin
         MoveProgram;
         if not RestoreProgram then RaiseException('Some program files could not be moved back.');
         Moved.Clear;
-        if not RunAndWatch('--cleanup', 60, True) then
-          RaiseException('{#PascalText(AppName)} could not finish cleaning up. Try uninstalling again.');
+        DeleteFile(DataPath + '\uninstall-problem.txt');
+        if not RunAndWatch('--cleanup', Seconds('CLEANUPSECONDS', 60), True) then begin
+          if AppIsRunning then begin
+            ExistingApp := False; { Do not start the app beside a clean-up that is still removing things. }
+            RaiseException('{#PascalText(AppName)} is still cleaning up. Wait a minute and try uninstalling again.');
+          end;
+          RaiseException('{#PascalText(AppName)} could not finish cleaning up. Try uninstalling again.' + CleanupProblem);
+        end;
       end else begin
         Log('The program itself is missing. Removing the rest.');
         MakeBackup('none');
