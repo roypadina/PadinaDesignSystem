@@ -7,5 +7,6 @@
 #define Publisher "Padina"
 #define RepoUrl "https://github.com/roypadina/PadinaDesignSystem"
 #define DataDir "{localappdata}\KitSample"
+#define LogDir "{localappdata}\KitSample Logs"
 #define SettingsFiles "settings.json"
 #include "..\Setup\padina.iss"

@@ -14,6 +14,7 @@ $install = Join-Path $env:LOCALAPPDATA 'Programs\kit-sample'
 $exe = Join-Path $install 'KitSample.exe'
 $tool = Join-Path $install 'kitsample-tool.exe'
 $data = Join-Path $env:LOCALAPPDATA 'KitSample'
+$logData = Join-Path $env:LOCALAPPDATA 'KitSample Logs'
 $env:KITSAMPLE_HOME = $data
 $running = Join-Path $data 'running.txt'
 $settings = Join-Path $data 'settings.json'
@@ -141,7 +142,7 @@ function Check-Machine {
     Assert-That ([Environment]::UserInteractive -and $session -gt 0) 'A user desktop session is required.'
     Assert-That ([Environment]::OSVersion.Version.Build -ge 22000) 'Windows 11 or later is required.'
     Assert-That ($programs -and [IO.Directory]::Exists($env:LOCALAPPDATA)) 'Per-user shell folders are unavailable.'
-    Assert-That (-not (Test-Path -LiteralPath $install) -and -not (Test-Path -LiteralPath $data) -and
+    Assert-That (-not (Test-Path -LiteralPath $install) -and -not (Test-Path -LiteralPath $data) -and -not (Test-Path -LiteralPath $logData) -and
         -not (Test-Path -LiteralPath $registry) -and -not (Test-Path -LiteralPath $shortcut)) 'The sample fixture already exists.'
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $install))
     $probe = Join-Path (Split-Path -Parent $install) "padina-check-$([Guid]::NewGuid().ToString('N'))"
@@ -367,8 +368,27 @@ function Test-CleanupFails {
     Remove-Item -LiteralPath (Join-Path $data 'test-cleanup.txt')
 }
 
+# Does what Windows does at the next sign-in with a removal that the uninstall queued.
+function Invoke-QueuedRemoval([string]$Name, [string]$Folder, [string]$Condition = '') {
+    $command = Get-ItemPropertyValue -LiteralPath $runOnce -Name $Name
+    $expectedArgs = "/d /v:off /c ${Condition}rd /s /q `"$Folder`""
+    Assert-That ($command -match '^"([^"]+)" (.*)$') "Malformed RunOnce command: $command"
+    $cmd = $Matches[1]
+    Assert-That ([IO.Path]::GetFileName($cmd) -ieq 'cmd.exe' -and $Matches[2] -ceq $expectedArgs) "Unexpected RunOnce command: $command"
+    $cleanup = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]::new($cmd, $expectedArgs))
+    Assert-That ($cleanup.WaitForExit(10000) -and $cleanup.ExitCode -eq 0) 'The RunOnce command failed.'
+    Assert-That (-not (Test-Path -LiteralPath $Folder)) "RunOnce left $Folder."
+}
+
+function Test-QueuedData {
+    $key = Get-Item -LiteralPath $runOnce -ErrorAction SilentlyContinue
+    @(if ($key) { $key.GetValueNames() | Where-Object { $_ -in '!kit-sample-data', '!kit-sample-logs' } })
+}
+
 function Test-UninstallKeepsData {
     $settingsBefore = File-Hash $settings
+    [void][IO.Directory]::CreateDirectory($logData)
+    [IO.File]::WriteAllText((Join-Path $logData 'sample.log'), 'a line')
     $updates = Join-Path $data 'Updates'
     [void][IO.Directory]::CreateDirectory($updates)
     # Not named like a download: the sample itself would clear that when it starts for its clean-up.
@@ -377,6 +397,8 @@ function Test-UninstallKeepsData {
     Assert-That (-not (Test-Path -LiteralPath $updates)) 'Uninstall left downloaded setups behind.'
     Check-Tool
     Assert-That ((File-Hash $settings) -eq $settingsBefore) 'Silent uninstall did not preserve settings.'
+    Assert-That (Test-Path -LiteralPath (Join-Path $logData 'sample.log')) 'Silent uninstall did not preserve the logs.'
+    Assert-That (@(Test-QueuedData).Count -eq 0) 'Silent uninstall queued the kept data for removal.'
     $old = @(Get-ChildItem -Path "$install.old-*" -Directory | Where-Object { $_.FullName -notin $ownFolders })
     $runningBackup = @($old | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'program\kitsample-tool.exe') })
     Assert-That ($runningBackup.Count -eq 1) 'The old folder holding the live tool was not found.'
@@ -388,16 +410,8 @@ function Test-UninstallKeepsData {
     Stop-Tool
     foreach ($folder in $old) {
         $name = '!kit-sample-' + $folder.Name
-        $command = Get-ItemPropertyValue -LiteralPath $runOnce -Name $name
-        $expectedArgs = '/d /v:off /c rd /s /q "' + $folder.FullName + '"'
-        Assert-That ($command -match '^"([^"]+)" (.*)$') "Malformed RunOnce command: $command"
-        $cmd = $Matches[1]
-        Assert-That ([IO.Path]::GetFileName($cmd) -ieq 'cmd.exe' -and $Matches[2] -ceq $expectedArgs) "Unexpected RunOnce command: $command"
-        $start = [Diagnostics.ProcessStartInfo]::new($cmd, $expectedArgs)
-        $cleanup = [Diagnostics.Process]::Start($start)
-        Assert-That ($cleanup.WaitForExit(10000) -and $cleanup.ExitCode -eq 0) 'The RunOnce command failed.'
+        Invoke-QueuedRemoval $name $folder.FullName
         Remove-ItemProperty -LiteralPath $runOnce -Name $name
-        Assert-That (-not (Test-Path -LiteralPath $folder.FullName)) 'RunOnce left an old folder.'
     }
     Assert-That ([IO.File]::ReadAllText($sentinel) -ceq 'outside the cleanup folder') 'RunOnce followed a junction.'
 }
@@ -420,8 +434,41 @@ function Test-UninstallDeletesData {
     Assert-That (-not (Test-Path -LiteralPath $usage)) 'A setup whose program sends nothing recorded a choice about usage data.'
     Invoke-Uninstall '08-uninstall-delete' '/DELETEDATA=1'
     Assert-That (-not (Test-Path -LiteralPath $data)) 'Uninstall with /DELETEDATA=1 left data behind.'
+    Assert-That (-not (Test-Path -LiteralPath $logData)) 'Uninstall with /DELETEDATA=1 left the logs behind.'
+    Assert-That (@(Test-QueuedData).Count -eq 0) 'Uninstall queued a removal although nothing was left.'
     Assert-That (@(Get-ChildItem -Path "$install.old-*" -Directory | Where-Object { $_.FullName -notin $ownFolders }).Count -eq 0) 'The last uninstall left a backup.'
     Remove-OwnFolders
+}
+
+# A file that another program holds open cannot go now. It goes at the next sign-in, unless the app is back by then.
+function Test-UninstallWithOpenFiles {
+    Assert-That ((Wait-Setup (Start-Setup '1.0.1' '08-install-open')) -eq 0) 'Install before the open-file test failed.'
+    Wait-App '1.0.1'
+    [void][IO.Directory]::CreateDirectory($logData)
+    [IO.File]::WriteAllText((Join-Path $logData 'closed.log'), 'a line')
+    $openFiles = @((Join-Path $data 'open.log'), (Join-Path $logData 'open.log'))
+    $held = @($openFiles | ForEach-Object { [IO.File]::Open($_, 'Create', 'ReadWrite', 'Read') })
+    try {
+        Invoke-Uninstall '08-uninstall-open' '/DELETEDATA=1'
+        $left = @(Get-ChildItem -LiteralPath $data, $logData -Recurse -Force -File | ForEach-Object FullName)
+        Assert-That (($left -join '|') -ieq ($openFiles -join '|')) "Expected only the open files to be left, got: $($left -join ', ')."
+        Assert-That (@(Test-QueuedData).Count -eq 2) 'The open files were not queued for the next sign-in.'
+    } finally {
+        $held | ForEach-Object { $_.Dispose() }
+    }
+    Invoke-QueuedRemoval '!kit-sample-data' $data "if not exist `"$exe`" "
+    $command = Get-ItemPropertyValue -LiteralPath $runOnce -Name '!kit-sample-logs'
+
+    # Both are still in the registry, as if the user had not signed in again. The logs are still there too.
+    Assert-That ((Wait-Setup (Start-Setup '1.0.1' '08-install-again')) -eq 0) 'Install over a queued removal failed.'
+    Wait-App '1.0.1'
+    Assert-That (@(Test-QueuedData).Count -eq 0) 'The next sign-in would delete the data of the app that is installed again.'
+    # What a setup from before this protection would have left in the registry.
+    Assert-That ($command -match '^"([^"]+)" (.*)$') "Malformed RunOnce command: $command"
+    Assert-That ([Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]::new($Matches[1], $Matches[2])).WaitForExit(10000)) 'The RunOnce command did not end.'
+    Assert-That (Test-Path -LiteralPath $openFiles[1]) 'A queued removal deleted data although the app is installed.'
+    Invoke-Uninstall '08-uninstall-last' '/DELETEDATA=1'
+    Assert-That (-not (Test-Path -LiteralPath $data) -and -not (Test-Path -LiteralPath $logData)) 'The last uninstall left data behind.'
 }
 
 try {
@@ -454,6 +501,7 @@ try {
     Invoke-Step '8a and 9. The tool survives uninstall, RunOnce cleans up, and settings stay' { Test-UninstallKeepsData }
     Invoke-Step '8b. Installing again over kept data keeps the choice about usage data' { Test-ReinstallKeepsChoice }
     Invoke-Step '8c. Explicit data deletion' { Test-UninstallDeletesData }
+    Invoke-Step '8d. An open file goes at the next sign-in, not when the app is back' { Test-UninstallWithOpenFiles }
 } finally {
     Invoke-Step 'Stop the test tool cleanly' { Stop-Tool }
     if (Test-Path -LiteralPath $exe) { Invoke-Step 'Ask the remaining sample app to quit' { Quit-App } }

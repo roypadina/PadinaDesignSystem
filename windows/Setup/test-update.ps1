@@ -16,7 +16,7 @@ $Script = (Resolve-Path -LiteralPath $Script).Path
 
 $defines = @{}
 foreach ($line in Get-Content -LiteralPath $Script) {
-    if ($line -match '^\s*#define\s+(AppName|AppSlug|AppFolder|SetupName|AppExe|AppId|RepoUrl)\s+"([^"]+)"') {
+    if ($line -match '^\s*#define\s+(AppName|AppSlug|AppFolder|SetupName|AppExe|AppId|RepoUrl|DataDir|LogDir)\s+"([^"]+)"') {
         $defines[$Matches[1]] = $Matches[2]
     }
 }
@@ -29,6 +29,8 @@ $repoPath = ([uri]$defines.RepoUrl).AbsolutePath.TrimEnd('/')
 $setupPath = "$repoPath/releases/download/v1.0.1/$([uri]::EscapeDataString($setupName))"
 $install = Join-Path $env:LOCALAPPDATA "Programs\$folder"
 $exe = Join-Path $install $defines.AppExe
+$dataFolders = @($defines.DataDir ?? "{localappdata}\$($defines.AppName)"; $defines.LogDir) | Where-Object { $_ } |
+    ForEach-Object { $_.Replace('{localappdata}', $env:LOCALAPPDATA).Replace('{userappdata}', $env:APPDATA) }
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "$($defines.AppName).lnk"
 $registry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($defines.AppId)_is1"
 $keyFile = Join-Path $Out "key-$([Guid]::NewGuid().ToString('N'))"
@@ -99,6 +101,8 @@ $steps = [ordered]@{
             [Environment]::OSVersion.Version.Build -ge 22000) 'Windows 11 x64 compatibility is required.'
         Assert-That (-not (Test-Path -LiteralPath $install) -and -not (Test-Path -LiteralPath $registry) -and
             -not (Test-Path -LiteralPath $shortcut)) "$($defines.AppName) is already installed."
+        # The last step deletes them.
+        foreach ($path in $dataFolders) { Assert-That (-not (Test-Path -LiteralPath $path)) "$path has data already." }
         & $dotnet build (Join-Path $PSScriptRoot 'UpdateServer') --artifacts-path (Join-Path $Out 'build') -o $serverDir
         if ($LASTEXITCODE -ne 0) { throw 'Update server build failed.' }
         $key = & $dotnet $server key $keyFile
@@ -166,7 +170,18 @@ $steps = [ordered]@{
             } 60
         }
     }
-    '5. Uninstall and check the folder and Installed apps entry' = { Invoke-Uninstall 'uninstall' }
+    '5. Uninstall with everything: no folder of the app is left' = {
+        Invoke-Uninstall 'uninstall' '/DELETEDATA=1'
+        foreach ($path in $dataFolders) { Assert-That (-not (Test-Path -LiteralPath $path)) "Uninstall with /DELETEDATA=1 left $path." }
+        $names = @($folder, $defines.AppName | ForEach-Object { $_ -replace '\W' } | Select-Object -Unique)
+        # Temp belongs to Windows: .NET unpacks one-file programs there.
+        $left = @(
+            Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Force
+            Get-ChildItem -LiteralPath $env:LOCALAPPDATA, $env:APPDATA -Directory -Force -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+                Where-Object { -not $_.FullName.StartsWith((Join-Path $env:LOCALAPPDATA 'Temp') + '\', 'OrdinalIgnoreCase') }
+        ) | Where-Object { $found = $_.Name -replace '\W'; $names | Where-Object { $found -like "$_*" } }
+        Assert-That (@($left).Count -eq 0) "Uninstall with /DELETEDATA=1 left: $($left.FullName -join ', ')."
+    }
 }
 
 try {

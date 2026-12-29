@@ -19,6 +19,12 @@
   #define SettingsFiles ""
 #endif
 
+; Optional: LogDir is a second folder that belongs to the app alone, for an app with its logs outside DataDir.
+; It goes with "delete everything", like DataDir.
+#ifndef LogDir
+  #define LogDir ""
+#endif
+
 ; Optional: FirstFolder is the subfolder of SourceDir to install first, for a file that other programs start at any moment.
 
 #define EscapedAppId StringChange(AppId, "{", "{{")
@@ -107,6 +113,8 @@ const
   RunOnceKey = 'Software\Microsoft\Windows\CurrentVersion\RunOnce';
   BackupMark = 'padina-setup.backup'; { In every backup folder: the number at the end of the folder's name. }
   RepeatName = '!{#PascalText(AppSlug)}-setup';
+  DataLeftName = '!{#PascalText(AppSlug)}-data'; { What "delete everything" could not remove, see RemoveData. }
+  LogsLeftName = '!{#PascalText(AppSlug)}-logs';
   TransactionMutex = 'Global\PadinaSetup-{#PascalText(AppSlug)}-transaction';
   FileNotFound = 2;
   PathNotFound = 3;
@@ -193,7 +201,7 @@ function CloseKey(Key: Cardinal): Integer;
   external 'RegCloseKey@advapi32.dll stdcall';
 
 var
-  InstallDir, ExePath, DataPath, Shortcut, Backup, BackupNumber, OldVersion, RegistryCopy: string;
+  InstallDir, ExePath, DataPath, LogPath, Shortcut, Backup, BackupNumber, OldVersion, RegistryCopy: string;
   Moved: TStringList;
   Transaction: THandle;
   Settings: TArrayOfString;
@@ -262,22 +270,31 @@ begin
   end;
 end;
 
+{ Uninstalling can delete such a folder as a whole, so it must be one that Windows and other programs do not share. }
+function OwnFolder(Configured: string): string;
+var
+  Parent: string;
+begin
+  Configured := RemoveBackslashUnlessRoot(ExpandConstant(Configured));
+  Result := ExpandFileName(Configured);
+  Parent := ExtractFileDir(Result);
+  if not SamePath(Configured, Result) or SamePath(Result, ExpandConstant('{localappdata}\Programs')) or
+     not (SamePath(Parent, ExpandConstant('{localappdata}')) or SamePath(Parent, ExpandConstant('{userappdata}'))) then
+    RaiseException('The data folder must be a folder of its own directly under the local or roaming application data.');
+end;
+
 procedure SetPaths;
 var
-  Programs, Entry, ConfiguredData: string;
+  Programs, Entry: string;
   I: Integer;
 begin
   InstallDir := RemoveBackslashUnlessRoot(ExpandFileName(ExpandConstant('{app}')));
   Programs := ExpandConstant('{localappdata}\Programs');
   if not Under(InstallDir, Programs) then
     RaiseException('Choose a program folder under "' + Programs + '".');
-  ConfiguredData := RemoveBackslashUnlessRoot(ExpandConstant('{#PascalText(DataDir)}'));
-  DataPath := ExpandFileName(ConfiguredData);
-  if not SamePath(ConfiguredData, DataPath) or SamePath(DataPath, ExtractFileDrive(DataPath)) or
-     SamePath(DataPath, AddBackslash(ExtractFileDrive(DataPath))) or SamePath(DataPath, InstallDir) or
-     Under(DataPath, InstallDir) or Under(InstallDir, DataPath) or
-     SamePath(Copy(DataPath, 1, Length(InstallDir + '.old-')), InstallDir + '.old-') then
-    RaiseException('The data folder must be an absolute path separate from the program and backup folders.');
+  DataPath := OwnFolder('{#PascalText(DataDir)}');
+  { Not checked for links: nothing is written there, and removing a link leaves what it points to. }
+  if '{#PascalText(LogDir)}' <> '' then LogPath := OwnFolder('{#PascalText(LogDir)}');
   ExePath := InstallDir + '\{#PascalText(AppExe)}';
   Shortcut := ExpandConstant('{userprograms}\{#PascalText(AppName)}.lnk');
   CheckPath(InstallDir);
@@ -968,14 +985,14 @@ begin
   end;
 end;
 
-function ScheduleRemoval(Path: string): Boolean;
+function ScheduleRemoval(Path, ValueName, Condition: string): Boolean;
 var
   Command: string;
 begin
   { Delayed expansion and AutoRun are off. Percent signs still expand inside cmd quotes. }
-  Command := '"' + ExpandConstant('{sys}\cmd.exe') + '" /d /v:off /c rd /s /q "' + Path + '"';
-  Result := (Pos('%', Path) = 0) and (Length(Command) <= 260) and
-    RegWriteStringValue(HKCU64, RunOnceKey, '!{#PascalText(AppSlug)}-' + ExtractFileName(Path), Command);
+  Command := '"' + ExpandConstant('{sys}\cmd.exe') + '" /d /v:off /c ' + Condition + 'rd /s /q "' + Path + '"';
+  Result := (Pos('%', Condition + Path) = 0) and (Length(Command) <= 260) and
+    RegWriteStringValue(HKCU64, RunOnceKey, ValueName, Command);
   if Result then Log('Queued removal at next sign-in: "' + Path + '".')
   else Log('Cannot queue removal at next sign-in: "' + Path + '".');
 end;
@@ -998,13 +1015,42 @@ begin
         end;
         if not RemoveBackup(Path) then begin
           Result := False;
-          if AtSignIn and not ScheduleRemoval(Path) then UnqueuedFiles := True;
+          if AtSignIn and not ScheduleRemoval(Path, '!{#PascalText(AppSlug)}-' + Entry.Name, '') then UnqueuedFiles := True;
         end;
       end;
     until not FindNext(Entry);
   finally
     FindClose(Entry);
   end;
+end;
+
+{ Another program can hold a file open, such as a log. The rest goes now, that file at the next sign-in. }
+procedure RemoveData;
+var
+  Unless: string;
+  Removed, Queued: Boolean;
+begin
+  { KeepNewData takes the command back when the app is installed again. This also stops it after an older setup, which does not know it. }
+  Unless := 'if not exist "' + ExePath + '" ';
+  Removed := RemoveTree(DataPath);
+  Queued := Removed or ScheduleRemoval(DataPath, DataLeftName, Unless);
+  if (LogPath <> '') and not RemoveTree(LogPath) then begin
+    Removed := False;
+    if not ScheduleRemoval(LogPath, LogsLeftName, Unless) then Queued := False;
+  end;
+  if not Queued then
+    SuppressibleMsgBox('Some of the saved data could not be removed.', mbError, MB_OK, IDOK)
+  else if not Removed then
+    SuppressibleMsgBox('Some of the saved data could not be removed yet. Windows tries again at the next sign-in.', mbInformation, MB_OK, IDOK);
+end;
+
+{ The app is about to be installed again: the next sign-in must not delete what it saves from now on. }
+procedure KeepNewData;
+begin
+  RegDeleteValue(HKCU64, RunOnceKey, DataLeftName);
+  RegDeleteValue(HKCU64, RunOnceKey, LogsLeftName);
+  if RegValueExists(HKCU64, RunOnceKey, DataLeftName) or RegValueExists(HKCU64, RunOnceKey, LogsLeftName) then
+    RaiseException('The last uninstall is not finished. Sign out of Windows, sign in again and run Setup again.');
 end;
 
 { A setup that lost power or was ended left its backup marked. We hold the transaction, so it is not at work now. }
@@ -1158,6 +1204,7 @@ begin
       RaiseException('{#PascalText(AppName)} is still open. Close it and run Setup again.');
     end;
     AppEnded := True;
+    KeepNewData;
     CleanOldFolders(False, False);
     MakeBackup(OldVersion);
     SaveState;
@@ -1327,7 +1374,7 @@ begin
       DeleteData := Argument('DELETEDATA') = '1';
       if not DeleteData and not UninstallSilent then
         DeleteData := MsgBox('Also delete everything {#PascalText(AppName)} has saved on this PC?' + #13#10#13#10 +
-          'This includes settings, history, and any saved accounts, sign-ins and keys. It cannot be undone.', mbConfirmation,
+          'This includes settings, history, logs, and any saved accounts, sign-ins and keys. It cannot be undone.', mbConfirmation,
           MB_YESNO or MB_DEFBUTTON2) = IDYES;
       if ExistingApp then begin
         MakeBackup(InstalledVersion);
@@ -1359,6 +1406,7 @@ begin
     end;
   end else if (Step = usPostUninstall) and UninstallMoved then begin
     DeleteFile(Backup + '\restore.pending');
+    RepeatAtSignIn(False); { A setup that was cut off would bring the program back. }
     if not CleanOldFolders(True, True) then begin
       if UnqueuedFiles then
         SuppressibleMsgBox('Some program files could not be scheduled for removal.', mbInformation, MB_OK, IDOK)
@@ -1368,10 +1416,9 @@ begin
     end;
     if not RemoveTree(InstallDir) then
       SuppressibleMsgBox('The program folder is still in use.', mbInformation, MB_OK, IDOK);
-    if DeleteData then begin
-      if not RemoveTree(DataPath) then
-        SuppressibleMsgBox('Some of the saved data could not be removed.', mbError, MB_OK, IDOK);
-    end else
+    if DeleteData then
+      RemoveData
+    else
       RemoveTree(DataPath + '\Updates'); { Downloaded setups. The app clears them at its next start, and there is none. }
     Log('Padina uninstall finished.');
   end;

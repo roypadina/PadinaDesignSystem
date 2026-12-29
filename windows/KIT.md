@@ -79,6 +79,7 @@ The program goes into the folder `AppFolder`, the file is called `<SetupName>-Se
 
 While the files are being unpacked, for some seconds, the program is not there. If other programs start one of its files at any moment, put that file in a subfolder and name it with `#define FirstFolder "bin"`: it is installed before the rest.
 
+- **Uninstalling asks whether to delete everything.** Yes removes `DataDir`. An app that keeps its logs somewhere else names that folder too: `#define LogDir "{localappdata}\MyApp"`. Both must belong to the app alone and stand directly under `{localappdata}` or `{userappdata}`: they go with all that is in them. A file that another program holds open goes at the next sign-in; installing the app again before that cancels it.
 - Installs for this user only, under `%LOCALAPPDATA%\Programs`. No administrator rights.
 - **It never ends a program.** It asks the app to quit and waits, up to ten minutes. Then it gives up and has changed nothing.
 - **Open in another Windows session of the same user,** it stops at once and says so: `--quit` does not reach that copy.
