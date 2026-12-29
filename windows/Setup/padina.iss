@@ -1273,6 +1273,12 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := ClaimTransaction;
+  if not Result or UninstallSilent then Exit;
+  SetPaths;
+  if not FileExists(ExePath) then
+    Result := MsgBox('The program file of {#PascalText(AppName)} is missing. Perhaps a virus scanner removed it.' + #13#10#13#10 +
+      'Without it, what {#PascalText(AppName)} set up outside its own folder stays on this PC. To remove that too, install {#PascalText(AppName)} again first, then uninstall it.' + #13#10#13#10 +
+      'Uninstall anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
 { What the app wrote about its failed clean-up, for the user. }

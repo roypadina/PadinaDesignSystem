@@ -20,6 +20,11 @@ public sealed class ContactPictures
         [("Usage checks", "2,480"), ("Alerts sent", "14"), ("Docks watched", "5"), ("Price paid", "$0.00")],
         "Harbor is free and made by one person. Tip the human behind the alerts?",
         "I only ask after a calm look at your usage, at most 3× a year.");
+    private static readonly SupportReceipt LongReceipt = Receipt with
+    {
+        Headline = "1,038 docks since Dec 5. Conversations kept going. 🎯",
+        Lines = [("Early windows since Dec 5", "7"), ("Usage checks that found a free dock at once", "2,480"), ("Price paid", "$0.00")]
+    };
     private static readonly FeedbackResult Sent = new(41, new Uri("https://github.com/example/harbor/issues/41"));
 
     [Fact]
@@ -51,7 +56,8 @@ public sealed class ContactPictures
                 Save("feedback-card", ContactCards.Feedback(Harbor, _ => { }, 2), ContactCards.Width);
                 Save("support-card", ContactCards.Support(Harbor, Receipt, _ => { }, ReceiptDate), ContactCards.Width);
                 Save("feedback-card-long-name", ContactCards.Feedback(longName, _ => { }, 2), ContactCards.Width);
-                Save("support-card-long-name", ContactCards.Support(longName, Receipt, _ => { }, ReceiptDate), ContactCards.Width);
+                Save("support-card-long-name", ContactCards.Support(longName, LongReceipt, _ => { }, ReceiptDate), ContactCards.Width);
+                Save("code-words", PD.Text("Start it with `claude -p --output-format json`, or `npx some-tool`.", PDFont.Body, wrap: true), 220);
                 Save("support-thanks", ContactCards.SupportThanks(), ContactCards.Width);
                 Save("last-usage-report", UsageSettings.Body("""{"app":"harbor-windows","counts":{"launches":2}}""", () => { }),
                     UsageSettings.ReportWidth, "Last Usage Report");

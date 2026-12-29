@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
@@ -261,7 +262,7 @@ public sealed class ContactCards
         foreach (var (label, value) in receipt.Lines) paper.Children.Add(ReceiptRow(label, value));
         paper.Children.Add(Hairline().Color(Border.BackgroundProperty, PaperMuted).Margin(0, 2, 0, 2));
         paper.Children.Add(ReceiptRow("TIP?", "☕ optional", tip: true));
-        paper.Children.Add(Center(Said(receipt.Headline, PDFont.BodyStrong, PaperInk, wrap: true)).Margin(0, 6));
+        paper.Children.Add(Center(Said(KeepLastTogether(receipt.Headline), PDFont.BodyStrong, PaperInk, wrap: true)).Margin(0, 6));
         paper.Children.Add(Center(Said(receipt.Pitch, PDFont.Meta, PaperMuted, wrap: true)));
         paper.Children.Add(Barcode());
 
@@ -302,31 +303,27 @@ public sealed class ContactCards
         return surface;
     }
 
-    private static Grid ReceiptRow(string label, string value, bool tip = false)
+    /// <summary>An emoji at the end stays on the line of the word before it.</summary>
+    internal static string KeepLastTogether(string text) => Regex.Replace(text, @" (?=[^\p{L}\p{N}\s]+$)", "\u00A0");
+
+    private static DockPanel ReceiptRow(string label, string value, bool tip = false)
     {
         var font = tip ? PDFont.Code with { Weight = FontWeights.Bold } : PDFont.Code;
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var name = Said(label, font, PaperInk, wrap: true);
-        name.MaxWidth = 172;
-        var amount = Said(value, font, PaperInk, wrap: true);
+        var amount = Said(value, font, PaperInk, wrap: true).Margin(5);
         amount.MaxWidth = 132;
         amount.TextAlignment = TextAlignment.Right;
-        Grid.SetColumn(amount, 2);
-        row.Children.Add(name);
-        if (!tip)
-        {
-            var leader = new Line
-            {
-                X2 = 1, Stretch = Stretch.Fill, StrokeThickness = 1, StrokeDashArray = new DoubleCollection([1, 3]),
-                VerticalAlignment = VerticalAlignment.Bottom
-            }.Color(Shape.StrokeProperty, PaperMuted).Margin(5, 0, 5, 3);
-            Grid.SetColumn(leader, 1);
-            row.Children.Add(leader);
-        }
+        // The number first, then the label, then the dots: each takes what the one before leaves.
+        var row = new DockPanel();
+        DockPanel.SetDock(amount, Dock.Right);
+        DockPanel.SetDock(name, Dock.Left);
         row.Children.Add(amount);
+        row.Children.Add(name);
+        row.Children.Add(tip ? new Border() : new Line
+        {
+            X2 = 1, Stretch = Stretch.Fill, StrokeThickness = 1, StrokeDashArray = new DoubleCollection([1, 3]),
+            VerticalAlignment = VerticalAlignment.Bottom
+        }.Color(Shape.StrokeProperty, PaperMuted).Margin(5, 0, 0, 3));
         return row;
     }
 

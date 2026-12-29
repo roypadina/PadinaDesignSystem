@@ -73,7 +73,8 @@ public static class PD
         foreach (Match code in CodeMarks.Matches(text))
         {
             Plain(text[at..code.Index]);
-            t.Inlines.Add(new Run(code.Groups[1].Value) { FontFamily = PDFont.MonoFamily, FontSize = Math.Round(t.FontSize * PDFont.Code.Size / PDFont.Body.Size, 1), FlowDirection = FlowDirection.LeftToRight });
+            // With a hyphen that does not break: "-p" stays whole. The screen reader gets the plain one below.
+            t.Inlines.Add(new Run(code.Groups[1].Value.Replace('-', '\u2011')) { FontFamily = PDFont.MonoFamily, FontSize = Math.Round(t.FontSize * PDFont.Code.Size / PDFont.Body.Size, 1), FlowDirection = FlowDirection.LeftToRight });
             at = code.Index + code.Length;
         }
         Plain(text[at..]);

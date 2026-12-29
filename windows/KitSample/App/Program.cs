@@ -93,7 +93,7 @@ internal sealed class Sample : IDisposable
     private readonly UpdateWindow updateWindow;
     private readonly UsageData usage;
     private readonly Guide guide;
-    private readonly ContactCards cards;
+    private readonly ContactCards? cards;
     private readonly PDTray tray;
     private readonly DispatcherTimer minute = new() { Interval = TimeSpan.FromMinutes(1) };
     private readonly DateTimeOffset installed;
@@ -104,7 +104,7 @@ internal sealed class Sample : IDisposable
     {
         this.kit = kit;
         store = KitStore.For(kit);
-        updater = new(kit, store, UpdateWindow.Host(app, () => busy ? "the sample pretends to be busy" : null, _ => Task.CompletedTask));
+        updater = new(kit, store, UpdateWindow.Host(app, () => busy ? "the sample pretends to be busy" : cards?.Report.BusyWith, _ => Task.CompletedTask));
         updateWindow = new(updater);
         usage = new(kit, store, Build, () => updater.ForUsageData);
         guide = new(kit, store, new GuideApp(Tour, [], () => busy));
@@ -139,13 +139,13 @@ internal sealed class Sample : IDisposable
 
     private IEnumerable<PDMenuEntry?> Menu() =>
     [
-        .. cards.Entries(),
+        .. cards!.Entries(),
         UpdateMenu.Entry(updater),
         new("Settings…", OpenSettings),
         new("Pretend to be busy", () => busy = !busy, On: busy),
         null,
         .. guide.MenuEntries(),
-        .. ContactMenu.Entries(cards.Report),
+        .. ContactMenu.Entries(cards!.Report),
         null,
         new("Quit", Application.Current.Shutdown)
     ];
@@ -167,7 +167,7 @@ internal sealed class Sample : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         _ = usage.SendIfDueAsync(now, installed);
-        cards.MaybeShow(new(now, installed, kit.Version, FeedbackUses: 0, SupportUses: 0, Calm: !busy && DesktopQuiet.Read().Settled)
+        cards!.MaybeShow(new(now, installed, kit.Version, FeedbackUses: 0, SupportUses: 0, Calm: !busy && DesktopQuiet.Read().Settled)
         {
             CardShowing = guide.IsShowing || settings is not null
         }, () => new("The sample ran.", [("Price paid", "$0.00")], "A made-up line.", "Another made-up line."));
@@ -187,7 +187,7 @@ internal sealed class Sample : IDisposable
     public void Dispose()
     {
         minute.Stop();
-        cards.Close();
+        cards?.Close();
         guide.Dispose();
         updateWindow.Dispose();
         updater.Dispose();

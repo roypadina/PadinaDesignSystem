@@ -36,6 +36,9 @@ public sealed class ReportWindow
         diagnostics = () => [FeedbackClient.SystemDetails(app, build), .. extraDetails?.Invoke() ?? []];
     }
 
+    /// <summary>For the updater's <c>busyWith</c>: words while a report is being written or sent, otherwise null. The draft ends with the app.</summary>
+    public string? BusyWith => sending || (window is not null && !string.IsNullOrWhiteSpace(title + details)) ? "your report is not sent yet" : null;
+
     /// <summary>Opens or brings forward the requested issue form.</summary>
     public void Show(FeedbackKind requested)
     {

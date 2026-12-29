@@ -37,14 +37,14 @@ The app says whether it can stop:
 
 ```csharp
 var updater = new Updater(kit, store, UpdateWindow.Host(app,
-    busyWith: () => upload.Running ? "a file is being sent" : null,
+    busyWith: () => upload.Running ? "a file is being sent" : cards?.Report.BusyWith,
     finishWork: stop => queue.SaveAsync(stop)));
 var window = new UpdateWindow(updater);
 _ = updater.ApplyOutcome(UpdateOutcome.From(args));   // before Start: a version that failed does not install itself again
 updater.Start();
 ```
 
-- `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. "Install Now" is still there, with a warning.
+- `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. `Report.BusyWith` is a report that the user is still writing. "Install Now" is still there, with a warning.
 - `end` is the app's own Quit, when it does more than shut down.
 - `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
 - Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once.

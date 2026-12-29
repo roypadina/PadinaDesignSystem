@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Windows;
+using System.Windows.Documents;
+using PadinaDesign;
 
 namespace PadinaKit.Tests;
 
@@ -15,6 +18,36 @@ public sealed class ContactCardsTests
         try { Assert.Equal(expected, SupportReceipt.Date(new DateTimeOffset(new DateTime(2026, 12, 29, 12, 0, 0)))); }
         finally { CultureInfo.CurrentCulture = before; }
     }
+
+    [Fact]
+    public void ALastEmojiAndACodeWordAreNotLeftAlone() => Sta.Run(() =>
+    {
+        PDLook.Start(Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }, "Harbor", dark: false);
+        const string words = "1,038 docks since Dec 5. Conversations kept going. 🎯";
+        Assert.Contains(Widths(words), lines => !lines[^1].Any(char.IsLetter));  // some width shows the fault
+        Assert.DoesNotContain(Widths(ContactCards.KeepLastTogether(words)), lines => !lines[^1].Any(char.IsLetter));
+
+        Assert.Contains(Widths("Run claude -p now"), lines => lines.Any(line => line.StartsWith('p')));
+        Assert.DoesNotContain(Widths("Run `claude -p` now"), lines => lines.Any(line => line.StartsWith('p')));
+
+        static List<List<string>> Widths(string text) => [.. Enumerable.Range(0, 80).Select(i => Lines(text, 70 + 5 * i))];
+
+        static List<string> Lines(string text, double width)
+        {
+            var block = PD.Text(text, PDFont.BodyStrong, wrap: true);
+            block.Measure(new Size(width, double.PositiveInfinity));
+            block.Arrange(new Rect(0, 0, width, block.DesiredSize.Height));
+            var lines = new List<string>();
+            var start = block.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+            while (start.GetLineStartPosition(1) is { } next)
+            {
+                lines.Add(new TextRange(start, next).Text);
+                start = next;
+            }
+            lines.Add(new TextRange(start, block.ContentEnd).Text);
+            return lines;
+        }
+    });
 
     [Fact]
     public void VisibleCardsOfferTheTrayHeadingAndActionsInOrder()
