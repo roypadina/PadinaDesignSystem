@@ -125,7 +125,7 @@ public sealed class ContactCards
         }
         entries = FeedbackEntries(app.Name, Answer);
         Show(Feedback(app, Answer, buildDate is { } built ? (int)(clock() - built).TotalDays : null),
-            $"{app.Name} is actively developed", () =>
+            $"{app.Name} is actively developed", $"Found a bug, or missing a feature? {InTheMenu}", () =>
             {
                 feedback.RecordShown(clock());
                 feedback.Save(store);
@@ -161,7 +161,7 @@ public sealed class ContactCards
             }
         }
         entries = SupportEntries(app.Name, Answer);
-        Show(Support(app, receipt, Answer, clock()), $"{app.Name} receipt", () =>
+        Show(Support(app, receipt, Answer, clock()), $"{app.Name} receipt", $"{receipt.Headline.TrimEnd('.')}. Tip a coffee on Ko-fi? {InTheMenu}", () =>
         {
             support.RecordShown(clock());
             support.Save(store);
@@ -178,7 +178,10 @@ public sealed class ContactCards
         active.Close();
     }
 
-    private void Show(FrameworkElement body, string title, Action recordShown, Action<bool> giveUp)
+    /// <summary>For a screen reader: the card takes no keyboard focus.</summary>
+    private string InTheMenu => $"The answers are in the {app.Name} menu: right-click its icon in the taskbar corner.";
+
+    private void Show(FrameworkElement body, string title, string spoken, Action recordShown, Action<bool> giveUp)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         card = body;
@@ -196,7 +199,7 @@ public sealed class ContactCards
                 DesktopQuiet.SecondsSinceInput() > 120 || DesktopQuiet.MicrophoneInUse())
                 giveUp(false);
         };
-        popup = PDPopup.Show(PopupContent(body, title), closed: _ =>
+        popup = PDPopup.Show(PopupContent(body, title) with { Text = spoken }, closed: _ =>
         {
             timer.Stop();
             popup = null;
