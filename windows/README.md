@@ -58,6 +58,7 @@ Updates, a setup, a guide, reports: **[KIT.md](KIT.md)**, the other half that tr
 - **Notifications** take no focus, stand above an open `PDPanelWindow`, and wait while Windows holds notifications back. Change one in place with `popup.Update`, never by closing and showing it.
 - **Words from outside** go through `Said`, or `Said: true` in a list: Hebrew and Arabic then stand right.
 - **Places on the screen** come from `PDScreen.Room`, not from `SystemParameters.WorkArea`: that one keeps the scale the app started with.
+- **A `PDWindow` is never larger than the free part of its screen,** also when you put a remembered place back before it shows. So everything in it must scroll or fit: `PDScreen.MadeUp` gives your tests a small screen, `PDScreen.Unreachable` says what is cut off there.
 - **Words in another language:** parts that say something themselves take a `Words` record.
 - **Pictures for tests and pages:** `PDPicture.Save` draws without a window, also over ssh and in CI. It cannot show focus, menus or growing windows: try those with `Gallery show`.
 

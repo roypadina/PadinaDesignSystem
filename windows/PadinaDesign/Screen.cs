@@ -1,6 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace PadinaDesign;
 
@@ -8,12 +12,39 @@ namespace PadinaDesign;
 public static class PDScreen
 {
     /// <summary>The work area, without the taskbar, of the screen the window stands on; of the main one without a window, or before it has a handle.</summary>
-    public static Rect Room(Window? window = null) =>
-        window is not null && new WindowInteropHelper(window).Handle is var handle and not 0
-            ? Of(MonitorFromWindow(handle, Nearest)) : Of(MonitorFromPoint(default, Primary));
+    public static Rect Room(Window? window = null) => MadeUp ??
+        (window is not null && new WindowInteropHelper(window).Handle is var handle and not 0
+            ? Of(MonitorFromWindow(handle, Nearest)) : Of(MonitorFromPoint(default, Primary)));
 
     /// <summary>Where Windows centres a new window: the screen with the pointer.</summary>
-    internal static Rect RoomAtPointer() => GetCursorPos(out var at) ? Of(MonitorFromPoint(at, Nearest)) : Room();
+    internal static Rect RoomAtPointer() => MadeUp is { } room ? room : GetCursorPos(out var at) ? Of(MonitorFromPoint(at, Nearest)) : Room();
+
+    /// <summary>For tests: another work area than the real one. Null again afterwards.</summary>
+    public static Rect? MadeUp { get; set; }
+
+    /// <summary>For tests, with a window that is shown: what of it nobody can reach. Its edges outside the room, and controls that are cut off and not in anything that scrolls.</summary>
+    public static IReadOnlyList<string> Unreachable(Window window)
+    {
+        window.UpdateLayout();
+        var (room, found) = (Room(window), new List<string>());
+        var at = new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight);
+        if (at.Left < room.Left - 0.5 || at.Top < room.Top - 0.5 || at.Right > room.Right + 0.5 || at.Bottom > room.Bottom + 0.5) found.Add($"the window {at} in {room}");
+        var page = (FrameworkElement)window.Content;
+        var whole = new Rect(-0.5, -0.5, page.ActualWidth + 1, page.ActualHeight + 1);
+        Look(page);
+        return found;
+
+        void Look(DependencyObject from)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+            {
+                if (VisualTreeHelper.GetChild(from, i) is not UIElement { IsVisible: true } child || child is ScrollViewer { ScrollableHeight: > 0 }) continue;
+                if (child is ButtonBase or TextBoxBase or PasswordBox or Selector && !whole.Contains(child.TransformToAncestor(page).TransformBounds(new Rect(child.RenderSize))))
+                    found.Add($"{child.GetType().Name} \"{AutomationProperties.GetName(child)}\"");
+                Look(child);
+            }
+        }
+    }
 
     private static Rect Of(nint monitor)
     {

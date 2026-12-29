@@ -51,6 +51,43 @@ public class PDWindow : Window
 
     private void Paint() => Native.TitleBar(this);
 
+    // A place from last time may be too large now: another screen, another scale. The app has put it back when this runs.
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        Keep();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Dispatcher.BeginInvoke(Keep, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        Keep();
+    }
+
+    /// <summary>Never larger than the free part of its screen, and all of it on there. While the user drags it, only the size.</summary>
+    private void Keep()
+    {
+        if (WindowState != WindowState.Normal) return;
+        var room = PDScreen.Room(this);
+        var (width, height) = (ActualWidth, ActualHeight);
+        if (SizeToContent == SizeToContent.Manual)
+        {
+            (MinWidth, MinHeight) = (Math.Min(MinWidth, room.Width), Math.Min(MinHeight, room.Height));
+            (width, height) = (Width, Height) = (Math.Min(Width, room.Width), Math.Min(Height, room.Height));
+        }
+        if (System.Windows.Forms.Control.MouseButtons.HasFlag(System.Windows.Forms.MouseButtons.Left)) return;
+        if (Inside(Left, width, room.Left, room.Right) is var left && left != Left && !double.IsNaN(left)) Left = left;
+        if (Inside(Top, height, room.Top, room.Bottom) is var top && top != Top && !double.IsNaN(top)) Top = top;
+
+        static double Inside(double at, double length, double from, double to) => Math.Max(from, Math.Min(at, to - length));
+    }
+
     private PDFrame? _frame;
 
     /// <summary>A header in the title bar's row, instead of Windows' plain bar. Set it before the window shows; a new one can replace it any time.</summary>
@@ -78,6 +115,7 @@ public class PDWindow : Window
     {
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Keep();
         Activate();
     }
 
