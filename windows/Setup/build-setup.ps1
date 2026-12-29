@@ -97,7 +97,9 @@ function Save-SmallImages([string]$Icon, [string]$Folder) {
         $graphics = [Drawing.Graphics]::FromImage($small)
         $graphics.InterpolationMode = 'HighQualityBicubic'
         $graphics.PixelOffsetMode = 'HighQuality'
-        $graphics.DrawImage($picture, [Drawing.Rectangle]::new(0, 0, $size, $size), 0, 0, $picture.Width, $picture.Height, 'Pixel', $edges)
+        $margin = [int]($size * 0.12)  # The picture's place reaches to the window's edge.
+        $inner = $size - 2 * $margin
+        $graphics.DrawImage($picture, [Drawing.Rectangle]::new($margin, $margin, $inner, $inner), 0, 0, $picture.Width, $picture.Height, 'Pixel', $edges)
         $graphics.Dispose()
         $small.Save((Join-Path $Folder "$size.png"), [Drawing.Imaging.ImageFormat]::Png)
         $small.Dispose()

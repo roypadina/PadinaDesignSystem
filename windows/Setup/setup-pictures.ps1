@@ -107,9 +107,16 @@ function Compare-Icon([string]$File, [string]$Name) {
     $shown = [Drawing.Icon]::ExtractIcon($File, 0, 256).ToBitmap()
     $shown.Save((Join-Path $Out "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
     $own = [Drawing.Icon]::new($icon, 256, 256).ToBitmap()
-    foreach ($point in 20, 70, 100, 128, 180, 200) {
-        Assert-That ($shown.GetPixel($point, $point) -eq $own.GetPixel($point, $point)) "$Name is not the app's icon."
+    $different = 0
+    foreach ($x in 0..15) {
+        foreach ($y in 0..15) {
+            $a = $shown.GetPixel($x * 16 + 8, $y * 16 + 8); $b = $own.GetPixel($x * 16 + 8, $y * 16 + 8)
+            $off = ([Math]::Abs($a.A - $b.A), [Math]::Abs($a.R - $b.R), [Math]::Abs($a.G - $b.G), [Math]::Abs($a.B - $b.B) | Measure-Object -Maximum).Maximum
+            if (($a.A -or $b.A) -and $off -gt 8) { $different++ }
+        }
     }
+    Write-Host "$Name`: $different of 256 points differ from the app's icon."
+    Assert-That ($different -le 5) "$Name is not the app's icon."
 }
 
 $before = Get-ItemProperty -LiteralPath $theme -ErrorAction SilentlyContinue
