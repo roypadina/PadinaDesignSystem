@@ -14,6 +14,10 @@ on:
         type: string
       shared:
         type: string
+      answers:
+        type: string
+      since:
+        type: string
 
 jobs:
   twin:
@@ -45,5 +49,7 @@ jobs:
           TWIN_SEEN: ${{ inputs.seen }}
           TWIN_CODE: ${{ inputs.code }}
           TWIN_SHARED: ${{ inputs.shared }}
+          TWIN_ANSWERS: ${{ inputs.answers }}
+          TWIN_SINCE: ${{ inputs.since }}
           GH_TOKEN: ${{ github.token }}
         run: python3 ../twin/Scripts/twin.py

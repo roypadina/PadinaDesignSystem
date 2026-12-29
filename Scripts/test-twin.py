@@ -102,11 +102,15 @@ class TwinTests(unittest.TestCase):
         self.write("Sources/app.swift", content)
         return self.snapshot(self.other, subject)
 
-    def invoke(self, seen="external/App", shared="shared.txt"):
+    def answer(self, *rows):
+        (self.app / "ANSWERS.md").write_text("# Changes\n\n| What | Mac | Date | State |\n|---|---|---|---|\n"
+                                             + "".join(f"| {row} |\n" for row in rows))
+
+    def invoke(self, seen="external/App", shared="shared.txt", **answers):
         output = io.StringIO()
         with redirect_stdout(output):
             status = check("example/other", seen, "Sources", shared,
-                           "example/caller", self.gh, source=self.other)
+                           "example/caller", self.gh, source=self.other, **answers)
         return status, output.getvalue()
 
     def test_equal(self):
@@ -260,6 +264,64 @@ class TwinTests(unittest.TestCase):
         body = self.gh.issues[0]["body"]
         self.assertEqual(body.count("\n- ["), 100)
         self.assertTrue(body.endswith("and 2 more"))
+
+    def test_many_lines_without_an_answer_fit_an_issue(self):
+        update_issue(self.gh, "example/caller", "example/other", [], ["x" * 300] * 330, "ANSWERS.md")
+        body = self.gh.issues[0]["body"]
+        self.assertLess(len(body), 65000)
+        self.assertTrue(body.endswith("and 230 more"))
+
+    def ask(self):
+        return self.invoke(answers="ANSWERS.md", since=self.base)
+
+    def test_every_kind_of_answer_counts(self):
+        ids = [self.code_change(f"Change {n}", str(n)) for n in range(4)]
+        self.answer(f"One | `{ids[0][:7]}`, `{ids[1][:9]}` | 2026-12-29 | to do",
+                    f"Two | `{ids[2][:7]}` | 2026-12-29 | done `{'a' * 7}`",
+                    f"Three | `{ids[3]}` | 2026-12-29 | not for Windows: a Mac program")
+        self.pin(ids[3])
+        self.assertEqual(self.ask(), (0, "Twin check passed.\n"))
+        self.assertEqual(self.gh.issues, [])
+
+    def test_pin_cannot_pass_a_change_without_an_answer(self):
+        first, second = self.code_change("First", "1"), self.code_change("Second", "2")
+        self.answer(f"Second | `{second[:7]}` | 2026-12-29 | to do")
+        self.assertEqual(self.ask()[0], 0)  # not passed yet: only the issue says so
+        self.pin(second)
+        status, output = self.ask()
+        self.assertEqual(status, 1)
+        self.assertIn(f"passed {first[:12]}", output)
+        self.assertNotIn(second[:12], output)
+        self.assertIn("First", self.gh.issues[0]["body"])
+        self.assertNotIn("Second", self.gh.issues[0]["body"])
+
+    def test_line_without_an_answer_keeps_the_issue_open(self):
+        sha = self.code_change()
+        self.answer("Old gap | – | 2026-12-29 | no answer yet", f"New one | `{sha[:7]}` | 2026-12-29 | no answer yet")
+        self.assertEqual(self.ask()[0], 0)
+        body = self.gh.issues[0]["body"]
+        self.assertIn("no answer in `ANSWERS.md`", body)
+        self.assertIn("- `Old gap`", body)
+        self.assertIn(sha, body)
+        self.answer("Old gap | – | 2026-12-29 | to do", f"New one | `{sha[:7]}` | 2026-12-29 | to do")
+        self.assertEqual(self.ask()[0], 0)
+        self.assertEqual(self.gh.issues[0]["comment"], "Every change has an answer.")
+
+    def test_broken_list_is_an_error(self):
+        for row, message in (("A | – | 2026-12-29 | ##[warning]later", "unknown state"), ("A | – | 2026-12-29 | done", "unknown state"),
+                             ("A | – | 2026-12-29 | done 20261229", "unknown state"), ("A | – | 2026-12-29 | not for Windows", "unknown state"),
+                             ("A | to do", "four cells"), ("A | `abcdef0` | 2026-12-29 | to do", "not one commit")):
+            self.answer(row)
+            with self.assertRaisesRegex(ValueError, f"Line 5 .*{message}") as caught:
+                self.ask()
+            self.assertNotIn("##[", str(caught.exception))
+        (self.app / "ANSWERS.md").write_text("  | Old gap | – | 2026-12-29 | no answer yet |\n")
+        with self.assertRaisesRegex(ValueError, "needs a table"):
+            self.ask()
+        self.answer()
+        with self.assertRaisesRegex(ValueError, "full commit ID"):
+            self.invoke(answers="ANSWERS.md")
+        self.assertEqual(self.gh.calls, [])
 
     def test_failed_command_propagates(self):
         with self.assertRaises(subprocess.CalledProcessError):
