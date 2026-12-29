@@ -34,7 +34,7 @@ public sealed class ContactCardsTests
 
         static List<string> Lines(string text, double width)
         {
-            var block = PD.Text(text, PDFont.BodyStrong, wrap: true);
+            var block = PD.Marked(text, PDFont.BodyStrong, wrap: true);
             block.Measure(new Size(width, double.PositiveInfinity));
             block.Arrange(new Rect(0, 0, width, block.DesiredSize.Height));
             var lines = new List<string>();

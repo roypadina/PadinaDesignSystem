@@ -57,7 +57,7 @@ public sealed class ContactPictures
                 Save("support-card", ContactCards.Support(Harbor, Receipt, _ => { }, ReceiptDate), ContactCards.Width);
                 Save("feedback-card-long-name", ContactCards.Feedback(longName, _ => { }, 2), ContactCards.Width);
                 Save("support-card-long-name", ContactCards.Support(longName, LongReceipt, _ => { }, ReceiptDate), ContactCards.Width);
-                Save("code-words", PD.Text("Start it with `claude -p --output-format json`, or `npx some-tool`.", PDFont.Body, wrap: true), 220);
+                Save("code-words", PD.Marked("Start it with `claude -p --output-format json`, or `npx some-tool`.", PDFont.Body, wrap: true), 220);
                 Save("support-thanks", ContactCards.SupportThanks(), ContactCards.Width);
                 Save("last-usage-report", UsageSettings.Body("""{"app":"harbor-windows","counts":{"launches":2}}""", () => { }),
                     UsageSettings.ReportWidth, "Last Usage Report");
