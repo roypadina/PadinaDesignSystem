@@ -68,9 +68,10 @@ public sealed class FileWindowTests : IDisposable
     {
         FileWindow.Start(store);
         var inside = Directory.CreateDirectory(Path.Combine(FileWindow.ProgramFolder, "received")).FullName;
-        Assert.False(Press(new OpenFolderDialog { FolderName = inside }, saves: true, Ok, Cancel));
-        Assert.Equal(["Choose another folder"], told);
-        Assert.True(Press(new OpenFolderDialog { FolderName = inside }, Ok));  // only to open: allowed, but not remembered
+        // The first press can also only go into the folder that is typed there; the next one then takes it.
+        Assert.False(Press(new OpenFolderDialog { FolderName = inside }, saves: true, Ok, Ok, Cancel));
+        Assert.Equal("Choose another folder", told.Distinct().Single());
+        Assert.True(Press(new OpenFolderDialog { FolderName = inside }, Ok, Ok));  // only to open: allowed, but not remembered
         Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), FileWindow.Folder);
     });
 
