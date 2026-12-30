@@ -52,10 +52,9 @@ jobs:
           $zip = Join-Path $out 'entry.zip'
           [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($env:ENTRY))
           Expand-Archive -LiteralPath $zip -DestinationPath $entry
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
-            Repair-WinGetPackageManager -Latest -Force
-          }
+          # CI's own winget is too old for the entry format that winget-pkgs asks for.
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
           & ./kit/windows/Setup/test-winget.ps1 -App ./app -Entry $entry -Out $out -Relay 'roypadina-app-feedback.roypadina.workers.dev' -OnlyValidate:($env:INSTALL -ne 'true') *>&1 |
               Tee-Object -FilePath (Join-Path $out 'logs/test.log')
           exit $LASTEXITCODE
