@@ -85,6 +85,36 @@ public sealed class UpdaterTests : IAsyncLifetime
         Assert.Empty(starts);
     }
 
+    [Fact]
+    public async Task ARepoWithoutAReleaseIsNoError()
+    {
+        // A version that was offered and then taken back is no longer offered.
+        server.Publish();
+        using var updater = Make();
+        await updater.CheckNow();
+        Assert.Equal(UpdateStatus.Available, updater.State.Status);
+
+        server.Withdraw();
+        await updater.CheckNow();
+        Assert.Equal(UpdateStatus.UpToDate, updater.State.Status);
+        Assert.Equal("There is no published version right now.", updater.State.Message);
+        Assert.Equal(updater.State.Message, updater.LastCheckResult);
+        await updater.Install();
+        Assert.Empty(starts);
+    }
+
+    [Fact]
+    public async Task AReleaseWithoutItsFeedIsAnError()
+    {
+        // GitHub's answer then: a redirect to the release, and nothing there.
+        foreach (var file in new[] { "/appcast.xml", "/appcast.xml.signature" })
+            server.Redirect(file, "/owner/harbor/releases/download/v2" + file);
+        using var updater = Make();
+        await updater.CheckNow();
+        Assert.Equal(UpdateStatus.Failed, updater.State.Status);
+        Assert.StartsWith("Could not check", updater.LastCheckResult);
+    }
+
     [Theory]
     [InlineData("/other/harbor/releases/download/v2/Setup.exe")]
     [InlineData("/owner/harbor-other/releases/download/v2/Setup.exe")]
@@ -781,26 +811,26 @@ public sealed class UpdaterTests : IAsyncLifetime
             await first.Poll(started);
             Assert.Equal(UpdateStatus.Failed, first.State.Status);
             Assert.Empty(shows);
-            Assert.Single(server.Requests);
+            Assert.Equal(2, server.Requests.Count);
         }
         // Resume with a new store and a clock jump as after sleep or a restart.
         server.Publish(server.Cast(server.Item("1")));
         using var again = Make(saved: KitStore.For(App));
         clock.Forward(TimeSpan.FromHours(1) - TimeSpan.FromSeconds(1));
         await again.Poll(started);
-        Assert.Single(server.Requests);
+        Assert.Equal(2, server.Requests.Count);
         clock.Forward(TimeSpan.FromSeconds(1));
         await again.Poll(started);
         Assert.Equal(UpdateStatus.UpToDate, again.State.Status);
-        Assert.Equal(3, server.Requests.Count);
+        Assert.Equal(4, server.Requests.Count);
         using (var afterRestart = Make(saved: KitStore.For(App)))
             Assert.Equal("You have the newest version.", afterRestart.LastCheckResult);
         clock.Forward(TimeSpan.FromHours(23));
         await again.Poll(started);
-        Assert.Equal(3, server.Requests.Count);
+        Assert.Equal(4, server.Requests.Count);
         clock.Forward(TimeSpan.FromHours(2));
         await again.Poll(started);
-        Assert.Equal(5, server.Requests.Count);
+        Assert.Equal(6, server.Requests.Count);
         Assert.Empty(shows);
     }
 

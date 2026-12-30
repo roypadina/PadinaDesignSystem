@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Xml;
@@ -31,7 +32,8 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
         return new Version(numbers[0], numbers[1], numbers[2], numbers[3]);
     }
 
-    internal async Task<UpdateRelease?> Check(CancellationToken stop)
+    /// <summary>The newer version in the feed, and whether the repo has published anything at all.</summary>
+    internal async Task<(UpdateRelease? Newer, bool Published)> Check(CancellationToken stop)
     {
         var address = app.UpdateFeed!;
         var running = Number(app.Version) ?? throw new InvalidDataException();
@@ -39,8 +41,11 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop, deadline.Token);
         var token = limit.Token;
         var signatureAddress = new UriBuilder(address) { Path = address.AbsolutePath + ".signature" }.Uri;
-        var signature = Encoding.UTF8.GetString(await ReadSmall(signatureAddress, 1024, token)).Trim();
+        var signed = await ReadSmall(signatureAddress, 1024, token);
         var bytes = await ReadSmall(address, 2 * 1024 * 1024, token);
+        if (signed is null && bytes is null) return (null, false);
+        if (signed is null || bytes is null) throw new InvalidDataException();
+        var signature = Encoding.UTF8.GetString(signed).Trim();
         if (!IsSignature(signature) || Checker().VerifySignature(signature, bytes) != ValidationResult.Valid)
             throw new InvalidDataException();
 
@@ -62,18 +67,18 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
             var os = (string?)enclosure?.Attribute(Sparkle + "os");
             if (os is not null && !os.Equals("windows", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
-            var signed = (string?)enclosure?.Attribute(Sparkle + XMLAppCastGenerator.Ed25519SignatureAttribute)
+            var setupSignature = (string?)enclosure?.Attribute(Sparkle + XMLAppCastGenerator.Ed25519SignatureAttribute)
                 ?? (string?)enclosure?.Attribute(Sparkle + XMLAppCastGenerator.SignatureAttribute);
             if (!Uri.TryCreate((string?)enclosure?.Attribute("url"), UriKind.Absolute, out var setup) ||
-                !IsSetupAddress(setup) || !IsSignature(signed) ||
+                !IsSetupAddress(setup) || !IsSignature(setupSignature) ||
                 !long.TryParse((string?)enclosure?.Attribute("length"), NumberStyles.None, CultureInfo.InvariantCulture, out var length) ||
                 length <= 0)
                 throw new InvalidDataException();
 
             if (best is null || number > best.Number)
-                best = new(version!, number, item.Element("description")?.Value.Trim() ?? "", setup, length, signed!);
+                best = new(version!, number, item.Element("description")?.Value.Trim() ?? "", setup, length, setupSignature!);
         }
-        return best;
+        return (best, true);
     }
 
     internal async Task Download(UpdateRelease release, string path, Action<int> progress, CancellationToken stop)
@@ -81,7 +86,7 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(15), clock);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop, deadline.Token);
         var token = limit.Token;
-        using var response = await Get(release.Address, setup: true, token);
+        using var response = await Get(release.Address, setup: true, token) ?? throw new InvalidDataException();
         if (response.Content.Headers.ContentLength is long length && length != release.Length)
             throw new InvalidDataException();
         await using var source = await response.Content.ReadAsStreamAsync(token);
@@ -119,9 +124,10 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
     private static bool IsSignature(string? signature) =>
         signature is not null && Convert.TryFromBase64String(signature, stackalloc byte[64], out var size) && size == 64;
 
-    private async Task<byte[]> ReadSmall(Uri address, int limit, CancellationToken token)
+    private async Task<byte[]?> ReadSmall(Uri address, int limit, CancellationToken token)
     {
         using var response = await Get(address, setup: false, token);
+        if (response is null) return null;
         await using var source = await response.Content.ReadAsStreamAsync(token);
         var bytes = new byte[limit + 1];
         var count = await source.ReadAtLeastAsync(bytes, bytes.Length, false, token);
@@ -129,7 +135,8 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
         return bytes[..count];
     }
 
-    private async Task<HttpResponseMessage> Get(Uri address, bool setup, CancellationToken token)
+    /// <summary>Null when the address itself is not there. A release that only lacks the file redirects first: that is an error.</summary>
+    private async Task<HttpResponseMessage?> Get(Uri address, bool setup, CancellationToken token)
     {
         var origin = address;
         for (var hop = 0; hop <= 5; hop++)
@@ -139,6 +146,7 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
             if (response.IsSuccessStatusCode) return response;
             using (response)
             {
+                if (hop == 0 && response.StatusCode == HttpStatusCode.NotFound) return null;
                 if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) ||
                     response.Headers.Location is not { } location ||
                     !Uri.TryCreate(address, location, out var next) || !IsWebAddress(next) ||

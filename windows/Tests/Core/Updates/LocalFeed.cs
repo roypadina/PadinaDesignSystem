@@ -63,6 +63,8 @@ internal sealed class LocalFeed : IAsyncDisposable
 
     internal void Put(string path, byte[] body, bool sendLength = true) => responses[path] = new(body, sendLength);
 
+    internal void Withdraw() => responses.Clear();
+
     internal void Redirect(string path, string location) => responses[path] = new([], Location: location);
 
     public async ValueTask DisposeAsync()

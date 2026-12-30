@@ -19,6 +19,7 @@ public sealed class Updater : IDisposable
     private const string InstallSetting = "updates.autoInstall";
     private const string UpToDate = "You have the newest version.";
     private const string CouldNotCheck = "Could not check for updates. Please try again later.";
+    private const string NothingPublished = "There is no published version right now.";
     private static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan IdleForInstall = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan FinishLimit = TimeSpan.FromMinutes(10);
@@ -78,7 +79,7 @@ public sealed class Updater : IDisposable
     /// <summary>The latest check result, for Settings. It is saved, so another version can have made that check.</summary>
     public string LastCheckResult => !enabled ? "Updates are off in this build." :
         store.Text(LastResult) is not { } saved ? "No check yet." :
-        saved == CouldNotCheck ? saved :
+        saved is CouldNotCheck or NothingPublished ? saved :
         SteppedBack ? $"No check since version {App.Version} was installed." :
         NewestKnown <= Running ? UpToDate : saved;
 
@@ -303,9 +304,10 @@ public sealed class Updater : IDisposable
         Set(UpdateStatus.Checking, "Checking for updates…");
         if (manual) Show(activate: true);
         UpdateRelease? found;
+        bool published;
         try
         {
-            found = await feed.Check(stop);
+            (found, published) = await feed.Check(stop);
         }
         catch (Exception e) when (e is HttpRequestException or InvalidDataException or XmlException or OperationCanceledException ||
             KitFiles.IsFileError(e))
@@ -328,7 +330,7 @@ public sealed class Updater : IDisposable
         {
             ClearRelease();
             store.Remove(Offered);
-            var result = skipped ? SkippedWords(found!.Version) : UpToDate;
+            var result = skipped ? SkippedWords(found!.Version) : published ? UpToDate : NothingPublished;
             store.Set(LastResult, result);
             Set(UpdateStatus.UpToDate, result);
             return;

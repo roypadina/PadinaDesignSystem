@@ -57,6 +57,8 @@ updater.Start();
 
 **What is refused:** a feed without a valid signature, a feed of another app (each item says `kit:app="<slug>"`), a setup outside `<repo>/releases/download/`, a setup whose signature or size is wrong, and a version that is not higher.
 
+**No release yet, or the last one taken back:** the feed's address answers 404, and the app says that there is no published version right now. A release that lacks its feed is an error, "Could not check for updates".
+
 **The feed** is a Sparkle appcast. Next to `appcast.xml` stands `appcast.xml.signature`, the base64 Ed25519 signature of the whole file:
 
 ```xml
