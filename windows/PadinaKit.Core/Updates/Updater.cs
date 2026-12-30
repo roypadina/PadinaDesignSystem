@@ -11,11 +11,13 @@ public sealed class Updater : IDisposable
     private const string LastGood = "updates.lastGoodCheck";
     private const string LastFailure = "updates.lastFailedCheck";
     private const string LastResult = "updates.lastCheckResult";
+    private const string Newest = "updates.newestVersion";
     private const string Skipped = "updates.skippedVersion";
     private const string Offered = "updates.offeredVersion";
     private const string Shown = "updates.shownVersion";
     private const string CheckSetting = "updates.autoCheck";
     private const string InstallSetting = "updates.autoInstall";
+    private const string UpToDate = "You have the newest version.";
     private const string CouldNotCheck = "Could not check for updates. Please try again later.";
     private static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan IdleForInstall = TimeSpan.FromMinutes(5);
@@ -73,9 +75,20 @@ public sealed class Updater : IDisposable
     /// <summary>The latest state, even when there is no window.</summary>
     public UpdateState State => state;
 
-    /// <summary>The latest check result, for Settings.</summary>
+    /// <summary>The latest check result, for Settings. It is saved, so another version can have made that check.</summary>
     public string LastCheckResult => !enabled ? "Updates are off in this build." :
-        store.Text(LastResult) ?? "No check yet.";
+        store.Text(LastResult) is not { } saved ? "No check yet." :
+        saved == CouldNotCheck ? saved :
+        SteppedBack ? $"No check since version {App.Version} was installed." :
+        NewestKnown <= Running ? UpToDate : saved;
+
+    private Version? Running => UpdateFeed.Number(App.Version);
+
+    /// <summary>The newest version at the last good check: the one in the feed, or the app itself. An older kit saved only an offer.</summary>
+    private Version? NewestKnown => UpdateFeed.Number(store.Text(Newest) ?? store.Text(Offered));
+
+    /// <summary>A newer version of the app made the last good check and found nothing newer than itself.</summary>
+    private bool SteppedBack => store.Text(LastResult) == UpToDate && NewestKnown > Running;
 
     /// <summary>Whether to check for updates daily.</summary>
     public bool CheckAutomatically
@@ -100,7 +113,7 @@ public sealed class Updater : IDisposable
     }
 
     /// <summary>The user's choices, for <see cref="UsageData"/>.</summary>
-    public UsageUpdateSettings ForUsageData => new(CheckAutomatically, InstallAutomatically, store.Text(Skipped) is not null);
+    public UsageUpdateSettings ForUsageData => new(CheckAutomatically, InstallAutomatically, UpdateFeed.Number(store.Text(Skipped)) > Running);
 
     /// <summary>Reports changes on the app thread.</summary>
     public event Action<UpdateState>? Changed;
@@ -140,6 +153,7 @@ public sealed class Updater : IDisposable
     {
         store.Set(Skipped, release!.Number.ToString());
         store.Remove(Offered);
+        store.Set(LastResult, SkippedWords(release.Version));
         ClearRelease();
         Set(UpdateStatus.Idle);
     });
@@ -186,7 +200,7 @@ public sealed class Updater : IDisposable
     {
         // The offer itself is not saved: after a restart it comes from the feed again, without waiting a day.
         var outstanding = release is null && State.Status != UpdateStatus.Failed &&
-            UpdateFeed.Number(store.Text(Offered)) > UpdateFeed.Number(App.Version);
+            (SteppedBack || UpdateFeed.Number(store.Text(Offered)) > Running);
         var due = LastCheckFailed ? Since(store.Date(LastFailure)) >= TimeSpan.FromHours(1) :
             outstanding || Since(store.Date(LastGood)) >= TimeSpan.FromDays(1);
         if (CheckAutomatically && Since(startedAt) >= FirstDelay && due)
@@ -307,13 +321,14 @@ public sealed class Updater : IDisposable
 
         store.Set(LastGood, clock.GetUtcNow());
         store.Remove(LastFailure);
+        store.Set(Newest, found?.Number.ToString() ?? App.Version);
         automaticPaused = false;
         var skipped = found is not null && UpdateFeed.Number(store.Text(Skipped)) == found.Number;
         if (skipped || found is null)
         {
             ClearRelease();
             store.Remove(Offered);
-            var result = skipped ? $"Version {found!.Version} is skipped." : "You have the newest version.";
+            var result = skipped ? SkippedWords(found!.Version) : UpToDate;
             store.Set(LastResult, result);
             Set(UpdateStatus.UpToDate, result);
             return;
@@ -493,6 +508,8 @@ public sealed class Updater : IDisposable
         });
         return reply.Task.WaitAsync(stop);
     }
+
+    private static string SkippedWords(string version) => $"Version {version} is skipped.";
 
     private static string FailedKey(Version version) => $"updates.failed.{version}";
 

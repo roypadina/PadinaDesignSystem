@@ -957,6 +957,85 @@ public sealed class UpdaterTests : IAsyncLifetime
         Assert.Equal(UpdateStatus.Available, again.State.Status);
     }
 
+    [Theory]
+    [InlineData("1.5", "Version 2.0.0 is available.")]
+    [InlineData("2.0.0.0", "You have the newest version.")]
+    [InlineData("3.0", "You have the newest version.")]
+    public async Task TheSavedOfferEndsWithTheVersionThatWasInstalled(string installed, string words)
+    {
+        server.Publish(server.Cast(server.Item("2.0.0")));
+        using (var before = Make(saved: KitStore.For(App)))
+        {
+            await before.CheckNow();
+            Assert.Equal("Version 2.0.0 is available.", before.LastCheckResult);
+        }
+        var data = KitStore.For(App);
+        using (var after = Make(App with { Version = installed }, data)) Assert.Equal(words, after.LastCheckResult);
+        data.Remove("updates.newestVersion");  // saved by a kit that did not have it yet
+        using (var after = Make(App with { Version = installed }, data)) Assert.Equal(words, after.LastCheckResult);
+    }
+
+    [Fact]
+    public async Task ASkippedVersionIsSaidUntilItOrANewerOneRuns()
+    {
+        server.Publish(server.Cast(server.Item("2.0.0")));
+        using (var before = Make(saved: KitStore.For(App)))
+        {
+            await before.CheckNow();
+            await before.SkipVersion();
+            Assert.Equal("Version 2.0.0 is skipped.", before.LastCheckResult);
+            Assert.True(before.ForUsageData.SkippedVersion);
+        }
+        using (var between = Make(App with { Version = "1.5" }, KitStore.For(App)))
+        {
+            Assert.Equal("Version 2.0.0 is skipped.", between.LastCheckResult);
+            Assert.True(between.ForUsageData.SkippedVersion);
+        }
+        using var after = Make(App with { Version = "2.0.0" }, KitStore.For(App));
+        Assert.Equal("You have the newest version.", after.LastCheckResult);
+        Assert.False(after.ForUsageData.SkippedVersion);
+    }
+
+    [Fact]
+    public async Task AfterAStepBackTheUpdaterChecksWithoutWaitingADay()
+    {
+        server.Publish(server.Cast(server.Item("2.0.0")));
+        using (var newer = Make(App with { Version = "2.0.0" }, KitStore.For(App)))
+        {
+            await newer.CheckNow();
+            Assert.Equal("You have the newest version.", newer.LastCheckResult);
+        }
+        var before = server.Requests.Count;
+        using (var failed = Make(saved: KitStore.For(App)))
+        {
+            // The words about the failed update stay: the setup went back by itself.
+            await failed.ApplyOutcome(new("2.0.0", Failed: true));
+            await failed.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+            Assert.Equal(UpdateStatus.Failed, failed.State.Status);
+            Assert.Equal(before, server.Requests.Count);
+        }
+        using var older = Make(saved: KitStore.For(App));
+        Assert.Equal("No check since version 1.0 was installed.", older.LastCheckResult);
+        await older.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+        Assert.Equal(UpdateStatus.Available, older.State.Status);
+        Assert.Equal("Version 2.0.0 is available.", older.LastCheckResult);
+    }
+
+    [Fact]
+    public async Task AFailedCheckIsStillSaidAfterAnUpdate()
+    {
+        server.Publish(server.Cast(server.Item("2.0.0")));
+        using (var before = Make(saved: KitStore.For(App)))
+        {
+            await before.CheckNow();
+            server.Publish(missingSignature: true);
+            clock.Forward(TimeSpan.FromMinutes(1));
+            await before.CheckNow();
+        }
+        using var after = Make(App with { Version = "2.0.0" }, KitStore.For(App));
+        Assert.StartsWith("Could not check", after.LastCheckResult);
+    }
+
     [Fact]
     public async Task RemindLaterKeepsTheDownloadAndCancelsThePendingInstall()
     {
