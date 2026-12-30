@@ -117,6 +117,13 @@ if (-not $OnlyValidate) {
     $steps['Uninstall it with winget'] = {
         Assert-That ((Invoke-Winget @('uninstall', '--manifest', $Entry, '--accept-source-agreements')) -eq 0) 'winget uninstall failed.'
         Wait-Until 'The program is still there.' { -not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $registry) } 60
+        # The uninstaller tidies up after winget has ended, and a setup started in that second refuses to run.
+        Wait-Until 'The uninstaller did not finish.' {
+            $lock = $null
+            $held = [Threading.Mutex]::TryOpenExisting("Global\PadinaSetup-$($defines.AppSlug)-transaction", [ref]$lock)
+            if ($lock) { $lock.Dispose() }
+            -not $held
+        } 60
     }
     $steps['Marked as winget marks a file from its own list, SmartScreen lets it run'] = {
         Remove-Item Env:SEE_MASK_NOZONECHECKS
