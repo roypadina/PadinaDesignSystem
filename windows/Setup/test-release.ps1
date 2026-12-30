@@ -151,7 +151,7 @@ function Test-Update {
     Wait-Until 'The update setup did not exit.' { -not (Get-Process -Name 'setup-*' -ErrorAction SilentlyContinue) } 60
     # The setup watches the new version for 30 seconds and brings the old one back when it ends.
     Assert-That (Test-Installed $Version) "The setup went back to $old."
-    Assert-That (Get-AppProcess) 'The updated app is not running.'
+    Assert-That ([bool](Get-AppProcess)) 'The updated app is not running.'
     Assert-That (-not (Test-Guarded (Get-AppProcess | Select-Object -First 1).Id)) 'The updated app inherited RedirectionGuard from the setup.'
     Write-Host "Updated from $old to $Version."
 }
