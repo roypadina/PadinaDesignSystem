@@ -104,6 +104,7 @@ internal sealed class Sample : IDisposable
     {
         this.kit = kit;
         store = KitStore.For(kit);
+        FileWindow.Start(store);
         updater = new(kit, store, UpdateWindow.Host(app, () => busy ? "the sample pretends to be busy" : cards?.Report.BusyWith, _ => Task.CompletedTask));
         updateWindow = new(updater);
         usage = new(kit, store, Build, () => updater.ForUsageData);
