@@ -79,6 +79,9 @@ if (-not $OnlyValidate) {
         Add-Content -LiteralPath (Join-Path $env:SystemRoot 'System32\drivers\etc\hosts') -Value "`r`n127.0.0.1 $Relay"
         Clear-DnsClientCache
         Assert-That ((Invoke-Winget @('settings', '--enable', 'LocalManifestFiles')) -eq 0) 'winget takes no local entry.'
+        # winget marks a local entry's file as from the internet, and Windows then asks before it runs an unsigned one.
+        # Entries from Microsoft's own list are marked as trusted instead: this stands in for that.
+        $env:SEE_MASK_NOZONECHECKS = '1'
         Assert-That ((Invoke-Winget @('install', '--manifest', $Entry, '--accept-package-agreements', '--accept-source-agreements', '--log', (Join-Path $logs 'install.log'))) -eq 0) 'winget install failed.'
         Assert-That ((Get-ItemProperty -LiteralPath $registry).DisplayVersion -eq $version) 'Installed apps shows another version.'
     }
