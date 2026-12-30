@@ -98,6 +98,9 @@ public sealed class UsageData
         }
     }
 
+    /// <summary>True: nothing is sent. A new install sets it until its Welcome window is closed, where the switch is.</summary>
+    public bool AwaitingWelcome { get; set; }
+
     /// <summary>What the switch in Settings says: only what this app really sends.</summary>
     /// <param name="never">The app's own promise, a whole sentence: "Never names of your files."</param>
     public string Explanation(string never) =>
@@ -105,6 +108,12 @@ public sealed class UsageData
         (appSettings is null ? "" : "which features are on, ") + "counts such as launches and Settings opened, " +
         (sendsOtherApps ? "which of my other apps are installed, " : "") +
         $"with a random ID that isn't tied to you or your PC. {never} Turning this off deletes the ID.";
+
+    /// <summary>What the switch in Welcome says, short.</summary>
+    internal string WelcomeLine(string where) =>
+        "Once a day, with a random ID: app and Windows versions, settings" +
+        (sendsOtherApps ? ", use counts and which of my other apps are installed. " : " and use counts. ") +
+        $"Change it later in {where}.";
 
     /// <summary>The exact JSON of the last accepted report, if available.</summary>
     public string? LastReport { get { lock (gate) return Enabled ? state.LastReport : null; } }
@@ -159,7 +168,7 @@ public sealed class UsageData
         CancellationTokenSource pending;
         lock (gate)
         {
-            if (!Enabled || sending is not null || cancellation.IsCancellationRequested ||
+            if (!Enabled || AwaitingWelcome || sending is not null || cancellation.IsCancellationRequested ||
                 string.CompareOrdinal(state.SentDay, day) >= 0 || now < state.RetryAfter) return false;
             if (state.FirstSeen is not { } first)
             {

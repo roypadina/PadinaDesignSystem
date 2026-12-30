@@ -87,6 +87,24 @@ public sealed class UsageTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task NothingIsSentBeforeWelcomeIsClosedAndASwitchOffThereStays()
+    {
+        var store = new KitStore(null);
+        var sent = 0;
+        using var http = new HttpClient(new LocalHandler((_, _) => { sent++; return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)); }));
+        var data = Usage(store, http);
+        data.AwaitingWelcome = true;
+        data.Start(Start);
+        Assert.False(await data.SendIfDueAsync(Start.AddDays(9), Start, TestContext.Current.CancellationToken));
+        Assert.Equal(0, sent);
+        data.AwaitingWelcome = false;
+        Assert.True(await data.SendIfDueAsync(Start.AddDays(9), Start, TestContext.Current.CancellationToken));
+        Assert.Equal(1, sent);
+        data.Enabled = false;
+        Assert.False(Usage(store, http).Enabled);
+    }
+
     [Theory, InlineData(""), InlineData("{ not json"), InlineData("\0\0\0\0\0\0")]
     public void ADamagedStoreIsNotAYes(string text)
     {

@@ -20,6 +20,14 @@ public static class UsageSettings
                 "See exactly what was sent", small: true).Named("Show the last report")));
     }
 
+    /// <summary>The same switch with one short line, for the Welcome window, when the app has a built-in endpoint.</summary>
+    /// <param name="where">Where the switch is later, as the user sees it: "Settings › General".</param>
+    public static PDGroup? WelcomeGroup(UsageData usage, string where)
+    {
+        if (!usage.HasEndpoint) return null;
+        return new PDGroup("", new PDToggle("Share anonymous usage data", usage.Enabled, value => usage.Enabled = value, usage.WelcomeLine(where)));
+    }
+
     private static void Show(string? report, Window? owner)
     {
         PDWindow? window = null;

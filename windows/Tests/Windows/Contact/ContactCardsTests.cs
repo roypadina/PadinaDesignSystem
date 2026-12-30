@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using PadinaDesign;
 
 namespace PadinaKit.Tests;
@@ -70,6 +72,30 @@ public sealed class ContactCardsTests
         Assert.Equal([FeedbackAnswer.ReportBug, FeedbackAnswer.RequestFeature, FeedbackAnswer.NotNow, FeedbackAnswer.Never], feedback);
         Assert.Equal([SupportAnswer.Tip, SupportAnswer.Snooze, SupportAnswer.Never], support);
     }
+
+    [Fact]
+    public void TheWelcomeSwitchIsTheSettingsSwitch() => Sta.Run(() =>
+    {
+        PDLook.Start(Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }, "Harbor", dark: false);
+        var app = new KitApp
+        {
+            Name = "Harbor", Slug = "harbor-windows", Version = "1.4.2", DataFolder = "",
+            Repo = new("https://github.com/example/harbor"), FeedbackEndpoint = new("https://relay.invalid/")
+        };
+        var store = new KitStore(null);
+        UsageData Usage() => new(app, store, 1, () => new(false, false, false));
+        var usage = Usage();
+        var box = Boxes(UsageSettings.WelcomeGroup(usage, "Settings › General")!).Single();
+        Assert.True(box.IsChecked);
+        box.IsChecked = false;
+        Assert.False(usage.Enabled);
+        Assert.False(Usage().Enabled);
+        Assert.False(Boxes(UsageSettings.WelcomeGroup(Usage(), "Settings › General")!).Single().IsChecked);
+
+        static IEnumerable<CheckBox> Boxes(DependencyObject from) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from))
+            .Select(i => VisualTreeHelper.GetChild(from, i))
+            .SelectMany(child => child is CheckBox box ? [box] : Boxes(child));
+    });
 
     [Fact]
     public void TheAppsOwnSupportButtonKeepsTheCardAway() => Sta.Run(() =>

@@ -119,6 +119,8 @@ The app answers these:
 | `--background` | Start without a window |
 | `--install-update` | The running copy checks and installs now. The test of a real update uses it |
 
+**Usage data in Welcome.** Every app's Welcome window shows `UsageSettings.WelcomeGroup(usage, "Settings › …")`. A new install sets `usage.AwaitingWelcome = true` before anything can send, and `false` when that window is closed: until then nothing leaves the PC.
+
 The first start finds `setup.json` in the data folder with the user's choice about usage data. `UsageData` reads it. The setup asks only when the folder has neither `setup.json` nor `kit.json`: after an uninstall that kept the data, the choice from before stands. Such an uninstall still removes the folder `Updates`.
 
 Settings files must stay readable for the version before: add fields, never give an old one a new meaning.
