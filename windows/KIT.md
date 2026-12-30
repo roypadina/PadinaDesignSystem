@@ -133,6 +133,8 @@ The `AppId` of the six apps stands in `KitApps.UninstallKeys`: take it from ther
 
 [windows-app.yml](../.github/workflows/windows-app.yml) does it: the app's tests, its setup as an artifact, and a real update from 1.0.0 to 1.0.1 with a throwaway key. First it offers a setup with one changed byte, which must never start. The top of the file has an example to copy. The app brings a `publish.ps1` like [the sample's](KitSample/publish.ps1).
 
+**A release, before and after it is public:** [windows-release-test.yml](../.github/workflows/windows-release-test.yml) takes the setup of a release build with its signed feed and lets an installed app update to it. github.com leads to the test PC for that time. It also offers a changed feed, another key and a changed setup: all must be refused. Without a build it asks the real github.com, as a user does. `win-release` in finalize-app-release starts both.
+
 ## Test the kit
 
 ```

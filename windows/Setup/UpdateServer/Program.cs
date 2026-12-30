@@ -16,9 +16,17 @@ switch (args)
         when int.TryParse(port, out var number) && number is > 0 and <= 65535 && options is [] or ["--changed"]:
         await Serve(number, key, slug, version, repo, setup, log, options.Length != 0);
         return 0;
+    case ["sign", var key, var file]:
+        Console.WriteLine(Convert.ToBase64String(Ed25519.Sign(File.ReadAllBytes(file), File.ReadAllBytes(key))));
+        return 0;
+    case ["github", var certificate, var repo, var version, var folder, var log]:
+        await GitHub.Serve(certificate, repo.Trim('/'), version, folder, log);
+        return 0;
     default:
         Console.Error.WriteLine("updateserver key <file>");
         Console.Error.WriteLine("updateserver serve <port> <key file> <slug> <version> <repo path> <setup.exe> <requests log> [--changed]");
+        Console.Error.WriteLine("updateserver sign <key file> <file>");
+        Console.Error.WriteLine("updateserver github <certificate.pfx> <repo path> <version> <folder with the release's files> <requests log>");
         return 1;
 }
 

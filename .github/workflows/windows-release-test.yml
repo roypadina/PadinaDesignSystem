@@ -1,0 +1,90 @@
+name: Windows release test
+
+# One release of a Windows app, tried on a throwaway Windows with the very setup that users get and the real update key.
+# Before it is public: build, feed and signature. After it: without them, the test then asks github.com as a user does.
+# It publishes nothing and holds no secret: a signature is no secret, and it was made elsewhere.
+# finalize-app-release's win-release starts it.
+run-name: "${{ inputs.repo }} ${{ inputs.version }}${{ inputs.build && ' before it is public' || ' as it is public' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: owner/name of the app's Windows repo
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      key:
+        description: The public update key
+        required: true
+        type: string
+      build:
+        description: "Not public yet: the run that built the setup"
+        type: string
+      feed:
+        description: "Not public yet: appcast.xml, base64"
+        type: string
+      signature:
+        description: "Not public yet: the text of appcast.xml.signature"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ inputs.repo }}
+      COMMIT: ${{ inputs.commit }}
+      VERSION: ${{ inputs.version }}
+      KEY: ${{ inputs.key }}
+      BUILD: ${{ inputs.build }}
+      FEED: ${{ inputs.feed }}
+      SIGNATURE: ${{ inputs.signature }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repo }}
+          ref: ${{ inputs.commit }}
+          submodules: recursive
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Install, refuse what is wrong, update, uninstall
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'release-test'
+          $logs = Join-Path $out 'logs'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          $given = @{ App = './app'; Key = $env:KEY; Version = $env:VERSION; Out = $out; Relay = 'roypadina-app-feedback.roypadina.workers.dev' }
+          if ($env:BUILD) {
+            $release = Join-Path $env:RUNNER_TEMP 'release'
+            gh run download $env:BUILD -R $env:REPO -n windows-release -D $release
+            if ($LASTEXITCODE) { throw 'No setup from that build.' }
+            [IO.File]::WriteAllBytes((Join-Path $release 'appcast.xml'), [Convert]::FromBase64String($env:FEED))
+            [IO.File]::WriteAllText((Join-Path $release 'appcast.xml.signature'), $env:SIGNATURE)
+            $given.Release = $release
+          }
+          & ./kit/windows/Setup/test-release.ps1 @given *>&1 | Tee-Object -FilePath (Join-Path $logs 'test.log')
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: release-test-logs
+          path: ${{ runner.temp }}/release-test/logs/
