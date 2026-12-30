@@ -246,6 +246,21 @@ $steps['Uninstall with everything'] = {
 }
 $steps["Install $Version fresh, and uninstall it"] = {
     Install-Fresh $script:setupFile $Version 'install-new'
+    if ($Relay) {
+        $code = [IO.Path]::ChangeExtension($exe, '.dll')
+        if (-not [IO.File]::Exists($code)) { $code = $exe }
+        $built = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($code))
+        # In the file: the name, one byte with the length of the address, the address.
+        $address = $built -cmatch '(?s)KitFeedbackEndpoint(.)(https?://[\x21-\x7E]+)' ? $Matches[2].Substring(0, [Math]::Min([int][char]$Matches[1], $Matches[2].Length)) : 'nowhere'
+        Assert-That ($address.TrimEnd('/') -ceq "https://$Relay") "Reports and usage data go to $address."
+        Write-Host "Reports and usage data go to $address."
+    }
+    if (-not $Release) {
+        Request-Update
+        Wait-Until "The app says: $(Get-Answer)" { (Get-Answer) -eq 'You have the newest version.' }
+        Assert-That (Test-Installed $Version) 'The installed version changed.'
+        Write-Host "The app says: $(Get-Answer)"
+    }
     Invoke-Uninstall 'uninstall-new' '/DELETEDATA=1'
 }
 
