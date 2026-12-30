@@ -79,8 +79,8 @@ if (-not $OnlyValidate) {
         Add-Content -LiteralPath (Join-Path $env:SystemRoot 'System32\drivers\etc\hosts') -Value "`r`n127.0.0.1 $Relay"
         Clear-DnsClientCache
         Assert-That ((Invoke-Winget @('settings', '--enable', 'LocalManifestFiles')) -eq 0) 'winget takes no local entry.'
-        # winget marks a local entry's file as from the internet, and Windows then asks before it runs an unsigned one.
-        # Entries from Microsoft's own list are marked as trusted instead: this stands in for that.
+        # winget marks a local entry's file as from the internet, and SmartScreen then stops an unsigned one.
+        # A file from Microsoft's own list is marked as trusted instead: the last step tries that mark, this only skips the question.
         $env:SEE_MASK_NOZONECHECKS = '1'
         Assert-That ((Invoke-Winget @('install', '--manifest', $Entry, '--accept-package-agreements', '--accept-source-agreements', '--log', (Join-Path $logs 'install.log'))) -eq 0) 'winget install failed.'
         Assert-That ((Get-ItemProperty -LiteralPath $registry).DisplayVersion -eq $version) 'Installed apps shows another version.'
@@ -111,12 +111,23 @@ if (-not $OnlyValidate) {
         Stop-App
         Start-Aged
         Start-Sleep -Seconds 45
-        Assert-That (Get-App) 'The app ended.'
+        Assert-That ([bool](Get-App)) 'The app ended.'
         Assert-That (-not (Test-Tried) -and -not (Get-Usage).SentDay) 'It tried to send before the switch was on the screen.'
     }
     $steps['Uninstall it with winget'] = {
         Assert-That ((Invoke-Winget @('uninstall', '--manifest', $Entry, '--accept-source-agreements')) -eq 0) 'winget uninstall failed.'
         Wait-Until 'The program is still there.' { -not (Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $registry) } 60
+    }
+    $steps['Marked as winget marks a file from its own list, SmartScreen lets it run'] = {
+        Remove-Item Env:SEE_MASK_NOZONECHECKS
+        $url = [regex]::Match((Get-Content -Path (Join-Path $Entry '*.installer.yaml') -Raw), '(?m)^\s*InstallerUrl: (\S+)').Groups[1].Value
+        $setup = Join-Path $Out 'marked-setup.exe'
+        Invoke-WebRequest -Uri $url -OutFile $setup
+        Set-Content -LiteralPath $setup -Stream Zone.Identifier -Value '[ZoneTransfer]', 'ZoneId=2'
+        # Through the shell, as winget does it: only that way SmartScreen looks at the mark.
+        $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        if (-not $process.WaitForExit(90000)) { Save-Screen 'marked-setup-waits'; throw 'The setup did not end.' }
+        Assert-That (Test-Path -LiteralPath $exe) 'The setup installed nothing.'
     }
 }
 
