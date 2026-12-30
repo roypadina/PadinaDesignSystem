@@ -1,0 +1,66 @@
+name: Windows winget test
+
+# An app's winget entry, tried with the real winget before it is sent to microsoft/winget-pkgs. It sends nothing.
+run-name: "${{ inputs.repo }} ${{ inputs.version }} with winget${{ !inputs.install && ', the entry only' || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: owner/name of the app's Windows repo
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      entry:
+        description: The three yaml files as a zip, base64
+        required: true
+        type: string
+      install:
+        description: "Also install it: the release must be public"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      REPO: ${{ inputs.repo }}
+      ENTRY: ${{ inputs.entry }}
+      INSTALL: ${{ inputs.install }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: kit
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repo }}
+          path: app
+          persist-credentials: false
+      - name: Validate, install, look for the switch, uninstall
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'winget-test'
+          $entry = Join-Path $out 'entry'
+          New-Item -ItemType Directory -Path $entry, (Join-Path $out 'logs') -Force | Out-Null
+          $zip = Join-Path $out 'entry.zip'
+          [IO.File]::WriteAllBytes($zip, [Convert]::FromBase64String($env:ENTRY))
+          Expand-Archive -LiteralPath $zip -DestinationPath $entry
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest -Force
+          }
+          & ./kit/windows/Setup/test-winget.ps1 -App ./app -Entry $entry -Out $out -Relay 'roypadina-app-feedback.roypadina.workers.dev' -OnlyValidate:($env:INSTALL -ne 'true') *>&1 |
+              Tee-Object -FilePath (Join-Path $out 'logs/test.log')
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: winget-test-logs
+          path: ${{ runner.temp }}/winget-test/logs/
