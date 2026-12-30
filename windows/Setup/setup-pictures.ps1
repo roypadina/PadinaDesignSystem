@@ -126,13 +126,17 @@ try {
         foreach ($name in 'AppsUseLightTheme', 'SystemUsesLightTheme') {
             Set-ItemProperty -LiteralPath $theme -Name $name -Type DWord -Value ([int]($mode -eq 'light'))
         }
-        $run = Start-Program $Setup @("/LOG=$(Join-Path $Out "$mode-setup.log")")
+        # Once with the guard on: that proves the check below can see it in the app.
+        $guard = $mode -eq 'light'
+        $run = Start-Program $Setup @("/LOG=$(Join-Path $Out "$mode-setup.log")"; if ($guard) { '/REDIRECTIONGUARD' })
         [void](Step-Window "$mode-1-ready" 'Install')
         Start-Sleep -Milliseconds 900
         (Save-Screen "$mode-2-installing").Dispose()
         [void](Step-Window "$mode-3-done" 'Finish')
         Assert-That ($run.WaitForExit(30000)) 'Setup did not end.'
-        Wait-Until 'The sample did not start.' { Test-Path -LiteralPath (Join-Path $data 'running.txt') }
+        $running = Join-Path $data 'running.txt'
+        Wait-Until 'The sample did not start.' { (Test-Path -LiteralPath $running) -and [IO.File]::ReadAllText($running) -match '^\S+ \d+' }
+        Assert-That ((Test-Guarded ([int][IO.File]::ReadAllText($running).Split(' ')[1])) -eq $guard) "The app that the last page started: RedirectionGuard is not $guard."
 
         $uninstaller = Join-Path $install 'unins000.exe'
         if ($mode -eq 'light') { Compare-Icon $Setup 'icon-setup'; Compare-Icon $uninstaller 'icon-uninstall' }

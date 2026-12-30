@@ -125,6 +125,7 @@ $steps = [ordered]@{
         Wait-Until 'The installed app did not start.' { Get-AppProcess }
         $script:original = Get-AppProcess | Select-Object -First 1
         Assert-That (Test-FileVersion '1.0.0') 'Expected the installed file version to be 1.0.0.'
+        Assert-That (-not (Test-Guarded $script:original.Id)) 'The installed app inherited RedirectionGuard from the setup.'
         Write-Host "Installed app PID $($script:original.Id)"
     }
     '3. Reject the changed setup without starting it' = {
@@ -162,7 +163,9 @@ $steps = [ordered]@{
                 $script:original.HasExited -and $replacement -and (Test-FileVersion '1.0.1') -and
                     $entry.DisplayName -eq $defines.AppName -and $entry.DisplayVersion -eq '1.0.1'
             } (120 - [int][Math]::Ceiling($clock.Elapsed.TotalSeconds))
-            Write-Host "Updated app PID $((Get-AppProcess | Select-Object -First 1).Id)"
+            $updated = (Get-AppProcess | Select-Object -First 1).Id
+            Assert-That (-not (Test-Guarded $updated)) 'The updated app inherited RedirectionGuard from the setup.'
+            Write-Host "Updated app PID $updated"
             # Setup watches the restarted app before releasing the transaction for uninstall.
             Wait-Until 'The update setup did not exit.' {
                 -not (Get-Process -Name 'setup-*' -ErrorAction SilentlyContinue |

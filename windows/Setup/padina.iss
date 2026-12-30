@@ -58,6 +58,8 @@ WizardImageFile={#IconPictures}\large-*.png
 WizardImageFileDynamicDark={#IconPictures}\large-*.png
 #endif
 PrivilegesRequired=lowest
+; The app that setup starts would inherit this guard and could not follow the user's own junctions. Setup needs no guard: it has only the user's rights, and CheckPath refuses links.
+RedirectionGuard=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; The PROCESSENTRY32W declaration below uses the x86 layout.

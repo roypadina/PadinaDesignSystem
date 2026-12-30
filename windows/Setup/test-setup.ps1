@@ -41,6 +41,7 @@ function Wait-App([string]$Version, [string]$Arguments = '') {
         $process = Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue
         $process -and $process.Path -ieq $exe
     }
+    Assert-That (-not (Test-Guarded ([int](Read-Marker).Split(' ')[1]))) 'The app inherited RedirectionGuard from the setup.'
 }
 
 function Build-Version([string]$Version, [switch]$Broken, [switch]$FromSource) {

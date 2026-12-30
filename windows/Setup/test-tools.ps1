@@ -66,3 +66,16 @@ function Invoke-Uninstall([string]$Name, [string[]]$Extra = @()) {
     Assert-That (-not (Test-Path -LiteralPath $shortcut)) 'The Start menu shortcut was left behind.'
     Assert-That (-not (Test-Path -LiteralPath $install)) 'The program folder was left behind.'
 }
+
+Add-Type -Namespace Padina -Name Guard -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetProcessMitigationPolicy(IntPtr process, int policy, out uint flags, UIntPtr size);
+'@
+
+# Windows' RedirectionGuard: with it a program cannot follow a junction that a normal user made.
+function Test-Guarded([int]$Id) {
+    $flags = [uint32]0
+    $read = [Padina.Guard]::GetProcessMitigationPolicy((Get-Process -Id $Id).Handle, 16, [ref]$flags, [UIntPtr]::new([uint32]4))
+    Assert-That $read "Cannot read the guard of process $Id."
+    ($flags -band 1) -eq 1
+}
