@@ -125,9 +125,10 @@ if (-not $OnlyValidate) {
         Invoke-WebRequest -Uri $url -OutFile $setup
         Set-Content -LiteralPath $setup -Stream Zone.Identifier -Value '[ZoneTransfer]', 'ZoneId=2'
         # Through the shell, as winget does it: only that way SmartScreen looks at the mark.
-        $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        $process = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$(Join-Path $logs 'marked-setup.log')" -PassThru
+        [void]$process.Handle
         if (-not $process.WaitForExit(90000)) { Save-Screen 'marked-setup-waits'; throw 'The setup did not end.' }
-        Assert-That (Test-Path -LiteralPath $exe) 'The setup installed nothing.'
+        Assert-That ($process.ExitCode -eq 0 -and (Test-Path -LiteralPath $exe)) "The setup installed nothing, exit code $($process.ExitCode)."
     }
 }
 
