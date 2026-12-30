@@ -57,7 +57,16 @@ function Set-Hosts([string[]]$Names) {
     Clear-DnsClientCache
 }
 
-function Get-Answer { (Get-Content -LiteralPath (Join-Path $data 'kit.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -AsHashtable)?['updates.lastCheckResult'] }
+function Get-Saved([string]$Name) { (Get-Content -LiteralPath (Join-Path $data 'kit.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -AsHashtable)?["updates.$Name"] }
+function Get-Answer { Get-Saved 'lastCheckResult' }
+function Test-Sent([string]$Requests, [string]$File) { (Get-Content -LiteralPath $Requests) -ccontains "sent $File" }
+
+# A failed command must not leave an empty signature behind: the app would refuse that for another reason.
+function Get-Signature([string]$KeyFile, [string]$File) {
+    $signature = dotnet $server sign $KeyFile $File
+    Assert-That ($LASTEXITCODE -eq 0 -and [Convert]::FromBase64String($signature).Length -eq 64) "No signature for $File."
+    $signature
+}
 
 # Runs the stand-in for github.com with these files while the body runs.
 function Use-Release([string]$Name, [string]$Files, [scriptblock]$Body) {
@@ -87,14 +96,23 @@ function Test-Refused([string]$Name, [string]$Files, [bool]$AsksForSetup) {
     Use-Release $Name $Files {
         param($requests)
         $before = (Get-AppProcess | Select-Object -First 1).Id
+        $failedBefore = "$(Get-Saved 'lastFailedCheck')"
         $trace = "release-$([Guid]::NewGuid().ToString('N'))"
         # Polling could miss a setup that exits immediately.
         Register-CimIndicationEvent -Query 'SELECT * FROM Win32_ProcessStartTrace' -SourceIdentifier $trace | Out-Null
         try {
             Request-Update
-            $last = $AsksForSetup ? "/$setupName" : '/appcast.xml'
-            Wait-Until "The app did not ask for $last." { @(Get-Content -LiteralPath $requests | Where-Object { $_ -ceq "release-assets.githubusercontent.com$last" }).Count -gt 0 } 120
-            Start-Sleep -Seconds 5
+            # The app must have had every byte, and then have said no itself: a broken download would look the same from outside.
+            if ($AsksForSetup) {
+                Wait-Until 'The app did not download the setup.' { Test-Sent $requests $setupName } 120
+                Wait-Until 'The app kept the setup.' { -not (Get-ChildItem -Path (Join-Path $data 'Updates\setup-*.exe') -ErrorAction SilentlyContinue) } 60
+            } else {
+                Wait-Until "The app did not say that the check failed: $(Get-Answer)" {
+                    (Test-Sent $requests 'appcast.xml') -and (Test-Sent $requests 'appcast.xml.signature') -and
+                        "$(Get-Saved 'lastFailedCheck')" -cne $failedBefore -and (Get-Answer) -like 'Could not check for updates*'
+                } 60
+            }
+            Start-Sleep -Seconds 3
             $names = @(Get-Event -SourceIdentifier $trace -ErrorAction SilentlyContinue | ForEach-Object { $_.SourceEventArgs.NewEvent.ProcessName })
             Assert-That ($names -contains $defines.AppExe) 'The process trace missed the update command.'
             Assert-That (-not ($names -match '^setup-[0-9a-f]{32}\.(exe|tmp)$')) "A setup started: $($names -join ', ')."
@@ -131,6 +149,9 @@ function Test-Update {
         (Get-AppProcess | Where-Object Id -ne $before) -and -not (Get-Process -Id $before -ErrorAction SilentlyContinue) -and (Test-Installed $Version)
     } 180
     Wait-Until 'The update setup did not exit.' { -not (Get-Process -Name 'setup-*' -ErrorAction SilentlyContinue) } 60
+    # The setup watches the new version for 30 seconds and brings the old one back when it ends.
+    Assert-That (Test-Installed $Version) "The setup went back to $old."
+    Assert-That (Get-AppProcess) 'The updated app is not running.'
     Assert-That (-not (Test-Guarded (Get-AppProcess | Select-Object -First 1).Id)) 'The updated app inherited RedirectionGuard from the setup.'
     Write-Host "Updated from $old to $Version."
 }
@@ -179,13 +200,14 @@ if ($Release) {
         $files = New-Files 'key'
         $other = Join-Path $Out 'other-key'
         dotnet $server key $other | Out-Null
+        Assert-That ($LASTEXITCODE -eq 0) 'No other key.'
         $cast = Join-Path $files 'appcast.xml'
-        $signed = dotnet $server sign $other (Join-Path $files $setupName)
+        $signed = Get-Signature $other (Join-Path $files $setupName)
         $text = [IO.File]::ReadAllText($cast)
         $changed = $text -replace 'edSignature="[^"]+"', "edSignature=`"$signed`""
         Assert-That ($changed -cne $text) 'The feed has no signature to replace.'
         [IO.File]::WriteAllText($cast, $changed)
-        [IO.File]::WriteAllText("$cast.signature", (dotnet $server sign $other $cast))
+        [IO.File]::WriteAllText("$cast.signature", (Get-Signature $other $cast))
         [IO.File]::Delete($other)
         Test-Refused 'key' $files $false
     }

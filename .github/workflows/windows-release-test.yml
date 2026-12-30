@@ -4,7 +4,7 @@ name: Windows release test
 # Before it is public: build, feed and signature. After it: without them, the test then asks github.com as a user does.
 # It publishes nothing and holds no secret: a signature is no secret, and it was made elsewhere.
 # finalize-app-release's win-release starts it.
-run-name: "${{ inputs.repo }} ${{ inputs.version }}${{ inputs.build && ' before it is public' || ' as it is public' }}"
+run-name: "${{ inputs.repo }} ${{ inputs.version }}${{ inputs.build && ' before it is public' || ' as it is public' }} ${{ inputs.mark }}"
 
 on:
   workflow_dispatch:
@@ -22,6 +22,9 @@ on:
       key:
         description: The public update key
         required: true
+        type: string
+      mark:
+        description: Any word that tells this run from others
         type: string
       build:
         description: "Not public yet: the run that built the setup"

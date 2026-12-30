@@ -372,6 +372,12 @@ public sealed class Updater : IDisposable
 
         var background = request == InstallRequest.Automatic;
         if (Withdrawn(background) || await MustWait(background, interrupt)) return;
+        // It can have waited for hours, and the version can be taken back meanwhile.
+        if (background && Since(store.Date(LastGood)) > TimeSpan.FromMinutes(10))
+        {
+            await Check(manual: false);
+            if (LastCheckFailed || downloaded is null) return;
+        }
 
         Set(UpdateStatus.Installing, background: background);
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(stop))

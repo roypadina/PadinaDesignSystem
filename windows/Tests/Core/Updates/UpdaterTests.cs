@@ -777,6 +777,29 @@ public sealed class UpdaterTests : IAsyncLifetime
         Assert.Contains("/BACKGROUND=1", Assert.Single(starts).ArgumentList);
     }
 
+    [Theory]
+    [InlineData("taken back")]
+    [InlineData("not to be reached")]
+    [InlineData("still there")]
+    public async Task AVersionThatWaitedForHoursIsCheckedOnceMoreBeforeItInstallsItself(string release)
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.InstallAutomatically = true;
+        await updater.CheckNow();
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+
+        if (release == "taken back") server.Withdraw();
+        if (release == "not to be reached") server.Publish(missingSignature: true);
+        clock.Forward(TimeSpan.FromHours(5));
+        idle = TimeSpan.FromMinutes(5);
+        await updater.Poll(clock.GetUtcNow());
+
+        Assert.Equal(release == "still there" ? 1 : 0, starts.Count);
+        if (release == "taken back") Assert.Empty(Directory.GetFiles(Downloads));
+    }
+
     [Fact]
     public async Task TurningOffAutomaticInstallCancelsWaiting()
     {

@@ -51,7 +51,7 @@ updater.Start();
 - `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. `Report.BusyWith` is a report that the user is still writing. "Install Now" is still there, with a warning.
 - `end` is the app's own Quit, when it does more than shut down.
 - `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
-- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once.
+- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once. A version that waited longer than ten minutes is looked up again first: it can have been taken back.
 - The app ends only when the setup has checked everything and says that it is ready. If the setup cannot start, the app stays.
 - The version must be plain numbers, `1.2.0`. The build stops at `1.2.0-beta`: such an app could never update again.
 

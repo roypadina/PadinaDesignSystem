@@ -50,6 +50,8 @@ internal static class GitHub
                     using var body = File.OpenRead(file);
                     await Headers("200 OK", body.Length);
                     await body.CopyToAsync(stream);
+                    await stream.FlushAsync();
+                    requests.WriteLine($"sent {Path.GetFileName(path)}");
                 }
                 else if (host != Assets && path.StartsWith(newest, StringComparison.Ordinal) && Directory.EnumerateFiles(folder).Any())
                     await Headers("302 Found", 0, $"https://github.com{release}{path[newest.Length..]}");
