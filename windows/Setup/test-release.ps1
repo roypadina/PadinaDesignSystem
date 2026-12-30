@@ -2,7 +2,7 @@
 # Proves one release of an app on a throwaway Windows, with the very files that users get and the real update key.
 # Before it is public: -Release is a folder with the setup, appcast.xml and appcast.xml.signature. github.com then leads to this PC.
 # When it is public: without -Release. The app and this script ask the real github.com.
-# It installs a lower version built from the same source with the same key and feed, and lets it update itself.
+# The version before it updates itself: the last public one, as users have it. For a first release, 0.0.1 built from the same source with the same key and feed.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$App,
@@ -20,7 +20,6 @@ $App = (Resolve-Path -LiteralPath $App).Path
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 $logs = Join-Path $Out 'logs'
 [void][IO.Directory]::CreateDirectory($logs)
-$old = '0.0.1'
 
 $defines = @{}
 foreach ($line in Get-Content -LiteralPath (Join-Path $App 'setup.iss')) {
@@ -156,15 +155,25 @@ function Test-Update {
     Write-Host "Updated from $old to $Version."
 }
 
+$public = Invoke-RestMethod "https://api.github.com/repos/$repoPath/releases?per_page=100" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } |
+    ForEach-Object { $_ } | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v\d+(\.\d+)+$' } |
+    ForEach-Object { [version]$_.tag_name.Substring(1) } | Where-Object { $_ -lt [version]$Version } | Sort-Object | Select-Object -Last 1
+$old = $public ? "$public" : '0.0.1'
+
 $steps = [ordered]@{
-    "Build $old with the real feed and key" = {
+    ($public ? "Download the public $old" : "Build $old with the real feed and key") = {
         Assert-That (-not (Test-Path -LiteralPath $install) -and -not (Test-Path -LiteralPath $data)) "$($defines.AppName) is already here."
+        # The release's setup has the relay built in: a test is no user.
+        if ($Relay) { Set-Hosts $Relay }
+        if ($public) {
+            [void][IO.Directory]::CreateDirectory((Join-Path $Out $old))
+            Invoke-WebRequest "https://github.com/$repoPath/releases/download/v$old/$setupName" -OutFile (Join-Path $Out "$old\$setupName")
+            return
+        }
         $source = Join-Path $Out 'publish'
         & (Join-Path $App 'publish.ps1') -Version $old -Out $source -Properties "-p:KitUpdateFeed=$feed", "-p:KitUpdateKey=$Key"
         if ($LASTEXITCODE) { throw 'Publish failed.' }
         & (Join-Path $App 'external/PadinaDesignSystem/windows/Setup/build-setup.ps1') -Script (Join-Path $App 'setup.iss') -Source $source -Out (Join-Path $Out $old)
-        # The release's setup has the relay built in: a test is no user.
-        if ($Relay) { Set-Hosts $Relay }
     }
 }
 if ($Release) {

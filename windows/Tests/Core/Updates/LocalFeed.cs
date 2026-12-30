@@ -71,7 +71,8 @@ internal sealed class LocalFeed : IAsyncDisposable
     {
         await stop.CancelAsync();
         try { await serving; }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        // Windows can report a cancelled accept as a socket error.
+        catch (Exception e) when (stop.IsCancellationRequested && e is OperationCanceledException or SocketException { SocketErrorCode: SocketError.OperationAborted }) { }
         finally
         {
             listener.Stop();  // only after the loop: it may be about to accept
