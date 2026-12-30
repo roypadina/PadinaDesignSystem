@@ -30,10 +30,26 @@ $id = [regex]::Match((Get-Content -Path (Join-Path $Entry '*.installer.yaml') -R
 $script:failures = 0
 
 function Get-App { Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe } }
+function Save-Screen([string]$Name) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+    [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+    $picture.Save((Join-Path $logs "$Name.png"), [Drawing.Imaging.ImageFormat]::Png)
+}
 function Invoke-Winget([string[]]$Arguments) {
     Write-Host "winget $($Arguments -join ' ')"
-    winget @Arguments --disable-interactivity | Where-Object { $_ -match '[a-z]{3}' } | Write-Host
-    $LASTEXITCODE
+    $text = Join-Path $Out 'winget.txt'
+    $process = Start-Process winget -ArgumentList ($Arguments + '--disable-interactivity') -NoNewWindow -PassThru -RedirectStandardOutput $text
+    [void]$process.Handle # Without this PowerShell loses the exit code.
+    $ended = $process.WaitForExit(180000)
+    Get-Content -LiteralPath $text | Where-Object { $_ -match '[a-z]{3}' } | Write-Host
+    if (-not $ended) {
+        Save-Screen 'winget-waits'
+        Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "Open window: $($_.ProcessName): $($_.MainWindowTitle)" }
+        throw 'winget did not end in 3 minutes.'
+    }
+    $process.ExitCode
 }
 function Get-Usage { (Get-Content -LiteralPath $kit -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -AsHashtable)?['usage.state'] }
 function Stop-App {
