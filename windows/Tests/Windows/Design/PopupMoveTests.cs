@@ -396,8 +396,9 @@ public sealed class PopupMoveTests
             PointAt(p);
             Held(() =>
             {
-                // The watcher samples the pointer outside the HWND with the button already up.
-                spot.SampleMouse(new(p.X - 155, before.Top - 55), held: false);
+                // The watcher samples the pointer outside the HWND with the button already up. Taking the capture reads the real pointer too.
+                Assert.True(SetCursorPos((int)p.X - 155, before.Top - 55));
+                spot.SampleMouse(new((int)p.X - 155, before.Top - 55), held: false);
                 Assert.True(spot.IsMoved);
                 Assert.False(spot.IsDragging);
                 Assert.NotEqual(before, Bounds(window));
@@ -568,16 +569,15 @@ public sealed class PopupMoveTests
         try
         {
             var active = Find("Ordinary delivery");
-            var home = Bounds(active);
             var title = Title(active, "Ordinary delivery");
             Drag(title, -170, -180);
             var quiet = Find("Quiet delivery");
-            var moved = Bounds(active);
+            var (home, moved) = (Bounds(quiet), Bounds(active));  // the corner is the quiet one's now
             var scale = VisualTreeHelper.GetDpi(active).DpiScaleX;
             Drag(title, home.Left - moved.Left - (int)Math.Ceiling(36 * scale), home.Top - moved.Top);
             Assert.True(spot.IsMoved);
             Assert.True(active.IsVisible);
-            Assert.False(quiet.IsVisible);
+            Assert.False(quiet.IsVisible, $"home {home}, moved {moved}, dropped {Bounds(active)}, quiet {Bounds(quiet)}, scale {scale}");
             ordinary.Close();
             Assert.Same(quiet, Find("Quiet delivery"));
         }
@@ -693,6 +693,7 @@ public sealed class PopupMoveTests
     [StructLayout(LayoutKind.Sequential)] private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public nint Extra; }
 
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out PixelRect rect);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, ref Input input, int size);
