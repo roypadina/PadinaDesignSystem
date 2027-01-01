@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Shapes;
 using PadinaDesign;
 using static PadinaDesign.PD;
 using System.Globalization;
@@ -29,6 +30,8 @@ internal static class Samples
             Note = "Allow once lasts until the talk ends.", Pill = new PDPill("Needs you", PDGlyph.Shield, PDRole.Turn, true), More = "+1 more waiting",
             Buttons = [new("Allow once", Nothing, PDButtonKind.Filled), new("Allow for…", Items: []), new("Always allow", Nothing), new("Deny", Nothing), new("Copy ID", Nothing, Glyph: PDGlyph.Copy, Keeps: true), new("Later", Nothing)],
         }), 400, 0, null),
+        ("popup-moved", MovedPopups, 860, 480, null),
+        ("popup-snooze", SnoozePopup, 420, 0, null),
         ("popup-waiting", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Waiting, "Starts at 14:30 · Draft an answer", null, new PDPopupButton("Start now", Nothing), new PDPopupButton("Cancel", Nothing)))), 420, 0, null),
         ("popup-running", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Running, "Sending your answer", PDGlyph.Send)) with { Look = PDPopupLook.Card }), 400, 0, null),
         ("popup-failed", () => PDPopup.MakeContent(Asked(new(PDPopupPhase.Failed, "Could not send your answer: the server did not reply"))), 420, 0, null),
@@ -83,6 +86,46 @@ internal static class Samples
         ("shell", () => Shell(false), 1000, 460, "Collections"),
         ("shell-narrow", () => Shell(true), 536, 460, "Collections"),
     ];
+
+    private static FrameworkElement SnoozePopup() => PDPopup.MakeContent(DockNotice(PDPopupLook.Island) with
+    {
+        Buttons = [new("Open", Nothing, PDButtonKind.Filled), PDSnooze.Button(_ => { })],
+    });
+
+    private static FrameworkElement MovedPopups()
+    {
+        var area = new Rect(0, 0, 860, 446);
+        var desktop = new Canvas().Color(Canvas.BackgroundProperty, PDColor.Track);
+        var taskbar = new Rectangle { Width = area.Width, Height = 34 }.Color(Shape.FillProperty, PDColor.Hero);
+        Canvas.SetTop(taskbar, area.Bottom);
+        desktop.Children.Add(taskbar);
+        var at = new Dictionary<PDPopup, (FrameworkElement View, Rect Bounds)>();
+        var work = new PDPixels(0, 0, (int)area.Width, (int)area.Height);
+        var moved = new PDPopupSpot(new PopupScreen("desktop", work with { Height = 480 }, work, 1), new(52, 75));
+        PDPopup.Offscreen = (area, (popup, view, bounds) => at[popup] = (view, bounds));
+        try
+        {
+            PDPopup.Show(DockNotice(PDPopupLook.Island), spot: moved);
+            PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), "A parcel arrived")
+            {
+                Look = PDPopupLook.Island, Text = "Pick it up at the front desk by Friday.",
+            });
+            foreach (var (view, bounds) in at.Values)
+            {
+                view.Width = bounds.Width;
+                view.Height = bounds.Height;
+                Canvas.SetLeft(view, bounds.Left);
+                Canvas.SetTop(view, bounds.Top);
+                desktop.Children.Add(view);
+            }
+        }
+        finally
+        {
+            foreach (var popup in at.Keys) popup.Close();
+            PDPopup.Offscreen = null;
+        }
+        return desktop;
+    }
 
     private static PDPopupContent Asked(PDPopupProgress? progress) => new(new PDSign(PDMark.Bubble, PDGlyph.Chat, 40), "Dana asked you a question")
     {

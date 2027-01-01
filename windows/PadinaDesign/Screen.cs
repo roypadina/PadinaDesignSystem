@@ -60,6 +60,8 @@ public static class PDScreen
         return new Rect(left / scale, top / scale, (right - left) / scale, (bottom - top) / scale);
     }
 
+    internal static double ScaleOf(nint monitor) => GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
+
     private const uint Primary = 1, Nearest = 2;
     [StructLayout(LayoutKind.Sequential)] private struct At { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct Edges { public int Left, Top, Right, Bottom; }

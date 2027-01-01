@@ -8,7 +8,7 @@ Made by `dotnet run --project windows/Gallery -- parts windows` from [Examples.c
 - **Signs**: [PDSign, PDIcon, PDPill](#pdsign-pdicon-pdpill), [PDRing, PDCount](#pdring-pdcount)
 - **Panel**: [PDHeader, PDSentence](#pdheader-pdsentence), [PDPanelList, PDRows, PDRow, PDDetails, PDFact](#pdpanellist-pdrows-pdrow-pddetails-pdfact), [PDStepBox, PDCode, PDSelectable](#pdstepbox-pdcode-pdselectable), [PDFold](#pdfold), [PDSearch, PDChips, PDChipItem](#pdsearch-pdchips-pdchipitem), [PDBanner, PDUndo](#pdbanner-pdundo), [PDEmpty](#pdempty)
 - **Main window**: [PDWindowBar](#pdwindowbar), [PDColumns, PDColumn, PDSidebar, PDSidebarGroup, PDSidebarItem](#pdcolumns-pdcolumn-pdsidebar-pdsidebargroup-pdsidebaritem)
-- **Notifications**: [PDPopup, PDPopupContent, PDPopupButton](#pdpopup-pdpopupcontent-pdpopupbutton), [PDPopupLook, PDPopupPlace](#pdpopuplook-pdpopupplace), [PDPopupProgress](#pdpopupprogress), [PDPopupGroup, PDPopupGroupRow](#pdpopupgroup-pdpopupgrouprow)
+- **Notifications**: [PDPopup, PDPopupContent, PDPopupButton](#pdpopup-pdpopupcontent-pdpopupbutton), [PDPopupLook, PDPopupPlace](#pdpopuplook-pdpopupplace), [PDPopupProgress](#pdpopupprogress), [PDPopupGroup, PDPopupGroupRow](#pdpopupgroup-pdpopupgrouprow), [PDPopupSpot, PDPixels](#pdpopupspot-pdpixels), [Move your own notification](#move-your-own-notification), [PDSnooze, PDSnoozes](#pdsnooze-pdsnoozes)
 - **Settings**: [PDSettings, PDPage, PDPane](#pdsettings-pdpage-pdpane), [PDGroup, PDToggle, PDPicker, PDStepper](#pdgroup-pdtoggle-pdpicker-pdstepper), [PDCaption, PD.Marked](#pdcaption-pdmarked), [PDField, PDSecret, PDShortcut](#pdfield-pdsecret-pdshortcut), [PDSegments, PDPair, PDLine](#pdsegments-pdpair-pdline), [PDBlock, PDNothing, PDSaveBar](#pdblock-pdnothing-pdsavebar), [PDSetupSheet](#pdsetupsheet)
 - **Fields**: [PDRadios, PDChecks](#pdradios-pdchecks), [PDNumber, PDDateTime, PDTime, PDDays](#pdnumber-pddatetime-pdtime-pddays), [PDEditor](#pdeditor)
 - **Lists and data**: [PDList, PDListItem](#pdlist-pdlistitem), [PDTable, PDTableColumn](#pdtable-pdtablecolumn), [PDUsageBar, PDCopyRow](#pdusagebar-pdcopyrow)
@@ -303,6 +303,42 @@ PDPopupGroup.MakeContent("Dock updates", [
 ```
 
 <img src="pictures/parts/pdpopupgroup.png" width="452" alt="PDPopupGroup, PDPopupGroupRow">
+
+### PDPopupSpot, PDPixels
+
+Drag a notification by its card. Drop it near its usual corner or top edge to put it back. Keep its spot when a single notification becomes a group. Set `Yields` on a notice that should wait for room when other notifications arrive.
+
+```csharp
+var spot = new PDPopupSpot();
+var popup = PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope arrived"), spot: spot);
+popup.Close();
+PDPopupGroup.Show("Deliveries", [new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope", "In the shed.")], spot: spot);
+```
+
+### Move your own notification
+
+Attach before its first placement. Use `Room` to measure on the moved screen, and pass the scale used to compute the normal pixel frame. Apply the returned frame without activation, again if WPF repositions it on a DPI change. Hold the hide timer while dragging. Detach before replacing the window. With a clear margin, give its size in units so the drawn card keeps its place.
+
+```csharp
+var spot = new PDPopupSpot();
+var window = new Window();
+spot.Attach(window, dragging: held => Save(held), inset: new Thickness(12, 8, 12, 80),
+    menuOpen: () => false, blocksDrag: part => part is System.Windows.Controls.Primitives.TextBoxBase);
+PDPixels frame = spot.Place(new PDPixels(480, 60, 420, 240), normalScale: 1.5);
+Save(frame);
+```
+
+### PDSnooze, PDSnoozes
+
+A clock button with three choices. The app shows the same notification again, using the same id. Snoozes are kept in memory while the app runs, and time the PC spends asleep counts.
+
+```csharp
+var snoozes = new PDSnoozes();
+PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope arrived")
+{
+    Buttons = [PDSnooze.Button(time => snoozes.Later("rope", time, Open))],
+});
+```
 
 ## Settings
 

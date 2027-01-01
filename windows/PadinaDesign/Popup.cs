@@ -24,7 +24,7 @@ public enum PDPopupCloseReason
 }
 
 /// <summary>A button of a notification. <c>Items</c>: it opens a menu instead ("Allow for…"). <c>Keeps</c>: the notification stays ("Copy ID").</summary>
-public sealed record PDPopupButton(string Text, Action? Run = null, PDButtonKind Kind = PDButtonKind.Quiet, string? Glyph = null, IReadOnlyList<PDMenuEntry?>? Items = null, bool Keeps = false);
+public sealed record PDPopupButton(string Text, Action? Run = null, PDButtonKind Kind = PDButtonKind.Quiet, string? Glyph = null, IReadOnlyList<PDMenuEntry?>? Items = null, bool Keeps = false, string? Tip = null);
 
 public enum PDPopupPhase { Waiting, Running, Failed }
 
@@ -36,6 +36,8 @@ public sealed record PDPopupContent(PDSign Sign, string Title)
 {
     public PDPopupLook Look { get; init; } = PDPopupLook.Card;
     public PDPopupPlace Place { get; init; }
+    /// <summary>Uses spare room after the other notifications and waits when it is full.</summary>
+    public bool Yields { get; init; }
     /// <summary>The state colour, for example Turn for a warning or Fix for a critical alert.</summary>
     public PDRole? Role { get; init; }
     /// <summary>An app's own content under the title in Card.</summary>
@@ -72,11 +74,13 @@ public sealed partial class PDPopup
 {
     private const double CardWidth = 400, Edge = 12, Gap = 10;
     internal const double NoticeWidth = 420;
-    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), Motion = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2), Motion = TimeSpan.FromMilliseconds(250), WaitLimit = TimeSpan.FromSeconds(10);
     private static readonly List<PDPopup> Popups = [];
     private static DispatcherTimer? _check;
-    private static PDPopup? _preview;
+    private static PDPopup? _preview, _nextPreview;
+    private static bool _replacePreview;
     private static bool _held;
+    private static bool DragInProgress => _preview?._spot.IsDragging == true || Popups.Any(popup => popup._spot.IsDragging);
     private static DispatcherOperation? _layout;
 
     private FrameworkElement _content = null!;
@@ -87,35 +91,47 @@ public sealed partial class PDPopup
     private Action<bool, bool>? _expand;
     private readonly bool _card;
     private readonly PDPopupPlace _place;
+    private readonly PDPopupSpot _spot;
     private readonly DispatcherTimer _leaving = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly List<Action> _waiting = [];
     private DispatcherTimer? _patience;
     private nint _behind;
     private readonly PDPopupGroup.GroupView? _group;
-    private Action? _releasePreview;
+    private Action? _preparePreview, _releasePreview, _cancelPress;
     private Window? _window;
-    private TimeSpan _remaining;
-    private long _started;
-    private bool _shown, _hovered, _menuOpen, _pinned;
+    private Size? _columnSize;
+    private TimeSpan _remaining, _waitLeft;
+    private long _started, _waitStarted;
+    private bool _shown, _hovered, _menuOpen, _pinned, _pixelPositioned;
 
     internal bool Finished { get; private set; }
-    internal bool PointerOver => _hovered;
-    private bool Holding => _shown && (_hovered || _menuOpen);
+    internal bool PointerOver => _hovered || _spot.IsDragging;
+    private bool Holding => _shown && (_hovered || _menuOpen || _spot.IsDragging);
     private bool CanRun => _shown && !Finished && !_held && !_pinned;
 
     internal static (Rect WorkArea, Action<PDPopup, FrameworkElement, Rect> Place)? Offscreen { get; set; }
     /// <summary>Where the open panel stands; null without one.</summary>
     internal static Rect? Covered { get; set; }
+    internal static PDPixels? CoveredPixels { get; set; }
     internal TimeSpan? TimerInterval => _timer is { IsEnabled: true } timer ? timer.Interval : null;
 
-    private PDPopup(PDPopupContent? content, int seconds, Action<PDPopupCloseReason>? closed, PDPopupGroup.GroupView? group = null, PDPopupPlace place = default)
+    private PDPopup(PDPopupContent? content, int seconds, Action<PDPopupCloseReason>? closed, PDPopupGroup.GroupView? group = null, PDPopupPlace place = default, PDPopupSpot? spot = null, bool deferContent = false)
     {
         _place = content?.Place ?? place;
+        _spot = spot ?? new PDPopupSpot();
         _leaving.Tick += (_, _) => { _leaving.Stop(); Hover(false); };
         (_closed, _remaining) = (closed, TimeSpan.FromSeconds(seconds));
         _group = group;
         _card = content?.Look == PDPopupLook.Card;
-        if (content is not null) Say(content);
+        if (content is not null)
+        {
+            if (deferContent) _preparePreview = () =>
+            {
+                Say(content);
+                _releasePreview = () => ReleaseElements(content);
+            };
+            else Say(content);
+        }
         else (_content, _announcement) = (group!, group!.Heading);
         if (seconds == 0) return;
         _timer = new DispatcherTimer(DispatcherPriority.Background);
@@ -129,12 +145,12 @@ public sealed partial class PDPopup
     }
 
     /// <summary>Shows or queues a notification. Call on the app's UI thread. Zero seconds keeps it open until closed or answered.</summary>
-    public static PDPopup Show(PDPopupContent content, int seconds = 0, Action<PDPopupCloseReason>? closed = null)
+    public static PDPopup Show(PDPopupContent content, int seconds = 0, Action<PDPopupCloseReason>? closed = null, PDPopupSpot? spot = null)
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
-        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
-        var popup = new PDPopup(content, seconds, closed);
+        RequestPreview(null);
+        var popup = new PDPopup(content, seconds, closed, spot: spot);
         Enqueue(popup);
         return popup;
     }
@@ -142,10 +158,12 @@ public sealed partial class PDPopup
     private void Say(PDPopupContent content)
     {
         _said = content;
+        _cancelPress = null;
         (_content, _announcement, _expand) = MakeView(content, false, Dismiss,
             action => Finish(PDPopupCloseReason.Answered, action), MenuOpen, Pin);
         if (content.Buttons.Count > 0 || content.Progress is not null || content.Look == PDPopupLook.Own) return;
         var pressed = false;
+        _cancelPress = () => pressed = false;
         _content.Cursor = Cursors.Hand;
         _content.MouseLeftButtonDown += (_, _) => pressed = true;
         _content.MouseLeave += (_, _) => pressed = false;
@@ -165,7 +183,7 @@ public sealed partial class PDPopup
     /// <param name="seconds">It stays at least this long from now, when it has a time at all.</param>
     public void Update(PDPopupContent content, int seconds = 0, bool now = false)
     {
-        if (now) Change();
+        if (now && !_spot.IsDragging) Change();
         else WhenFree(Change);
 
         void Change()
@@ -174,30 +192,47 @@ public sealed partial class PDPopup
             ReleaseElements(_said);
             Say(content with { Look = _said.Look });
             if (_window is { } window) window.Content = _content;
-            _expand?.Invoke(_hovered || _pinned || _menuOpen, _pinned);
+            _expand?.Invoke(_hovered || _pinned || _menuOpen || _spot.IsDragging, _pinned);
             Extend(seconds);
             ScheduleReflow();
             if (_shown) UIElementAutomationPeer.CreatePeerForElement(_announcement)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
     }
 
-    /// <summary>Runs a change now, or once the pointer has left the notification: after ten seconds in any case.</summary>
+    /// <summary>Runs a change now or once the pointer has left the notification. The ten-second wait pauses during a drag.</summary>
     public void WhenFree(Action change)
     {
         Application.Current.Dispatcher.VerifyAccess();
         if (Finished || !Holding) { change(); return; }
+        if (_waiting.Count == 0) _waitLeft = WaitLimit;
         _waiting.Add(change);
         if (_patience is null)
         {
-            _patience = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(10) };
+            _patience = new DispatcherTimer(DispatcherPriority.Background);
             _patience.Tick += (_, _) => RunWaiting();
         }
-        _patience.Start();
+        if (!_spot.IsDragging) ResumeWaiting();
+    }
+
+    private void ResumeWaiting()
+    {
+        if (_waiting.Count == 0 || _patience is not { IsEnabled: false } timer) return;
+        timer.Interval = _waitLeft < TimeSpan.Zero ? TimeSpan.Zero : _waitLeft;
+        _waitStarted = Stopwatch.GetTimestamp();
+        timer.Start();
+    }
+
+    private void SuspendWaiting()
+    {
+        if (_patience is not { IsEnabled: true } timer) return;
+        timer.Stop();
+        _waitLeft -= Stopwatch.GetElapsedTime(_waitStarted);
     }
 
     private void RunWaiting()
     {
         _patience?.Stop();
+        if (_spot.IsDragging && !Finished) return;
         Action[] changes = [.. _waiting];
         _waiting.Clear();
         foreach (var change in changes) change();
@@ -208,19 +243,37 @@ public sealed partial class PDPopup
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
-        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
-        var popup = new PDPopup(content, seconds, null) { _releasePreview = () => ReleaseElements(content) };
-        _preview = popup;
+        var popup = new PDPopup(content, seconds, null, deferContent: true);
+        RequestPreview(popup);
         StartLayout();
         return popup;
     }
 
-    internal static PDPopup ShowGroup(PDPopupGroup.GroupView group, int seconds, Action<PDPopupCloseReason>? closed, PDPopupPlace place)
+    private static void RequestPreview(PDPopup? popup)
+    {
+        if (_nextPreview is { } pending) pending.Finish(PDPopupCloseReason.AppClosed, animate: false);
+        (_nextPreview, _replacePreview) = (popup, true);
+        if (!DragInProgress) SwapPreview();
+    }
+
+    private static void SwapPreview()
+    {
+        if (!_replacePreview) return;
+        var next = _nextPreview;
+        (_nextPreview, _replacePreview) = (null, false);
+        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
+        _preview = next;
+        if (next is null) return;
+        next._preparePreview?.Invoke();
+        next._preparePreview = null;
+    }
+
+    internal static PDPopup ShowGroup(PDPopupGroup.GroupView group, int seconds, Action<PDPopupCloseReason>? closed, PDPopupPlace place, PDPopupSpot? spot)
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
-        _preview?.Finish(PDPopupCloseReason.AppClosed, animate: false);
-        var popup = new PDPopup(null, seconds, closed, group, place);
+        RequestPreview(null);
+        var popup = new PDPopup(null, seconds, closed, group, place, spot);
         Enqueue(popup);
         return popup;
     }
@@ -245,7 +298,7 @@ public sealed partial class PDPopup
     /// <summary>Closes a visible or queued notification on the app's UI thread.</summary>
     public void Close()
     {
-        _content.Dispatcher.VerifyAccess();
+        Application.Current.Dispatcher.VerifyAccess();
         Finish(PDPopupCloseReason.AppClosed);
     }
 
@@ -268,12 +321,17 @@ public sealed partial class PDPopup
     private static void Reflow()
     {
         if (Application.Current is not { } app || app.Dispatcher.HasShutdownStarted) return;
+        if (!DragInProgress) SwapPreview();
         bool? accepts = null;
         var showPreview = _preview is not null;  // a click asked for it: also while Windows holds notifications back
         IReadOnlyList<PDPopup> all = showPreview ? [_preview!] : Popups;
         if (all.Count == 0) return;
-        var stack = all.Where(popup => popup._place == PDPopupPlace.Corner).ToArray();
         var room = Offscreen?.WorkArea ?? PDScreen.Room();
+        var column = all.OrderBy(popup => popup._said?.Yields == true).Where(popup => !Move(popup)).ToArray();
+        var stack = column.Where(popup => popup._place == PDPopupPlace.Corner).ToArray();
+        var upper = column.Where(popup => popup._place != PDPopupPlace.Corner).ToArray();
+        var ordinary = Array.FindIndex(stack, popup => popup._said?.Yields == true);
+        if (ordinary < 0) ordinary = stack.Length;
         var bottom = room.Bottom - Edge;
         var sizes = new List<Size>();
         double used = 0;
@@ -281,53 +339,84 @@ public sealed partial class PDPopup
         if (Covered is { } panel && panel.IntersectsWith(room))
         {
             // Above the open panel. No room there for even one: in front of it.
-            Fill(panel.Top - Gap);
+            Fill(panel.Top - Gap, ordinary, room.Top + Edge);
             over = sizes.Count == 0;
         }
-        if (sizes.Count == 0) Fill(room.Bottom - Edge);
+        if (sizes.Count == 0) Fill(room.Bottom - Edge, ordinary, room.Top + Edge);
 
-        void Fill(double to)
+        void Fill(double to, int limit, double from)
         {
             bottom = to;
-            foreach (var popup in stack)
+            for (var i = sizes.Count; i < limit; i++)
             {
                 var gap = sizes.Count == 0 ? 0 : Gap;
-                if (Fit(popup, to - room.Top - Edge - used - gap) is not { } size) break;
+                if (Fit(stack[i], room.Width - 2 * Edge, to - from - used - gap) is not { } size) break;
                 used += gap + size.Height;
                 sizes.Add(size);
             }
         }
 
-        Size? Fit(PDPopup popup, double space)
+        bool Move(PDPopup popup)
         {
-            var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, room.Width - 2 * Edge));
+            if (popup._spot.IsDragging)
+            {
+                popup.OverPanel();
+                return popup._columnSize is null;
+            }
+            if (popup._spot.Screen is not { } screen ||
+                Fit(popup, screen.Work.Width / screen.Scale, screen.Work.Height / screen.Scale) is not { } size ||
+                popup._spot.Frame(screen, size.Width, size.Height) is not { } frame) return false;
+            popup.PlaceMoved(frame, size, room);
+            return true;
+        }
+
+        Size? Fit(PDPopup popup, double wide, double space)
+        {
+            if (popup._spot.IsDragging) return popup._columnSize is { } held && held.Height <= space ? held : null;
+            var width = Math.Max(0, Math.Min(popup._card ? CardWidth : NoticeWidth, wide));
             if (width == 0 || space <= 0 || !popup._shown && !showPreview && !(accepts ??= Offscreen is not null || AcceptsNotifications())) return null;
             popup._group?.Fit(width, space);
             var own = popup._said?.Look == PDPopupLook.Own;
-            popup._content.Measure(new Size(own ? room.Width - 2 * Edge : width, double.PositiveInfinity));
+            popup._content.Measure(new Size(own ? wide : width, double.PositiveInfinity));
             var height = Math.Ceiling(popup._content.DesiredSize.Height);
             return height > space ? null : new Size(own ? Math.Ceiling(popup._content.DesiredSize.Width) : width, height);
         }
 
-        // From the top of the screen downwards.
+        // Give the ordinary notices their room on both edges before trying the yielding ones.
         var high = new List<(PDPopup Popup, Rect At)>();
         var y = room.Top + Edge;
-        foreach (var popup in all.Where(popup => popup._place != PDPopupPlace.Corner))
+        var topOrdinary = Array.FindIndex(upper, popup => popup._said?.Yields == true);
+        if (topOrdinary < 0) topOrdinary = upper.Length;
+        FillTop(topOrdinary, room.Bottom - Edge);
+        if (sizes.Count == ordinary && ordinary < stack.Length)
         {
-            if (high.Count == 0 && popup._place == PDPopupPlace.TopEdge) y = room.Top;
-            if (Fit(popup, room.Bottom - Edge - y) is not { } size) break;
-            high.Add((popup, new Rect(new Point(room.Left + Math.Round((room.Width - size.Width) / 2), y), size)));
-            y += size.Height + Gap;
+            var from = Math.Max(room.Top + Edge, y);
+            if (ordinary == 0 && Covered is { } open && open.IntersectsWith(room)) Fill(open.Top - Gap, stack.Length, from);
+            if (ordinary != 0 || sizes.Count == 0) Fill(ordinary == 0 ? room.Bottom - Edge : bottom, stack.Length, from);
+        }
+        if (high.Count == topOrdinary && topOrdinary < upper.Length)
+            FillTop(upper.Length, sizes.Count == 0 ? room.Bottom - Edge : bottom - used - Gap);
+
+        void FillTop(int limit, double to)
+        {
+            for (var i = high.Count; i < limit; i++)
+            {
+                var popup = upper[i];
+                if (high.Count == 0 && popup._place == PDPopupPlace.TopEdge) y = room.Top;
+                if (Fit(popup, room.Width - 2 * Edge, to - y) is not { } size) break;
+                high.Add((popup, new Rect(new Point(room.Left + Math.Round((room.Width - size.Width) / 2), y), size)));
+                y += size.Height + Gap;
+            }
         }
 
         // Keep arrival order when space runs out, and give a hidden popup its remaining time when it returns.
-        if (showPreview && sizes.Count + high.Count > 0)
+        if (showPreview && (column.Length < all.Count || sizes.Count + high.Count > 0))
             foreach (var popup in Popups) popup.Hide();
         for (var i = sizes.Count; i < stack.Length; i++) stack[i].Hide();
-        foreach (var popup in all.Where(popup => popup._place != PDPopupPlace.Corner).Skip(high.Count)) popup.Hide();
+        foreach (var popup in upper.Skip(high.Count)) popup.Hide();
         foreach (var (popup, at) in high)
         {
-            popup.Place(at.Left, at.Top, at.Width, at.Height);
+            popup.Place(at, room);
             if (Covered is { } open && open.IntersectsWith(at) && popup._window is { IsVisible: true } window) Native.Over(window);
         }
 
@@ -335,35 +424,84 @@ public sealed partial class PDPopup
         for (var i = 0; i < sizes.Count; i++)
         {
             var size = sizes[i];
-            stack[i].Place(room.Right - Edge - size.Width, top, size.Width, size.Height);
+            stack[i].Place(new Rect(room.Right - Edge - size.Width, top, size.Width, size.Height), room);
             if (over && stack[i]._window is { IsVisible: true } window) Native.Over(window);
             top += size.Height + Gap;
         }
         UpdateTimers();
     }
 
-    private void Place(double left, double top, double width, double height)
+    private PDPixels Home(Rect room, Size size, double scale)
     {
+        var (left, top) = _place == PDPopupPlace.Corner
+            ? (room.Right - Edge - size.Width, room.Bottom - Edge - size.Height)
+            : (room.Left + Math.Round((room.Width - size.Width) / 2), _place == PDPopupPlace.TopEdge ? room.Top : room.Top + Edge);
+        return PopupGeometry.Pixels(left, top, size.Width, size.Height, scale);
+    }
+
+    private void PlaceMoved(PDPixels frame, Size size, Rect room)
+    {
+        _columnSize = null;
         if (Offscreen is { } offscreen)
         {
             _shown = true;
-            offscreen.Place(this, _content, new Rect(left, top, width, height));
+            offscreen.Place(this, _content, new Rect(frame.X, frame.Y, frame.Width, frame.Height));
             return;
         }
         var window = _window ??= MakeWindow();
-        (window.Left, window.Top, window.Width, window.Height) = (left, top, width, height);
+        _spot.SetHome(Home(room, size, PDPopupSpot.PrimaryScale));
+        PlacePixels(window, frame);
+        OverPanel();
+    }
+
+    private void OverPanel()
+    {
+        if (CoveredPixels is { } panel && _window is { IsVisible: true } window && PDPopupSpot.Bounds(window) is { } frame &&
+            frame.X < panel.Right && panel.X < frame.Right && frame.Y < panel.Bottom && panel.Y < frame.Bottom)
+            Native.Over(window);
+    }
+
+    private void PlacePixels(Window window, PDPixels frame)
+    {
+        _pixelPositioned = true;
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+        PDPopupSpot.MoveWindow(handle, frame);
         if (window.IsVisible) return;
-        _shown = true;
+        ShowWindow(window);
+        PDPopupSpot.MoveWindow(handle, frame);
+        Announce(window);
+    }
+
+    private void Place(Rect at, Rect room)
+    {
+        if (_spot.IsDragging) return;
+        _columnSize = at.Size;
+        if (Offscreen is { } offscreen)
+        {
+            _shown = true;
+            offscreen.Place(this, _content, at);
+            return;
+        }
+        var window = _window ??= MakeWindow();
+        var scale = PDPopupSpot.PrimaryScale;
+        _spot.SetHome(Home(room, at.Size, scale));
+        if (_pixelPositioned)
+        {
+            PlacePixels(window, PopupGeometry.Pixels(at.X, at.Y, at.Width, at.Height, scale));
+            return;
+        }
+        (window.Left, window.Top, window.Width, window.Height) = (at.X, at.Y, at.Width, at.Height);
+        if (window.IsVisible) return;
         // From the side it stands at: the right edge, or down from the top.
         var (side, from, to) = _place switch
         {
-            PDPopupPlace.Corner => (Window.LeftProperty, left + width + Edge, left),
-            PDPopupPlace.TopEdge => (Window.TopProperty, top - height, top),
-            _ => (Window.TopProperty, top - 14, top),
+            PDPopupPlace.Corner => (Window.LeftProperty, at.Right + Edge, at.Left),
+            PDPopupPlace.TopEdge => (Window.TopProperty, at.Top - at.Height, at.Top),
+            _ => (Window.TopProperty, at.Top - 14, at.Top),
         };
-        var slide = PDLook.Motion;
+        var slide = PDLook.Motion && !_spot.IsMoved;
         if (slide) window.SetValue(side, from);
-        window.Show();
+        ShowWindow(window);
         if (slide)
         {
             var enter = new DoubleAnimation(from, to, Motion) { DecelerationRatio = 1 };
@@ -376,20 +514,26 @@ public sealed partial class PDPopup
             window.SetValue(side, to);
             if (_place != PDPopupPlace.Corner) _content.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, Motion) { FillBehavior = FillBehavior.Stop });
         }
-        window.Dispatcher.InvokeAsync(() =>
-        {
-            if (_shown)
-                UIElementAutomationPeer.CreatePeerForElement(_announcement)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        }, DispatcherPriority.Loaded);
+        Announce(window);
     }
+
+    private void ShowWindow(Window window)
+    {
+        _shown = true;
+        window.Show();
+    }
+
+    private void Announce(Window window) => window.Dispatcher.InvokeAsync(() =>
+    {
+        if (_shown) UIElementAutomationPeer.CreatePeerForElement(_announcement)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }, DispatcherPriority.Loaded);
 
     private void Hide()
     {
-        if (!_shown) return;
+        if (!_shown || _spot.IsDragging) return;
         (_shown, _hovered, _menuOpen) = (false, false, false);
         _window?.Hide();
-        _window?.BeginAnimation(Window.LeftProperty, null);
-        _window?.BeginAnimation(Window.TopProperty, null);
+        if (_window is { } window) StopSlide(window);
         _leaving.Stop();
         _expand?.Invoke(_pinned, _pinned);
         Pause();
@@ -419,6 +563,10 @@ public sealed partial class PDPopup
                 PDLook.Changed += Paint;
             }
         };
+        _spot.Attach(window, Dragging, menuOpen: () => _menuOpen);
+        _spot.Home = _place == PDPopupPlace.Corner ? PopupHome.Corner : PopupHome.Top;
+        window.DpiChanged += (_, _) => { if (_pixelPositioned || _spot.IsDragging) ScheduleReflow(); };
+        window.LocationChanged += (_, _) => { if (_spot.IsDragging) OverPanel(); };
         window.MouseEnter += (_, _) => { _leaving.Stop(); Hover(true); };
         window.MouseLeave += (_, _) => _leaving.Start();  // not at once: a pass over the edge would make it flicker
         window.PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
@@ -430,6 +578,33 @@ public sealed partial class PDPopup
             Finish(PDPopupCloseReason.AppClosed);
         };
         return window;
+    }
+
+    private void Dragging(bool dragging)
+    {
+        if (Finished || _window is not { } window) return;
+        if (dragging)
+        {
+            _pixelPositioned = true;
+            _cancelPress?.Invoke();
+            StopSlide(window);
+            SuspendWaiting();
+        }
+        UpdateTimers();
+        UpdateCapsule();
+        ScheduleReflow();
+        if (!dragging)
+        {
+            if (!Holding) RunWaiting();
+            else ResumeWaiting();
+        }
+    }
+
+    private void StopSlide(Window window)
+    {
+        window.BeginAnimation(Window.LeftProperty, null);
+        window.BeginAnimation(Window.TopProperty, null);
+        _content.BeginAnimation(UIElement.OpacityProperty, null);
     }
 
     internal void Hover(bool inside)
@@ -531,14 +706,16 @@ public sealed partial class PDPopup
         _leaving.Stop();
         Pause();
         if (_preview == this) _preview = null;
+        else if (_nextPreview == this) (_nextPreview, _replacePreview) = (null, false);
         else Popups.Remove(this);
         _shown = false;
+        if (_window is { } window) _spot.Detach(window);
         try { answer?.Invoke(); }
         finally
         {
             CloseWindow(animate && _releasePreview is null);  // the next preview may use the same sign
             UpdateTimers();
-            if (Popups.Count == 0 && _preview is null) _check?.Stop();
+            if (Popups.Count == 0 && _preview is null && !_replacePreview) _check?.Stop();
             else ScheduleReflow();
             _closed?.Invoke(reason);
             RunWaiting();

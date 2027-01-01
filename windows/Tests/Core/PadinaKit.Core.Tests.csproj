@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <Using Include="Xunit" />
+    <Compile Include="..\..\PadinaDesign\PopupGeometry.cs" Link="Design\PopupGeometry.cs" />
     <ProjectReference Include="..\..\PadinaKit.Core\PadinaKit.Core.csproj" />
   </ItemGroup>
   <!-- As an app does it: KitAppTests reads these values back. -->

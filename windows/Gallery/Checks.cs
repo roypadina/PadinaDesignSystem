@@ -113,6 +113,7 @@ internal static class Checks
         Wait();
         Is("Home shows the whole header", 0.0, list.Offset);
         Popups(Is);
+        Snoozes(Is);
         var low = new Border { Width = 40, Height = 24 };
         var next = new Border { Width = 40, Height = 24 };
         var flow = new PDFlow(8, new Border { Width = 40, Height = 32 }, low, next);
@@ -257,12 +258,72 @@ internal static class Checks
             work.WhenFree(() => runs++);
             work.Close();
             isEqual("a change that waited is not lost when it closes", 1, runs);
+
+            placed.Clear();
+            var desk = new PDPixels(0, 0, 1024, 768);
+            var spot = new PDPopupSpot(new PopupScreen("desktop", desk, desk, 1), new(42, 35));
+            var moved = PDPopup.Show(Notice(), spot: spot);
+            var next = PDPopup.Show(Notice());
+            isEqual("the extra notice takes the empty corner", low, placed[next].Bounds);
+            isEqual("the moved notice stays at its own place", new Point(42, 35), placed[moved].Bounds.TopLeft);
+            moved.Close();
+            next.Close();
+
+            // Only one copy fits when the work area is this short.
+            placed.Clear();
+            PDPopup.Offscreen = (new Rect(0, 0, 1024, low.Height + 29), PDPopup.Offscreen!.Value.Place);
+            var yields = PDPopup.Show(Notice() with { Yields = true }, 30);
+            var ordinary = PDPopup.Show(Notice());
+            isEqual("a later ordinary notice parks the yielding one", null, yields.TimerInterval);
+            isEqual("the ordinary notice takes the corner", low.Height + 17, placed[ordinary].Bounds.Bottom);
+            ordinary.Close();
+            Wait();
+            isEqual("the yielding notice comes back when room opens", true, yields.TimerInterval is not null);
         }
         finally
         {
             foreach (var popup in placed.Keys) popup.Close();
             (PDPopup.Offscreen, PDPopup.Covered) = (null, null);
         }
+    }
+
+    private sealed class SnoozeClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static void Snoozes(Action<string, object?, object?> isEqual)
+    {
+        var clock = new SnoozeClock();
+        var snoozes = new PDSnoozes(clock);
+        var woke = new List<string>();
+        snoozes.Later("door", TimeSpan.FromMinutes(15), () => woke.Add("old"));
+        snoozes.Later("door", TimeSpan.FromHours(1), () => woke.Add("door"));
+        snoozes.Later("bell", TimeSpan.FromMinutes(15), () => woke.Add("bell"));
+        snoozes.Cancel("bell");
+        clock.Now += TimeSpan.FromMinutes(15);
+        snoozes.Check();
+        isEqual("only the replacement deadline counts", 0, woke.Count);
+        isEqual("the door is still snoozed", true, snoozes.Contains("door"));
+        clock.Now += TimeSpan.FromHours(2);
+        snoozes.Check();
+        isEqual("time asleep counts", "door", string.Join(",", woke));
+        isEqual("the id is free after waking", false, snoozes.Contains("door"));
+
+        snoozes.Later("rope", TimeSpan.Zero, snoozes.CancelAll);
+        snoozes.Later("boat", TimeSpan.Zero, () => woke.Add("boat"));
+        snoozes.Check();
+        isEqual("cancel all during a wake cancels the other wakes", "door", string.Join(",", woke));
+        isEqual("the boat is no longer snoozed", false, snoozes.Contains("boat"));
+
+        var chosen = new List<double>();
+        var button = PDSnooze.Button(time => chosen.Add(time.TotalMinutes), more: [null, new("Open dock", () => { })]);
+        isEqual("there are three choices and the app can add more", "15 minutes,1 hour,4 hours,,Open dock",
+            string.Join(",", button.Items!.Select(item => item?.Title)));
+        foreach (var item in PDSnooze.Menu(time => chosen.Add(time.TotalMinutes))) item.Run!();
+        isEqual("the three choices send their delays", "15,60,240", string.Join(",", chosen));
+        isEqual("the Snooze tooltip explains what the button does", "Show this pop-up again later", button.Tip);
     }
 
     /// <summary>The arrow keys walk through every page: a page that opens fills the sidebar again and must not lose them.</summary>

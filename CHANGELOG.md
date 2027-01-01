@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Windows: `windows/PadinaKit`, the parts that Windows apps share besides the look. Signed updates that wait while the app works, a setup that brings the old version back when the new one does not start, a guide with What's New, bug reports, anonymous usage data with a switch, and the base under them. How to use it: [windows/KIT.md](windows/KIT.md). A sample app is in `windows/KitSample`. Nothing changes for Mac apps.
 - Windows: the usage data switch with one short line for Welcome windows (`UsageSettings.WelcomeGroup`), and `UsageData.AwaitingWelcome`: nothing is sent while it is set.
+- Windows: drag a notification to another place or screen, and drop it near its usual place to put it back. A notification can wait for room behind the others, and apps can offer Snooze for 15 minutes, 1 hour or 4 hours.
 
 ### Fixed
 - Windows: the app's icon has smooth edges in notifications and in the panel's ring.

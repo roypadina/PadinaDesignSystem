@@ -170,6 +170,31 @@ internal static class Examples
                 new(new PDSign(PDRole.Turn, PDGlyph.Warning, 26), "East dock", "Water is 85 cm high.", StartsOpen: true),
                 new(new PDSign(PDRole.Ready, PDGlyph.Check, 26), "Pier lights", "Ready for inspection.")]));
 
+        Code("PDPopupSpot, PDPixels", "Drag a notification by its card. Drop it near its usual corner or top edge to put it back. Keep its spot when a single notification becomes a group. Set `Yields` on a notice that should wait for room when other notifications arrive.", () =>
+        {
+            var spot = new PDPopupSpot();
+            var popup = PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope arrived"), spot: spot);
+            popup.Close();
+            PDPopupGroup.Show("Deliveries", [new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope", "In the shed.")], spot: spot);
+        });
+        Code("Move your own notification", "Attach before its first placement. Use `Room` to measure on the moved screen, and pass the scale used to compute the normal pixel frame. Apply the returned frame without activation, again if WPF repositions it on a DPI change. Hold the hide timer while dragging. Detach before replacing the window. With a clear margin, give its size in units so the drawn card keeps its place.", () =>
+        {
+            var spot = new PDPopupSpot();
+            var window = new Window();
+            spot.Attach(window, dragging: held => Save(held), inset: new Thickness(12, 8, 12, 80),
+                menuOpen: () => false, blocksDrag: part => part is System.Windows.Controls.Primitives.TextBoxBase);
+            PDPixels frame = spot.Place(new PDPixels(480, 60, 420, 240), normalScale: 1.5);
+            Save(frame);
+        });
+        Code("PDSnooze, PDSnoozes", "A clock button with three choices. The app shows the same notification again, using the same id. Snoozes are kept in memory while the app runs, and time the PC spends asleep counts.", () =>
+        {
+            var snoozes = new PDSnoozes();
+            PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope arrived")
+            {
+                Buttons = [PDSnooze.Button(time => snoozes.Later("rope", time, Open))],
+            });
+        });
+
         Chapter("Settings");
         Part("PDSettings, PDPage, PDPane", "Pages at the left, groups at the right. Put it in a `PDWindow`. A page is made again each time it opens.", 780, () =>
             new PDSettings([

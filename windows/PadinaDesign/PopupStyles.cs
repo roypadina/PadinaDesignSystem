@@ -222,7 +222,7 @@ public sealed partial class PDPopup
             }
             else if (b.Keeps) b.Run?.Invoke();
             else answer(b.Run ?? (() => { }));
-        }, b.Text, kind, small: true, glyph: b.Glyph, menu: b.Items is not null) { Focusable = false };
+        }, b.Tip ?? b.Text, kind, small: true, glyph: b.Glyph, menu: b.Items is not null) { Focusable = false };
         return button;
     }
 
@@ -312,18 +312,18 @@ public sealed class PDPopupGroup
     /// <summary>What closes the group and a row; {0} is the row's title.</summary>
     public sealed record Words(string CloseAll = "Close All", string CloseAllTip = "Close every notification; nothing else changes", string Close = "Close {0}");
 
-    private PDPopupGroup(string title, IEnumerable<PDPopupGroupRow> rows, int seconds, Action<PDPopupCloseReason>? closed, Func<int, PDPill>? count, Words? words, PDPopupPlace place)
+    private PDPopupGroup(string title, IEnumerable<PDPopupGroupRow> rows, int seconds, Action<PDPopupCloseReason>? closed, Func<int, PDPill>? count, Words? words, PDPopupPlace place, PDPopupSpot? spot)
     {
         _view = new GroupView(title, rows, count, words);
-        _popup = PDPopup.ShowGroup(_view, seconds, closed, place);
+        _popup = PDPopup.ShowGroup(_view, seconds, closed, place, spot);
         _view.Changed = PDPopup.ScheduleReflow;
         _view.Dismiss = _popup.Dismiss;
     }
 
     /// <param name="title">May be empty: the app's name stands before it.</param>
     /// <param name="count">A pill for the number of rows, made again when it changes: "5 alerts".</param>
-    public static PDPopupGroup Show(string title, IEnumerable<PDPopupGroupRow> rows, int seconds = 0, Action<PDPopupCloseReason>? closed = null, Func<int, PDPill>? count = null, Words? words = null, PDPopupPlace place = default) =>
-        new(title, rows, seconds, closed, count, words, place);
+    public static PDPopupGroup Show(string title, IEnumerable<PDPopupGroupRow> rows, int seconds = 0, Action<PDPopupCloseReason>? closed = null, Func<int, PDPill>? count = null, Words? words = null, PDPopupPlace place = default, PDPopupSpot? spot = null) =>
+        new(title, rows, seconds, closed, count, words, place, spot);
 
     /// <summary>The group without its window, for pictures.</summary>
     public static FrameworkElement MakeContent(string title, IEnumerable<PDPopupGroupRow> rows, Func<int, PDPill>? count = null, Words? words = null) => new GroupView(title, rows, count, words);

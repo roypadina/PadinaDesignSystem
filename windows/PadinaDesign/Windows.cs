@@ -323,6 +323,7 @@ public class PDPanelWindow : Window
         else if (_open != this) return;
         else _open = null;
         PDPopup.Covered = _open is null ? null : new Rect(Left, Top, ActualWidth, ActualHeight);
+        PDPopup.CoveredPixels = _open is null ? null : PDPopupSpot.Bounds(_open);
         PDPopup.ScheduleReflow();
     }
 }
