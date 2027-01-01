@@ -39,6 +39,7 @@ public sealed class PDPopupSpot
 
     public bool IsMoved => Screen is not null;
     public bool IsDragging { get; private set; }
+    internal bool IsPressed => _press is not null;
 
     /// <summary>The saved screen's work area in its own units. Use its size before measuring the window.</summary>
     public Rect? Room => Screen is { } screen

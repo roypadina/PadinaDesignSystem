@@ -412,10 +412,12 @@ public sealed class PopupMoveTests
             PointAt(p);
             Held(() =>
             {
+                for (var i = 0; i < 40 && !spot.IsPressed; i++) Pump(25);
+                Assert.True(spot.IsPressed, $"no press at {p} in {before}");
                 // The watcher samples the pointer outside the HWND with the button already up. Taking the capture reads the real pointer too.
                 Assert.True(SetCursorPos((int)p.X - 155, before.Top - 55));
                 spot.SampleMouse(new((int)p.X - 155, before.Top - 55), held: false);
-                Assert.True(spot.IsMoved);
+                Assert.True(spot.IsMoved, $"pressed at {p}, before {before}, now {Bounds(window)}");
                 Assert.False(spot.IsDragging);
                 Assert.NotEqual(before, Bounds(window));
                 var up = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
