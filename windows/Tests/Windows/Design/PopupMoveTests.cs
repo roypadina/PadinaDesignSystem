@@ -412,11 +412,8 @@ public sealed class PopupMoveTests
             PointAt(p);
             Held(() =>
             {
-                for (var i = 0; i < 40 && !spot.IsPressed; i++) Pump(25);
-                Assert.True(spot.IsPressed, $"no press at {p} in {before}");
-                // The watcher samples the pointer outside the HWND with the button already up. Taking the capture reads the real pointer too.
-                Assert.True(SetCursorPos((int)p.X - 155, before.Top - 55));
-                spot.SampleMouse(new((int)p.X - 155, before.Top - 55), held: false);
+                // The watcher samples the pointer outside the HWND with the button already up. WPF still knows the old place.
+                spot.SampleMouse(new(p.X - 155, before.Top - 55), held: false);
                 Assert.True(spot.IsMoved, $"pressed at {p}, before {before}, now {Bounds(window)}");
                 Assert.False(spot.IsDragging);
                 Assert.NotEqual(before, Bounds(window));
@@ -711,7 +708,6 @@ public sealed class PopupMoveTests
     [StructLayout(LayoutKind.Sequential)] private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public nint Extra; }
 
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out PixelRect rect);
-    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, ref Input input, int size);

@@ -25,7 +25,7 @@ public sealed class PDPopupSpot
     private Press? _press;
     private PopupPoint _pointer;
     private PDPixels? _dragFrame;
-    private bool _captured, _swallowUp;
+    private bool _captured, _capturing, _swallowUp;
 
     private sealed record Press(PopupPoint At, PopupPoint Grab, double Scale, PDPixels Frame, bool Promoted);
 
@@ -39,7 +39,6 @@ public sealed class PDPopupSpot
 
     public bool IsMoved => Screen is not null;
     public bool IsDragging { get; private set; }
-    internal bool IsPressed => _press is not null;
 
     /// <summary>The saved screen's work area in its own units. Use its size before measuring the window.</summary>
     public Rect? Room => Screen is { } screen
@@ -151,7 +150,7 @@ public sealed class PDPopupSpot
 
     private void Move(object sender, MouseEventArgs e)
     {
-        if (_press is null || _window is not { } window || e.LeftButton != MouseButtonState.Pressed) return;
+        if (_press is null || _capturing || _window is not { } window || e.LeftButton != MouseButtonState.Pressed) return;
         DragTo(AtEvent(window, e));
         if (_swallowUp) e.Handled = true;
     }
@@ -207,7 +206,10 @@ public sealed class PDPopupSpot
         if (began)
         {
             IsDragging = _swallowUp = true;
-            _captured = Mouse.Capture(window);
+            // WPF answers with a move at the last place it knows, which is behind when the watch saw the pointer first.
+            _capturing = true;
+            try { _captured = Mouse.Capture(window); }
+            finally { _capturing = false; }
             if (!_captured && Mouse.Captured is DependencyObject child && Window.GetWindow(child) == window) Mouse.Capture(null);
             _dragging?.Invoke(true);
         }
