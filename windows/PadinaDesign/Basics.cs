@@ -16,7 +16,8 @@ public static class PDGlyph
     public const string Gear = "\uE713", Bell = "\uEA8F", BellOff = "\uE7ED", Globe = "\uE774", Info = "\uE946", Check = "\uE73E", Close = "\uE711", Warning = "\uE7BA", Copy = "\uE8C8",
         Send = "\uE724", Search = "\uE721", More = "\uE712", Refresh = "\uE72C", Down = "\uE70D", Up = "\uE70E", Right = "\uE76C", Add = "\uE710", Remove = "\uE738", Folder = "\uE8B7", Picture = "\uE8B9",
         File = "\uE8A5", Link = "\uE71B", Open = "\uE8A7", Download = "\uE896", Clipboard = "\uE77F", Clock = "\uE823", Filter = "\uE71C", People = "\uE716", Person = "\uE77B", Chat = "\uE8BD",
-        Keyboard = "\uE765", Shield = "\uEA18", Undo = "\uE7A7", Power = "\uE7E8", Pause = "\uE769", Edit = "\uE70F", Delete = "\uE74D", Offline = "\uF384", Inbox = "\uE715", Text = "\uE8D2", Important = "\uE8C9";
+        Keyboard = "\uE765", Shield = "\uEA18", Undo = "\uE7A7", Power = "\uE7E8", Pause = "\uE769", Edit = "\uE70F", Delete = "\uE74D", Offline = "\uF384", Inbox = "\uE715", Text = "\uE8D2", Important = "\uE8C9",
+        Sparkles = "\uEA21", Gears = "\uE9F5", Phone = "\uE8EA", Moon = "\uE708", History = "\uE81C";
 }
 
 /// <summary>Building blocks. <c>using static PadinaDesign.PD;</c> makes a screen read like its picture.</summary>

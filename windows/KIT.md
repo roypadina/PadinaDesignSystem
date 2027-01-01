@@ -7,6 +7,7 @@
 | Base | Who the app is, a small store, one running copy, start at sign-in | `KitApp`, `KitStore`, `SingleInstance`, `SignInStart`, `FileWindow` |
 | Updates | Daily check, a pop-up for a new version, all missed release notes and installation | `Updater`, `UpdateWindow`, `UpdateMenu`, `UpdateSettings` |
 | Setup | Install, update with a way back, uninstall | [Setup/padina.iss](Setup/padina.iss) |
+| History | The app’s notifications, each step and any actions still available | `NoticeHistory`, `NoticeFeed`, `NoticeHistoryPage`, `NoticeDaysSetting` |
 | Guide | A tour, and What's New after an update | `Guide`, `GuideApp`, `GuidePage` |
 | Contact | Bug reports without an account, contact cards, anonymous usage data with a switch | `ReportWindow`, `ContactCards`, `UsageData`, `UsageSettings` |
 
@@ -81,6 +82,30 @@ updater.Start();
 ```
 
 `kit:changelog` is optional. Put the newest whole version sections of CHANGELOG.md in it as escaped XML text, up to about 30 KB. The window shows the versions between the running one and the offer, newest first, from those sections. Older kits and feeds still use the description.
+
+## History
+
+`PadinaKit.History` is the file and model. A command-line tool can reference that project on its own. The HistoryKit README’s contract is shared with the Mac. The [shared test vectors](Tests/Core/History/vectors.json) give examples of the file format and wording. Use `notices.jsonl` in the app’s data folder.
+
+```csharp
+var history = new NoticeHistory(Path.Combine(kit.DataFolder, "notices.jsonl"));
+var feed = new NoticeFeed(history);  // on the dispatcher
+var updateHistory = NoticeUpdates.Record(history, updater);  // dispose at quit
+var historyApp = new NoticeHistoryApp
+{
+    Live = entry => NoticeUpdates.Live(entry, updater),
+    Words = NoticeUpdates.Words,
+    Icon = NoticeUpdates.Icon
+};
+var page = new NoticeHistoryPage(feed, historyApp, () => historyDays);
+var window = new NoticeHistoryWindow(page);
+```
+
+Show the page in a window you already have or offer the history window from the tray menu. Set `feed.OpenId` to show one entry. An app with its own list can use `NoticeTimeline` in its cards. `history.Present` records a notification when it actually appears, and `history.Step` adds what happens to that same id. The history listens without deciding what the app does.
+
+- Resolve buttons from the current object, using the entry’s refs. If the object has moved on, return no buttons and say why in `NoticeLive.Why`. Use the same actions as the original notification. Give each button and menu item a stable id and an opaque stamp for the exact action, such as a hash. At the click, the kit compares the id, title and stamp with the current answer. Open the relevant window for any action that needs the original warning or permission.
+- Keep only titles, places, known names, fixed codes and ids. Keep prompts, commands, paths, links, tokens, sign-in codes, raw errors and message text out. A user who opted into message text can have it after sign-in codes are covered. Keep history and its settings out of logs and usage data. Leave previews, tests, tips, feedback and the guide out of history.
+- Use `NoticeDaysSetting(days, countOlder, apply)` for the age limit. Both callbacks get the same cutoff time and run off the dispatcher. Use it for both `history.Count(days, now)` and `history.Trim(days, now)`. In `apply`, trim first and then save the setting, returning a problem or null. Call `page.DaysChanged()` on the dispatcher after the saved number changes. Trim at app start and once a day.
 
 ## Guide
 

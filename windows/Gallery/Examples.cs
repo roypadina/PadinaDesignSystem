@@ -232,8 +232,8 @@ internal static class Examples
         Part("PDRadios, PDChecks", "One of a few, and several of a few. `null` is a check box that stands for a part. Give a wide one a `PDBlock`, a short one a `PDLine`.", 520, () =>
             new PDGroup("", new PDBlock(new PDRadios<int>("Delivery", [new(0, "Each delivery", "As soon as a parcel is there"), new(1, "Once a day")], 0, Save)),
                 new PDBlock(new PDChecks("Include", [new("Parcels", true), new("Some letters", null), new("Notices", false)], (at, on) => Save((at, on))))));
-        Part("PDNumber, PDDateTime, PDTime, PDDays", "They take what the user types, show what is wrong while typing, and put it right on leaving. Dates and times follow the user's own format.", 460, () =>
-            new PDGroup("", new PDNumber("Parcels", 12, 1, 60, "per trip", Save, allowsNone: true),
+        Part("PDNumber, PDDateTime, PDTime, PDDays", "They take what the user types, show what is wrong while typing, and put it right on leaving. Dates and times follow the user's own format. Use `commitWhileTyping: false` when a number saves only on Enter, leaving the field or an arrow. `Words.Unit` can give the unit for the draft number.", 460, () =>
+            new PDGroup("", new PDNumber("Parcels", 12, 1, 60, "per trip", Save, allowsNone: true, commitWhileTyping: false),
                 new PDDateTime("Next trip", friday, friday.AddDays(-7), Save),
                 new PDTime("Opens at", new TimeOnly(8, 30), Save),
                 new PDDays("Open on", new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Friday }, Save)));

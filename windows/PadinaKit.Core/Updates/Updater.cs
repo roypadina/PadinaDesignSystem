@@ -139,15 +139,15 @@ public sealed partial class Updater : IDisposable
     /// <summary>Checks now and shows the result, including when the app is up to date.</summary>
     public Task CheckNow() => ManualCheck();
 
-    private Task ManualCheck(bool showWhenChecking = true)
+    private Task ManualCheck(bool showWhenChecking = true, string? expectedVersion = null)
     {
         if (!enabled || stop.IsCancellationRequested) return Task.CompletedTask;
-        AnswerOffer(OfferedVersion);
+        AnswerOffer(expectedVersion ?? OfferedVersion);
         host.OnAppThread(() => NoticeChanged?.Invoke());
         return Run(async () =>
         {
-            await Check(manual: true, showWhenChecking);
-            if (!showWhenChecking) Show(activate: true);
+            await Check(manual: true, showWhenChecking, expectedVersion: expectedVersion);
+            if (!showWhenChecking) Show(activate: true, expectedVersion);
         });
     }
 
@@ -208,12 +208,22 @@ public sealed partial class Updater : IDisposable
         host.OnAppThread(() => NoticeChanged?.Invoke());
     }
 
-    internal Task ShowUpdate()
+    internal Task ShowUpdate() => ShowUpdate(expectedVersion: null);
+
+    internal Task ShowUpdate(string? expectedVersion)
     {
-        if (State.Version is not { } version) return ManualCheck(showWhenChecking: false);
+        var version = State.Version;
+        if (expectedVersion is not null || NoticeObserved is not null)
+        {
+            var offered = OfferedVersion;
+            if (expectedVersion is not null && (offered != expectedVersion || version is not null && version != expectedVersion))
+                return Task.CompletedTask;
+            if (offered is not null && !stop.IsCancellationRequested) Observe(offered, NoticeAction.Opened, clock.GetUtcNow());
+        }
+        if (version is null) return ManualCheck(showWhenChecking: false, expectedVersion);
         AnswerOffer(version);
         host.OnAppThread(() => NoticeChanged?.Invoke());
-        Show(activate: true);
+        Show(activate: true, expectedVersion);
         return Task.CompletedTask;
     }
 
@@ -313,7 +323,7 @@ public sealed partial class Updater : IDisposable
         finally { gate.Release(); }
     });
 
-    private async Task Check(bool manual, bool showWhenChecking = true, Version? verifying = null)
+    private async Task Check(bool manual, bool showWhenChecking = true, Version? verifying = null, string? expectedVersion = null)
     {
         Set(UpdateStatus.Checking, "Checking for updates…");
         if (manual && showWhenChecking) Show(activate: true);
@@ -360,7 +370,7 @@ public sealed partial class Updater : IDisposable
         store.Set(Offered, found.Number.ToString());
         store.Set(OfferedSpelling, found.Version);
         store.Set(LastResult, $"Version {found.Version} is available.");
-        if (manual) AnswerOffer(found.Version);
+        if (manual && (expectedVersion is null || found.Version == expectedVersion)) AnswerOffer(found.Version);
         Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready);
         if (manual) wake.Writer.TryWrite(true);
     }
@@ -528,7 +538,10 @@ public sealed partial class Updater : IDisposable
         host.OnAppThread(() => Changed?.Invoke(next));
     }
 
-    private void Show(bool activate) => host.OnAppThread(() => ShowRequested?.Invoke(activate));
+    private void Show(bool activate, string? expectedVersion = null) => host.OnAppThread(() =>
+    {
+        if (expectedVersion is null || OfferedVersion == expectedVersion) ShowRequested?.Invoke(activate);
+    });
 
     private Task<T> OnAppThread<T>(Func<T> action)
     {

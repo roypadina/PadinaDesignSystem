@@ -76,6 +76,16 @@ internal static class InputChecks
             mode.SelectedIndex = 0;
             isEqual("unlimited is null and returning restores the last number", true, numbers.SequenceEqual([8, 7, null, 7]));
 
+            var commits = new List<int?>();
+            var keep = new PDNumber("Keep trips", 7, 1, 365, "", commits.Add,
+                words: new(Unit: at => at == 1 ? "day" : "days"), commitWhileTyping: false);
+            keep.Box.Text = "1";
+            Wait();
+            isEqual("a commit-only number keeps its draft and uses the singular unit", true,
+                commits.Count == 0 && Children<TextBlock>(keep).Any(words => words.Text == "day"));
+            keep.Settle();
+            isEqual("the draft commits once", true, commits.SequenceEqual([1]));
+
             var times = new List<TimeOnly>();
             var time = new PDTime("Opening", new TimeOnly(9, 59), times.Add);
             var clock = Children<PDTimeBox>(time).Single();

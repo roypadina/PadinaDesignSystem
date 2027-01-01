@@ -13,6 +13,7 @@ public sealed partial class Updater
     private readonly Dictionary<string, Reminder> reminders;
     private Version? noticeNumber;
     private bool noticePresented;
+    private string? onScreen;
 
     private sealed record Reminder(bool Closed = false, DateTimeOffset? Until = null);
 
@@ -61,6 +62,29 @@ public sealed partial class Updater
 
     internal event Action? SettingsUpdated;
     internal event Action? NoticeChanged;
+
+    internal enum NoticeAction { Shown, Closed, Later, Opened }
+    internal sealed record NoticeObservation(string Version, NoticeAction Action, DateTimeOffset At, DateTimeOffset? Until = null);
+    internal event Action<NoticeObservation>? NoticeObserved;
+
+    internal bool IsNoticeShowing(string version)
+    {
+        lock (notices) return onScreen == version && IsActiveNotice(version);
+    }
+
+    internal void NoticeHidden(string version)
+    {
+        lock (notices)
+            if (onScreen == version) onScreen = null;
+    }
+
+    private void Observe(string version, NoticeAction action, DateTimeOffset at, DateTimeOffset? until = null)
+    {
+        if (NoticeObserved is not { } observers) return;
+        foreach (Action<NoticeObservation> observer in observers.GetInvocationList())
+            try { observer(new(version, action, at, until)); }
+            catch (Exception) { }
+    }
 
     internal UpdateState? Notice
     {
@@ -148,17 +172,32 @@ public sealed partial class Updater
         lock (notices)
         {
             if (noticeNumber is not { } number || number != UpdateFeed.Number(version) ||
-                noticePresented || !CanKeepNotice(State, number)) return;
-            noticePresented = true;
-            store.Set(LastPopUp, clock.GetUtcNow());
-            if (reminders.Remove(number.ToString())) SaveReminders();
+                !CanKeepNotice(State, number)) return;
+            var offered = State.Version ?? version;
+            if (noticePresented && onScreen == offered) return;
+            onScreen = offered;
+            var at = clock.GetUtcNow();
+            if (!noticePresented)
+            {
+                noticePresented = true;
+                store.Set(LastPopUp, at);
+                if (reminders.Remove(number.ToString())) SaveReminders();
+            }
+            Observe(offered, NoticeAction.Shown, at);
         }
     }
 
     internal void DismissNotice(string version)
     {
         lock (notices)
-            if (IsActiveNotice(version)) AnswerOffer(version);
+        {
+            if (IsActiveNotice(version))
+            {
+                var offered = State.Version ?? version;
+                AnswerOffer(version);
+                if (noticePresented) Observe(offered, NoticeAction.Closed, clock.GetUtcNow());
+            }
+        }
         host.OnAppThread(() => NoticeChanged?.Invoke());
     }
 
@@ -184,7 +223,7 @@ public sealed partial class Updater
     internal void SnoozeNotice(string version, TimeSpan delay)
     {
         lock (notices)
-            if (IsActiveNotice(version)) SnoozeOffer(version, delay);
+            if (IsActiveNotice(version)) SnoozeOffer(State.Version ?? version, delay);
         host.OnAppThread(() => NoticeChanged?.Invoke());
         wake.Writer.TryWrite(true);
     }
@@ -197,10 +236,13 @@ public sealed partial class Updater
         var number = UpdateFeed.Number(version)!;
         lock (notices)
         {
-            reminders[number.ToString()] = new(Until: clock.GetUtcNow() + delay);
+            var at = clock.GetUtcNow();
+            var until = at + delay;
+            reminders[number.ToString()] = new(Until: until);
             SaveReminders();
             if (UpdateFeed.Number(store.Text(Shown)) == number) store.Remove(Shown);
             if (noticeNumber == number) noticeNumber = null;
+            Observe(version, NoticeAction.Later, at, until);
         }
     }
 

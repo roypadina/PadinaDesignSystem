@@ -91,6 +91,10 @@ internal sealed class Sample : IDisposable
     private readonly KitStore store;
     private readonly Updater updater;
     private readonly UpdateWindow updateWindow;
+    private readonly NoticeHistory history = new(null);
+    private readonly IDisposable updateHistory;
+    private readonly NoticeFeed historyFeed;
+    private NoticeHistoryWindow? historyWindow;
     private readonly UsageData usage;
     private readonly Guide guide;
     private readonly ContactCards? cards;
@@ -107,6 +111,21 @@ internal sealed class Sample : IDisposable
         FileWindow.Start(store);
         updater = new(kit, store, UpdateWindow.Host(app, () => busy ? "the sample pretends to be busy" : cards?.Report.BusyWith, _ => Task.CompletedTask));
         updateWindow = new(updater);
+        updateHistory = NoticeUpdates.Record(history, updater);
+        historyFeed = new(history);
+        var now = DateTimeOffset.UtcNow;
+        history.Begin(new NoticeEntry
+        {
+            Kind = "delivery", Title = "The new rope arrived", Place = "West dock",
+            Steps = [new(now.AddMinutes(-20), NoticeWhat.Shown, NoticeWho.App),
+                new(now.AddMinutes(-19), NoticeWhat.TimedOut, NoticeWho.App)]
+        });
+        history.Begin(new NoticeEntry
+        {
+            Kind = "delivery", Title = "The sails are ready", Place = "East dock",
+            Steps = [new(now.AddDays(-1), NoticeWhat.Shown, NoticeWho.App),
+                new(now.AddDays(-1).AddMinutes(1), NoticeWhat.Acted, NoticeWho.You, "opened")]
+        });
         usage = new(kit, store, Build, () => updater.ForUsageData);
         guide = new(kit, store, new GuideApp(Tour, [], () => busy));
         guide.OpenedByUser += news => usage.Count(news ? UsageCounter.WhatsNewOpened : UsageCounter.GuideOpened);
@@ -143,6 +162,7 @@ internal sealed class Sample : IDisposable
     [
         .. cards!.Entries(),
         UpdateMenu.Entry(updater),
+        new("Notification History…", OpenHistory, Glyph: PDGlyph.History),
         new("Settings…", OpenSettings),
         new("Pretend to be busy", () => busy = !busy, On: busy),
         null,
@@ -151,6 +171,21 @@ internal sealed class Sample : IDisposable
         null,
         new("Quit", Application.Current.Shutdown)
     ];
+
+    private void OpenHistory()
+    {
+        if (historyWindow is null)
+        {
+            historyWindow = new(new NoticeHistoryPage(historyFeed, new NoticeHistoryApp
+            {
+                Live = entry => NoticeUpdates.Live(entry, updater),
+                Words = NoticeUpdates.Words,
+                Icon = kind => kind == "delivery" ? (PDGlyph.Inbox, PDMark.Square) : NoticeUpdates.Icon(kind)
+            }));
+            historyWindow.Closed += (_, _) => historyWindow = null;
+        }
+        historyWindow.Bring();
+    }
 
     private void OpenSettings()
     {
@@ -191,6 +226,7 @@ internal sealed class Sample : IDisposable
         minute.Stop();
         cards?.Close();
         guide.Dispose();
+        updateHistory.Dispose();
         updateWindow.Dispose();
         updater.Dispose();
         usage.Stop();

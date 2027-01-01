@@ -437,13 +437,15 @@ internal static class Samples
     private static FrameworkElement InputFields()
     {
         var day = new DateTimeOffset(2027, 1, 15, 12, 0, 0, TimeSpan.Zero);
-        var wrong = new PDNumber("Reminders", 4, 1, 8, "per day", Nothing);
+        var wrong = new PDNumber("Reminders", 4, 1, 8, "per day", Nothing, commitWhileTyping: false);
+        var keep = new PDNumber("Keep trips", 1, 1, 365, "", Nothing,
+            words: new(Unit: days => days == 1 ? "day" : "days"), commitWhileTyping: false);
         wrong.Box.Text = "24";
         var badTime = new PDTime("Last collection from the parcel desk", new TimeOnly(17, 45), Nothing);
         badTime.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBox>()).Single().Text = "28:45";
         return new PDGroup("",
             new PDNumber("Parcels", 12, 1, 60, "per trip", Nothing, allowsNone: true),
-            new PDNumber("Letters", null, 1, 60, "per trip", Nothing, allowsNone: true), wrong,
+            new PDNumber("Letters", null, 1, 60, "per trip", Nothing, allowsNone: true), wrong, keep,
             new PDDateTime("First collection", day, day.AddDays(-1), Nothing),
             new PDDateTime("The final collection before the entrance closes", day.AddDays(1), day, Nothing,
                 "The collection desk closes early on public holidays.") { IsEnabled = false },

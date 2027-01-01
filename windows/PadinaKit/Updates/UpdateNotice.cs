@@ -40,6 +40,7 @@ internal sealed class UpdateNotice : IDisposable
             {
                 popup = null;
                 displayed = null;
+                updater.NoticeHidden(version);
                 if (reason == PDPopupCloseReason.Dismissed) updater.DismissNotice(version);
             });
         }

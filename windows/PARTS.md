@@ -442,10 +442,10 @@ new PDGroup("", new PDBlock(new PDRadios<int>("Delivery", [new(0, "Each delivery
 
 ### PDNumber, PDDateTime, PDTime, PDDays
 
-They take what the user types, show what is wrong while typing, and put it right on leaving. Dates and times follow the user's own format.
+They take what the user types, show what is wrong while typing, and put it right on leaving. Dates and times follow the user's own format. Use `commitWhileTyping: false` when a number saves only on Enter, leaving the field or an arrow. `Words.Unit` can give the unit for the draft number.
 
 ```csharp
-new PDGroup("", new PDNumber("Parcels", 12, 1, 60, "per trip", Save, allowsNone: true),
+new PDGroup("", new PDNumber("Parcels", 12, 1, 60, "per trip", Save, allowsNone: true, commitWhileTyping: false),
     new PDDateTime("Next trip", friday, friday.AddDays(-7), Save),
     new PDTime("Opens at", new TimeOnly(8, 30), Save),
     new PDDays("Open on", new HashSet<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Friday }, Save))

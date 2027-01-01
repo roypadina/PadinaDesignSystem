@@ -204,12 +204,14 @@ public sealed class PDNumber : PDLine
 {
     /// <summary>Labels for the limit choices and arrows, and the range problem. In an arrow label, {0} is the setting's title.</summary>
     public sealed record Words(string Limited = "At most", string None = "No limit", string Increase = "Increase {0}", string Decrease = "Decrease {0}",
-        Func<int, int, string>? Range = null);
+        Func<int, int, string>? Range = null, Func<int, string>? Unit = null);
 
     internal TextBox Box { get; }
     private readonly ComboBox? _mode;
     private readonly PDButton _less, _more;
     private readonly FrameworkElement _finite;
+    private readonly Border? _unit;
+    private readonly Func<int, string>? _unitText;
     private readonly PDLater _later;
     private readonly Action<int?> _changed;
     private readonly int _least, _most;
@@ -220,12 +222,13 @@ public sealed class PDNumber : PDLine
     private bool _setting;
 
     /// <summary>Makes a bounded field. When <paramref name="allowsNone"/> is true, null means unlimited.</summary>
+    /// <param name="commitWhileTyping">Whether a valid draft is saved after a pause. Enter, leaving the field and the arrows always commit.</param>
     public PDNumber(string title, int? value, int least, int most, string unit, Action<int?> changed,
-        bool allowsNone = false, string caption = "", Words? words = null)
-        : this(title, value, least, most, unit, changed, caption, words ?? new(), new PDFlow(8), allowsNone ? new ComboBox() : null) { }
+        bool allowsNone = false, string caption = "", Words? words = null, bool commitWhileTyping = true)
+        : this(title, value, least, most, unit, changed, caption, words ?? new(), new PDFlow(8), allowsNone ? new ComboBox() : null, commitWhileTyping) { }
 
     private PDNumber(string title, int? value, int least, int most, string unit, Action<int?> changed,
-        string caption, Words words, PDFlow body, ComboBox? mode) : base(title, caption, body)
+        string caption, Words words, PDFlow body, ComboBox? mode, bool commitWhileTyping) : base(title, caption, body)
     {
         if (least > most) throw new ArgumentOutOfRangeException(nameof(least));
         (_least, _most, _lastFinite, _changed, _mode) = (least, most, least, changed, mode);
@@ -239,7 +242,10 @@ public sealed class PDNumber : PDLine
         _more = PDSteps.Arrow(PDGlyph.Up, string.Format(_culture, words.Increase, title), () => Step(1));
         _less = PDSteps.Arrow(PDGlyph.Down, string.Format(_culture, words.Decrease, title), () => Step(-1));
         var field = PDSteps.Field(Box, _more, _less);
-        _finite = new PDFlow(6, field, unit.Length > 0 ? new Border { Child = Said(unit, PDFont.Body, wrap: true), MinHeight = 32 } : null);
+        _unitText = words.Unit;
+        if (unit.Length > 0 || _unitText is not null)
+            _unit = new Border { Child = Said(unit, PDFont.Body, wrap: true), MinHeight = 32 };
+        _finite = new PDFlow(6, field, _unit);
         if (mode is not null)
         {
             mode.Named(title);
@@ -262,7 +268,7 @@ public sealed class PDNumber : PDLine
         {
             if (_setting) return;
             UpdateDraft();
-            _later.Start();
+            if (commitWhileTyping) _later.Start();
         };
         Box.PreviewKeyDown += (_, e) =>
         {
@@ -301,6 +307,8 @@ public sealed class PDNumber : PDLine
     private void UpdateDraft()
     {
         var at = Settled();
+        if (_unit is not null && _unitText?.Invoke(at) is { } unit && (_unit.Child as TextBlock)?.Text != unit)
+            _unit.Child = Said(unit, PDFont.Body, wrap: true);
         (_less.IsEnabled, _more.IsEnabled) = (at > _least, at < _most);
         var problem = Parse(out var draft) && (draft < _least || draft > _most) ? _range : "";
         if (Problem == problem) return;

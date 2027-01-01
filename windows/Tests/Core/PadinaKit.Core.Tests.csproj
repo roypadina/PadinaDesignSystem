@@ -13,6 +13,7 @@
     <ProjectReference Include="..\..\PadinaKit.History\PadinaKit.History.csproj" />
     <ProjectReference Include="..\HistoryKitWriter\HistoryKitWriter.csproj" />
     <Compile Include="..\..\PadinaDesign\PopupGeometry.cs" Link="Design\PopupGeometry.cs" />
+    <Compile Include="..\..\PadinaKit\History\NoticeViewRules.cs" Link="History\NoticeViewRules.cs" />
     <ProjectReference Include="..\..\PadinaKit.Core\PadinaKit.Core.csproj" />
   </ItemGroup>
   <!-- As an app does it: KitAppTests reads these values back. -->
