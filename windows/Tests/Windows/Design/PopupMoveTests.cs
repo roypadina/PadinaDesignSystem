@@ -382,6 +382,22 @@ public sealed class PopupMoveTests
     });
 
     [Fact]
+    public void AYieldingNoticeWaitsForAPreview() => Run(() =>
+    {
+        var preview = PDPopup.Preview(Notice("Over full screen"), 0);
+        var yielding = PDPopup.Show(Notice("Quiet delivery") with { Yields = true });
+        try
+        {
+            Find("Over full screen");
+            Assert.False(preview.Finished);
+            Assert.DoesNotContain(Application.Current.Windows.Cast<Window>(), w => w.IsVisible && Under<TextBlock>(w).Any(t => t.Text == "Quiet delivery"));
+            preview.Close();
+            Find("Quiet delivery");
+        }
+        finally { preview.Close(); yielding.Close(); }
+    });
+
+    [Fact]
     public void TheFinalPointerSampleCanStartADragAndSuppressTheLateRelease() => Run(() =>
     {
         var clicks = 0;

@@ -39,7 +39,7 @@ public sealed record PDPopupContent(PDSign Sign, string Title)
 {
     public PDPopupLook Look { get; init; } = PDPopupLook.Card;
     public PDPopupPlace Place { get; init; }
-    /// <summary>Uses spare room after the other notifications and waits if its place would overlap one.</summary>
+    /// <summary>Uses spare room after the other notifications and waits if its place would overlap one, or while a preview is open.</summary>
     public bool Yields { get; init; }
     /// <summary>On the UI thread, whether a waiting notification can appear now.</summary>
     public Func<bool>? MayShow { get; init; }
@@ -153,9 +153,10 @@ public sealed partial class PDPopup
     {
         Application.Current.Dispatcher.VerifyAccess();
         ArgumentOutOfRangeException.ThrowIfNegative(seconds);
-        RequestPreview(null);
-        // A dragged preview still owns its sign and body until it closes.
-        var popup = new PDPopup(content, seconds, closed, spot: spot, deferContent: _preview?.IsDragging == true);
+        // A notice that gives way waits for a preview too: an app can show its own notifications as one over full screen.
+        if (!content.Yields) RequestPreview(null);
+        // A preview still owns its sign and body until it closes.
+        var popup = new PDPopup(content, seconds, closed, spot: spot, deferContent: _preview is not null);
         Enqueue(popup);
         return popup;
     }
