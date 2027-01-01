@@ -54,8 +54,9 @@ public sealed class NoticeDaysSetting : StackPanel
             var text = NoticeDaysWords.Question(days, count.Value);
             question.Child = V(6, Text(text, PDFont.BodyStrong, wrap: true), new PDFlow(6,
                 new PDButton("Cancel", () => Value = value, "Keep the current number of days"),
-                new PDButton(NoticeDaysWords.Confirm(count.Value), () => _ = Save(days, now, request), text, PDButtonKind.Filled)))
-                .Margin(0, 6);
+                new PDButton(NoticeDaysWords.Confirm(count.Value), () => _ = Save(days, now, request), text, PDButtonKind.Filled))
+                { HorizontalAlignment = HorizontalAlignment.Right })
+                .Margin(16, 2, 16, 12);  // the inset of the other lines
         }
         else await Save(days, now, request);
     }
