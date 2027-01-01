@@ -17,7 +17,11 @@ public static class UsageCounter
 }
 
 /// <summary>Current updater choices. Null checks means the user has yet to choose.</summary>
-public sealed record UsageUpdateSettings(bool? UpdateChecks, bool AutoInstall, bool SkippedVersion);
+public sealed record UsageUpdateSettings(bool? UpdateChecks, bool AutoInstall, bool SkippedVersion, UpdatePopUp? PopUp = null)
+{
+    public void Deconstruct(out bool? updateChecks, out bool autoInstall, out bool skippedVersion) =>
+        (updateChecks, autoInstall, skippedVersion) = (UpdateChecks, AutoInstall, SkippedVersion);
+}
 
 /// <summary>On-by-default usage data, pending counters and the daily anonymous report for one app.</summary>
 public sealed class UsageData
@@ -307,7 +311,9 @@ public sealed class UsageData
         if (canUpdate)
         {
             var update = read();
-            settings["updateChecks"] = update.UpdateChecks?.ToString().ToLowerInvariant() ?? "unset";
+            settings["updateChecks"] = update.PopUp is { } popUp && update.UpdateChecks is { } checks
+                ? checks ? Updater.PopUpValue(popUp) : "off"
+                : update.UpdateChecks?.ToString().ToLowerInvariant() ?? "unset";
             settings["autoInstall"] = update.AutoInstall.ToString().ToLowerInvariant();
             settings["skippedVersion"] = update.SkippedVersion.ToString().ToLowerInvariant();
         }

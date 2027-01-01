@@ -11,6 +11,7 @@ public sealed class UpdateWindow : IDisposable
 {
     internal const int Width = 560;
     private readonly Updater updater;
+    private readonly UpdateNotice notice;
     private PDWindow? window;
     private Border? body;
     private UpdateState? shown;
@@ -22,6 +23,7 @@ public sealed class UpdateWindow : IDisposable
     public UpdateWindow(Updater updater)
     {
         this.updater = updater;
+        notice = new(updater);
         updater.Changed += Refresh;
         updater.ShowRequested += Show;
     }
@@ -37,6 +39,7 @@ public sealed class UpdateWindow : IDisposable
     /// <summary>Closes the window and detaches from the updater.</summary>
     public void Dispose()
     {
+        notice.Dispose();
         updater.Changed -= Refresh;
         updater.ShowRequested -= Show;
         window?.Close();
@@ -129,8 +132,7 @@ public sealed class UpdateWindow : IDisposable
             ? Said(state.Message, PDFont.Body, wrap: true) : null;
         var warning = state is { Status: UpdateStatus.WaitingFor, BusyWith: not null }
             ? Text("Installing now will interrupt this work.", PDFont.Body, wrap: true) : null;
-        FrameworkElement? notes = state.Notes.Length == 0 ? null : new PDScroll(
-            new PDSelectable(state.Notes, PDFont.Body).Named("Release notes")) { MaxHeight = 234 };
+        var notes = ReleaseNotes(state);
         var content = message is null && percent is null && notes is null ? null : V(8, message, warning, percent, bar, notes);
         var buttons = state.Status switch
         {
@@ -151,6 +153,14 @@ public sealed class UpdateWindow : IDisposable
         PDButton Later() => new("Remind Me Later", () => { close(); _ = updater.RemindLater(state.Version); }, "Keep the update in the tray menu");
         PDButton Install(string name, string tip, bool now = false) =>
             new(name, () => _ = updater.Install(state.Version, now ? state.BusyWith : null), tip, PDButtonKind.Filled) { IsDefault = !now };
+    }
+
+    private static PDScroll? ReleaseNotes(UpdateState state)
+    {
+        if (state.Releases.Count > 1) return new PDScroll(ReleaseNotesView.Sections(state.Releases)) { MaxHeight = 234 };
+        var text = state.Releases.Count == 1 ? state.Releases[0].Text : state.Notes;
+        return text.Length == 0 ? null : new PDScroll(
+            new PDSelectable(text, PDFont.Body).Named("Release notes")) { MaxHeight = 234 };
     }
 
     private static string DownloadWords(int percent) => $"{percent}% downloaded";

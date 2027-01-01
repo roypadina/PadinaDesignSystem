@@ -22,6 +22,8 @@ internal sealed class GuideView : Grid
     private readonly GuideLabel[] labels;
     private readonly string appName;
     private readonly bool isNews;
+    private readonly GuideSummary? summary;
+    private readonly Border frame;
     private readonly Action releaseNotes;
     private readonly Action<string> showInGuide;
     private readonly Grid stage = new() { ClipToBounds = true };
@@ -32,10 +34,11 @@ internal sealed class GuideView : Grid
     private TextBlock? heading;
 
     internal GuideView(string appName, IReadOnlyList<GuidePage> pages, GuideLabel[] labels, int index, bool isNews,
-        Action releaseNotes, Action<string> showInGuide)
+        Action releaseNotes, Action<string> showInGuide, GuideSummary? summary = null)
     {
         (this.appName, this.pages, this.labels, this.isNews, this.releaseNotes, this.showInGuide) =
             (appName, pages, labels, isNews, releaseNotes, showInGuide);
+        this.summary = summary;
         Height = PageHeight;
         SetResourceReference(BackgroundProperty, PDColor.Window);
         UseLayoutRounding = true;
@@ -43,7 +46,7 @@ internal sealed class GuideView : Grid
         RowDefinitions.Add(new RowDefinition());
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var frame = new Border
+        frame = new Border
         {
             Height = PictureHeight, CornerRadius = new CornerRadius(PDRadius.Group), BorderThickness = new Thickness(1),
             Margin = new Thickness(24, 24, 24, 0), Child = stage,
@@ -60,7 +63,7 @@ internal sealed class GuideView : Grid
             $"Close (Esc); the {appName} Guide stays in the app's menus");
         back = new PDButton("Back", () => GoTo(Index - 1), "Previous page (←)");
         next = new PDButton("Next", Advance, "Next page (→ or Enter)", PDButtonKind.Filled).Default();
-        dots = pages.Count == 1 ? [] : Enumerable.Range(0, pages.Count).Select(MakeDot).ToArray();
+        dots = PageCount == 1 ? [] : Enumerable.Range(0, PageCount).Select(MakeDot).ToArray();
 
         var footer = new Grid { Margin = new Thickness(24, 0, 24, 24) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -69,7 +72,7 @@ internal sealed class GuideView : Grid
         var indicators = new PDFlow(0, dots);
         indicators.HorizontalAlignment = HorizontalAlignment.Center;
         indicators.VerticalAlignment = VerticalAlignment.Center;
-        var actions = H(8, pages.Count > 1 ? back : null, next);
+        var actions = H(8, PageCount > 1 ? back : null, next);
         SetColumn(indicators, 1);
         SetColumn(actions, 2);
         footer.Children.Add(skip);
@@ -84,7 +87,9 @@ internal sealed class GuideView : Grid
 
     internal event Action? CloseRequested;
     internal int Index { get; private set; }
-    internal bool IsLast => Index == pages.Count - 1;
+    private int SummaryCount => summary is null ? 0 : 1;
+    private int PageCount => pages.Count + SummaryCount;
+    internal bool IsLast => Index == PageCount - 1;
     internal void FocusNext() => next.Focus();
 
     private void Advance()
@@ -95,7 +100,7 @@ internal sealed class GuideView : Grid
 
     internal void GoTo(int index)
     {
-        index = Math.Clamp(index, 0, pages.Count - 1);
+        index = Math.Clamp(index, 0, PageCount - 1);
         if (index != Index) Draw(index, animate: IsLoaded && !PDLook.Still);
     }
 
@@ -103,24 +108,37 @@ internal sealed class GuideView : Grid
     {
         var forward = index >= Index;
         Index = index;
-        var page = pages[index];
-        var label = labels[index];
-        var picture = new GuidePicture(page.Picture, page.Art());
-        var copy = MakeCopy(page, label, out heading);
+        var wordsHadFocus = words.IsKeyboardFocusWithin;
+        var at = index - SummaryCount;
+        string? badge = null;
+        FrameworkElement copy;
+        if (at < 0)
+        {
+            frame.Visibility = Visibility.Collapsed;
+            stage.Children.Clear();
+            copy = MakeSummary(summary!, out heading);
+        }
+        else
+        {
+            frame.Visibility = Visibility.Visible;
+            var page = pages[at];
+            var label = labels[at];
+            badge = label.Badge;
+            Replace(stage, new GuidePicture(page.Picture, page.Art()), animate, forward);
+            copy = MakeCopy(page, label, out heading);
+        }
         AutomationProperties.SetLiveSetting(heading, AutomationLiveSetting.Polite);
         AutomationProperties.SetName(heading,
-            $"Page {index + 1} of {pages.Count}: {page.Title}." + (label.Badge is { } badge ? $" {badge}." : ""));
-        var wordsHadFocus = words.IsKeyboardFocusWithin;
-        Replace(stage, picture, animate, forward);
+            $"Page {index + 1} of {PageCount}: {PageTitle(index)}." + (badge is null ? "" : $" {badge}."));
         Replace(words, new PDScroll(copy), animate, forward);
 
         for (var i = 0; i < dots.Length; i++)
         {
             var current = i == index;
-            var marked = !isNews && labels[i].Badge is not null;
+            var marked = !isNews && i >= SummaryCount && labels[i - SummaryCount].Badge is not null;
             dots[i].Content = Dot(current, marked);
             dots[i].Width = current ? 35 : 24;  // the long dot is 11 wider: the gaps stay even
-            AutomationProperties.SetItemStatus(dots[i], current ? "Current page" : marked ? labels[i].Badge! : "");
+            AutomationProperties.SetItemStatus(dots[i], current ? "Current page" : marked ? labels[i - SummaryCount].Badge! : "");
         }
         if (wordsHadFocus || (index == 0 && back.IsKeyboardFocused)) FocusNext();
         back.IsEnabled = index > 0;
@@ -139,6 +157,15 @@ internal sealed class GuideView : Grid
             if (IsLoaded && heading == current)
                 UIElementAutomationPeer.CreatePeerForElement(current)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         });
+    }
+
+    private string PageTitle(int index) => index < SummaryCount ? summary!.Title : pages[index - SummaryCount].Title;
+
+    private FrameworkElement MakeSummary(GuideSummary page, out TextBlock title)
+    {
+        title = Text(page.Title, PDFont.Page, wrap: true).Heading(1);
+        return V(12, title, ReleaseNotesView.Sections(page.Releases),
+            Link("All Release Notes", releaseNotes, "Every change, fixes too, in the release notes"));
     }
 
     private FrameworkElement MakeCopy(GuidePage page, GuideLabel label, out TextBlock title)
@@ -175,11 +202,11 @@ internal sealed class GuideView : Grid
 
     private PDButton MakeDot(int index)
     {
-        var dot = new PDButton("", () => GoTo(index), $"Go to page {index + 1}: {pages[index].Title}", PDButtonKind.Plain)
+        var dot = new PDButton("", () => GoTo(index), $"Go to page {index + 1}: {PageTitle(index)}", PDButtonKind.Plain)
         {
             Width = 24, Height = 24, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center,
         };
-        AutomationProperties.SetName(dot, $"Page {index + 1} of {pages.Count}");
+        AutomationProperties.SetName(dot, $"Page {index + 1} of {PageCount}");
         return dot;
     }
 

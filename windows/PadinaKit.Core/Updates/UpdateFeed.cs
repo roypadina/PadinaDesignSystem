@@ -10,7 +10,10 @@ using NetSparkleUpdater.SignatureVerifiers;
 
 namespace PadinaKit;
 
-internal sealed record UpdateRelease(string Version, Version Number, string Notes, Uri Address, long Length, string Signature);
+internal sealed record UpdateRelease(string Version, Version Number, string Notes, Uri Address, long Length, string Signature)
+{
+    internal IReadOnlyList<UpdateNotes> Releases { get; init; } = [];
+}
 
 internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
 {
@@ -57,6 +60,7 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
             throw new InvalidDataException();
 
         UpdateRelease? best = null;
+        string? changelog = null;
         foreach (var item in items)
         {
             var enclosure = item.Element("enclosure") ?? item.Element(Sparkle + "enclosure");
@@ -76,9 +80,15 @@ internal sealed class UpdateFeed(KitApp app, TimeProvider clock) : IDisposable
                 throw new InvalidDataException();
 
             if (best is null || number > best.Number)
+            {
                 best = new(version!, number, item.Element("description")?.Value.Trim() ?? "", setup, length, setupSignature!);
+                changelog = item.Element(Kit + "changelog")?.Value;
+            }
         }
-        return (best, true);
+        if (best is null) return (null, true);
+        var releases = changelog is null ? [new UpdateNotes(best.Version, null, best.Notes)] :
+            new Changelog(changelog).Sections(app.Version, best.Version).Select(section => section.Plain()).ToArray();
+        return (best with { Releases = Array.AsReadOnly(releases) }, true);
     }
 
     internal async Task Download(UpdateRelease release, string path, Action<int> progress, CancellationToken stop)

@@ -3,6 +3,16 @@ namespace PadinaKit;
 /// <summary>What the guide should open after a launch.</summary>
 public enum GuideOpening { Nothing, Tour, News }
 
+internal sealed record GuideSummary(string From, IReadOnlyList<UpdateNotes> Releases)
+{
+    internal string Title => $"{Releases.Count} updates since {From}";
+}
+
+internal sealed record GuideBatch<T>(IReadOnlyList<T> Pages, string From, string Through, GuideSummary? Summary = null)
+{
+    internal bool IsEmpty => Pages.Count == 0 && Summary is null;
+}
+
 /// <summary>Version, badge and launch rules shared by the guide and its menus.</summary>
 public static class GuideSchedule
 {
@@ -30,9 +40,34 @@ public static class GuideSchedule
             .ToArray();
     }
 
+    internal static GuideBatch<T> Batch<T>(IReadOnlyList<T> news, string from, string through, Changelog? changelog)
+        where T : IGuideStamped
+    {
+        var pages = Pending(news, from, through);
+        var releases = Missed(changelog, from, through);
+        if (releases.Count < 2) return new(pages, from, through);
+
+        var versions = releases.Select(release => GuideVersion.Parse(release.Version)).ToHashSet();
+        var stamps = pages.Select(page => GuideVersion.Parse(page.Stamp)).ToArray();
+        var covered = Enumerable.Range(0, pages.Count).Where(i => versions.Contains(stamps[i]));
+        var newest = covered.OrderByDescending(i => stamps[i]).Take(5).ToHashSet();
+        var kept = pages.Where((_, i) => !versions.Contains(stamps[i]) || newest.Contains(i)).ToArray();
+        return new(kept, from, through, new(from, releases.Select(release => release.Plain()).ToArray()));
+    }
+
+    private static IReadOnlyList<ChangelogSection> Missed(Changelog? log, string from, string through) =>
+        log is { IsVersioned: true } && GuideVersion.Parse(from)?.CompareTo(Zero) > 0 ? log.Sections(from, through) : [];
+
     /// <summary>Classifies the first launch and decides what opens, advancing the seen stamp if there is no news.</summary>
     public static (GuideOpening Opening, IReadOnlyList<T> Pages, string From) Plan<T>(GuideStore store,
         IReadOnlyList<T> news, string current, bool existingInstall, bool quietLaunch) where T : IGuideStamped
+    {
+        var (opening, batch) = Plan(store, news, current, existingInstall, quietLaunch, changelog: null);
+        return (opening, batch.Pages, batch.From);
+    }
+
+    internal static (GuideOpening Opening, GuideBatch<T> Batch) Plan<T>(GuideStore store, IReadOnlyList<T> news,
+        string current, bool existingInstall, bool quietLaunch, Changelog? changelog) where T : IGuideStamped
     {
         if (store.NewsSeenVersion is null)
         {
@@ -41,47 +76,68 @@ public static class GuideSchedule
         }
 
         var seen = store.NewsSeenVersion ?? "0";
-        if (store.TourDue) return (quietLaunch ? GuideOpening.Nothing : GuideOpening.Tour, [], seen);
+        if (store.TourDue) return (quietLaunch ? GuideOpening.Nothing : GuideOpening.Tour, new([], seen, current));
 
-        var pages = Pending(news, seen, current);
-        if (pages.Count == 0) store.NewsSeenVersion = Latest(seen, current);
-        return !quietLaunch && pages.Count > 0 ? (GuideOpening.News, pages, seen) : (GuideOpening.Nothing, [], seen);
+        var batch = Batch(news, seen, current, changelog);
+        if (batch.IsEmpty && Missed(changelog, seen, current).Count == 0)
+        {
+            if (store.NewsThrough is null && store.NewsFrom is not null) store.NewsThrough = seen;
+            store.NewsSeenVersion = Latest(seen, current);
+        }
+        return (!quietLaunch && !batch.IsEmpty ? GuideOpening.News : GuideOpening.Nothing, batch);
     }
 
     /// <summary>The unseen pages that earn the menu's New badge.</summary>
     public static IReadOnlyList<T> PendingNews<T>(GuideStore store, IReadOnlyList<T> news, string current) where T : IGuideStamped =>
         store.NewsSeenVersion is { } seen ? Pending(news, seen, current) : [];
 
+    internal static GuideBatch<T> PendingNews<T>(GuideStore store, IReadOnlyList<T> news, string current, Changelog? changelog)
+        where T : IGuideStamped => Batch(news, store.NewsSeenVersion ?? current, current, changelog);
+
     /// <summary>The pending batch, last batch shown, or pages with the newest released stamp.</summary>
     public static (IReadOnlyList<T> Pages, string From) Manual<T>(GuideStore store, IReadOnlyList<T> news, string current)
         where T : IGuideStamped
     {
-        var seen = store.NewsSeenVersion ?? current;
-        var waiting = Pending(news, seen, current);
-        if (waiting.Count > 0) return (waiting, seen);
-        if (store.NewsFrom is { } from)
+        var batch = Manual(store, news, current, changelog: null);
+        return (batch.Pages, batch.From);
+    }
+
+    internal static GuideBatch<T> Manual<T>(GuideStore store, IReadOnlyList<T> news, string current, Changelog? changelog)
+        where T : IGuideStamped
+    {
+        var waiting = PendingNews(store, news, current, changelog);
+        if (!waiting.IsEmpty || GuideVersion.Parse(current) is not { } running) return waiting;
+        if (store.NewsFrom is { } from && (store.NewsThrough ?? store.NewsSeenVersion) is { } upper &&
+            GuideVersion.Parse(upper) is { } previous)
         {
-            var last = Pending(news, from, seen);
-            if (last.Count > 0) return (last, from);
+            var last = Batch(news, from, previous.CompareTo(running) <= 0 ? upper : current, changelog);
+            if (!last.IsEmpty) return last;
         }
-        var released = news.Select(page => (Page: page, Stamp: GuideVersion.Parse(page.Stamp))).ToArray();
+        var released = news.Select(page => (Page: page, Stamp: GuideVersion.Parse(page.Stamp)))
+            .Where(item => item.Stamp?.CompareTo(running) <= 0).ToArray();
         var top = released.Select(item => item.Stamp).Max();
-        return (top is null ? [] : released.Where(item => top.Equals(item.Stamp)).Select(item => item.Page).ToArray(), seen);
+        return new(top is null ? [] : released.Where(item => top.Equals(item.Stamp)).Select(item => item.Page).ToArray(),
+            waiting.From, current);
     }
 
     /// <summary>Records a user's close of the tour and clears news through the current version.</summary>
-    public static void ClosedTour(GuideStore store, string current)
+    public static void ClosedTour(GuideStore store, string current) => ClosedTour(store, current, consumeNews: true);
+
+    internal static void ClosedTour(GuideStore store, string current, bool consumeNews)
     {
         store.TourDue = false;
         store.TourSeenVersion = current;
-        store.NewsSeenVersion = Latest(store.NewsSeenVersion, current);
+        if (consumeNews) store.NewsSeenVersion = Latest(store.NewsSeenVersion, current);
     }
 
     /// <summary>Records a user's close of What's New and remembers the batch for the menu.</summary>
     public static void ClosedNews(GuideStore store, string from, string current)
     {
+        if (GuideVersion.Parse(current) is not { } upper ||
+            store.NewsSeenVersion is { } seen && GuideVersion.Parse(seen)?.CompareTo(upper) >= 0) return;
         store.NewsFrom = from;
-        store.NewsSeenVersion = Latest(store.NewsSeenVersion, current);
+        store.NewsThrough = current;
+        store.NewsSeenVersion = current;
     }
 
     /// <summary>The New or Updated capsule for a tour page changed since the last viewing.</summary>

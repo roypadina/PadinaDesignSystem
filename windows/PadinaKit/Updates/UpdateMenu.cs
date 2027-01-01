@@ -6,7 +6,7 @@ namespace PadinaKit;
 public static class UpdateMenu
 {
     /// <summary>Creates the command from the latest state each time the tray menu opens.</summary>
-    public static PDMenuEntry Entry(Updater updater) => updater.State.Version is { } version
-        ? new($"Install Update {version}…", updater.ShowUpdate, Glyph: PDGlyph.Download)
+    public static PDMenuEntry Entry(Updater updater) => updater.OfferedVersion is { } version
+        ? new($"Install Update {version}…", () => _ = updater.ShowUpdate(), Glyph: PDGlyph.Download)
         : new("Check for Updates…", () => _ = updater.CheckNow(), Enabled: updater.Enabled && updater.State.Status != UpdateStatus.Checking);
 }

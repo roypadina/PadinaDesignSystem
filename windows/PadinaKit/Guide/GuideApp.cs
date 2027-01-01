@@ -9,9 +9,14 @@ public sealed record GuidePage : GuideCopy
     public required Func<FrameworkElement> Art { get; init; }
 }
 
-/// <summary>The app's tour and news pages, busy check, and optional release notes page.</summary>
+/// <summary>The app's tour and news, busy check, and optional release notes and embedded changelog.</summary>
 public sealed record GuideApp(
     IReadOnlyList<GuidePage> Tour,
     IReadOnlyList<GuidePage> News,
     Func<bool> IsBusy,
-    Uri? ReleaseNotes = null);
+    Uri? ReleaseNotes = null,
+    string? Changelog = null)
+{
+    public void Deconstruct(out IReadOnlyList<GuidePage> tour, out IReadOnlyList<GuidePage> news, out Func<bool> isBusy,
+        out Uri? releaseNotes) => (tour, news, isBusy, releaseNotes) = (Tour, News, IsBusy, ReleaseNotes);
+}

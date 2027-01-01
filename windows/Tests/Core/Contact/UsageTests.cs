@@ -390,4 +390,12 @@ public sealed class UsageTests
         Assert.Equal("true", UsageData.Settings(true, () => new(true, false, false))["updateChecks"]);
         Assert.Equal("false", UsageData.Settings(true, () => new(true, false, false))["autoInstall"]);
     }
+    [Theory]
+    [InlineData(false, UpdatePopUp.WhenOut, "off")]
+    [InlineData(true, UpdatePopUp.WhenOut, "rightAway")]
+    [InlineData(true, UpdatePopUp.Weekly, "weekly")]
+    [InlineData(true, UpdatePopUp.Never, "never")]
+    public void UpdateNoticeChoiceIsReportedWhenSupplied(bool checks, UpdatePopUp choice, string expected) =>
+        Assert.Equal(expected, UsageData.Settings(true, () => new(checks, false, false, choice))["updateChecks"]);
+
 }

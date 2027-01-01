@@ -131,6 +131,73 @@ public sealed class GuideStateTests
         Assert.Empty(GuideSchedule.Manual(store, Array.Empty<Page>(), "0.8.0").Pages);
     }
 
+    private static Changelog Log(int count) => new(string.Join("\n\n", Enumerable.Range(1, count).Reverse()
+        .Select(i => $"## [1.{i}] - 2026-01-01\n\n- Change {i}.")));
+
+    [Fact]
+    public void OneReleaseWithNoPictureWaitsForAnotherRelease()
+    {
+        var store = Store("1.0");
+        var log = Log(2);
+        Assert.Equal(GuideOpening.Nothing, GuideSchedule.Plan<Page>(store, [], "1.1", true, false, log).Opening);
+        Assert.Equal("1.0", store.NewsSeenVersion);
+        var plan = GuideSchedule.Plan<Page>(store, [], "1.2", true, false, log);
+        Assert.Equal(GuideOpening.News, plan.Opening);
+        Assert.Empty(plan.Batch.Pages);
+        Assert.Equal(["1.2", "1.1"], plan.Batch.Summary!.Releases.Select(release => release.Version));
+    }
+
+    [Fact]
+    public void SummaryNeedsTwoMissedReleasesAndAnEarlierSeenVersion()
+    {
+        Page[] pages = [new("first", "1.1"), new("second", "1.2")];
+        var log = Log(2);
+        Assert.True(GuideSchedule.Batch(pages, "1.2", "1.2", log).IsEmpty);
+        Assert.Null(GuideSchedule.Batch(pages, "1.1", "1.2", log).Summary);
+        Assert.Null(GuideSchedule.Batch(pages, "0", "1.2", log).Summary);
+        Assert.Null(GuideSchedule.Batch(pages, "1.0", "1.2", null).Summary);
+        var only = GuideSchedule.Batch<Page>([], "1.0", "1.2-beta.1", log);
+        Assert.False(only.IsEmpty);
+        Assert.Equal(["1.2", "1.1"], only.Summary!.Releases.Select(release => release.Version));
+    }
+
+    [Fact]
+    public void SummaryKeepsFiveCoveredPicturesByStampAndAllUnlistedPictures()
+    {
+        var pictures = Enumerable.Range(1, 15).Select(i => new Page($"p{i}", $"1.{i}"));
+        Page[] pages = [new("updated", "1.1", "1.14"), new("unlisted", "1.4.1"), .. pictures];
+        var batch = GuideSchedule.Batch(pages, "1.0", "1.15", Log(15));
+        Assert.Equal(15, batch.Summary!.Releases.Count);
+        Assert.Equal(["p12", "p13", "p14", "p15", "unlisted", "updated"], batch.Pages.Select(page => page.Id).Order());
+    }
+
+    [Fact]
+    public void ManualReplayKeepsItsBoundsAndDoesNotConsumeNewsInTheTour()
+    {
+        var log = Log(3);
+        var store = Store("1.0");
+        var pending = GuideSchedule.PendingNews<Page>(store, [], "1.3", log);
+        Assert.Equal(3, pending.Summary!.Releases.Count);
+        Assert.Equal(GuideOpening.Nothing, GuideSchedule.Plan<Page>(store, [], "1.3", true, true, log).Opening);
+        GuideSchedule.ClosedTour(store, "1.3", consumeNews: false);
+        Assert.Equal("1.0", store.NewsSeenVersion);
+        Assert.Equal(pending.Summary.Releases, GuideSchedule.Manual<Page>(store, [], "1.3", log).Summary!.Releases);
+        GuideSchedule.ClosedNews(store, pending.From, pending.Through);
+        Assert.Equal(pending.Summary.Releases, GuideSchedule.Manual<Page>(store, [], "1.3", log).Summary!.Releases);
+
+        var downgrade = GuideSchedule.Manual<Page>(store, [], "1.2", log);
+        Assert.Equal("1.2", downgrade.Through);
+        Assert.Equal(["1.2", "1.1"], downgrade.Summary!.Releases.Select(release => release.Version));
+        GuideSchedule.ClosedNews(store, downgrade.From, downgrade.Through);
+        Assert.Equal("1.3", store.NewsSeenVersion);
+        Assert.Equal("1.3", store.NewsThrough);
+
+        Assert.Equal(GuideOpening.Nothing, GuideSchedule.Plan<Page>(store, [], "1.5", true, false, log).Opening);
+        Assert.Equal("1.5", store.NewsSeenVersion);
+        Assert.Equal(pending.Summary.Releases, GuideSchedule.Manual<Page>(store, [], "1.5", Log(5)).Summary!.Releases);
+        Assert.Empty(GuideSchedule.Manual(store, new[] { new Page("future", "1.8") }, "0.9", log).Pages);
+    }
+
     [Fact]
     public void Test17Parsing()
     {

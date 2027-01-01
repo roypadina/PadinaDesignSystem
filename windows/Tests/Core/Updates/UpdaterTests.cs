@@ -686,23 +686,30 @@ public sealed class UpdaterTests : IAsyncLifetime
         await clock.TickUntil(installed.Task, TimeSpan.FromSeconds(2));
     }
 
-    [Fact]
-    public async Task ARestartFindsTheOfferAgainWithoutShowingItTwice()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARestartFindsTheOfferAndOnlyRepeatsAnUnansweredNotice(bool answered)
     {
         server.Publish();
         using (var first = Make(saved: KitStore.For(App)))
         {
             await first.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
-            Assert.Equal([false], shows);
+            Assert.Equal("2.0", first.Notice?.Version);
+            first.NoticePresented("2.0");
+            if (answered) first.DismissNotice("2.0");
         }
         using var again = Make(saved: KitStore.For(App));
+        Assert.Equal("2.0", again.OfferedVersion);
         clock.Forward(TimeSpan.FromHours(8));
         await again.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
         Assert.Equal(UpdateStatus.Available, again.State.Status);
-        Assert.Equal([false], shows);
+        Assert.Equal(answered ? null : "2.0", again.Notice?.Version);
+        Assert.Empty(shows);
 
         var asked = server.Requests.Count;
         using var updated = Make(App with { Version = "2" }, KitStore.For(App));
+        Assert.Null(updated.OfferedVersion);
         await updated.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
         Assert.Equal(asked, server.Requests.Count);
     }
@@ -944,22 +951,327 @@ public sealed class UpdaterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AutomaticFindsShowOnceWhenFreeAndNeverActivate()
+    public async Task AutomaticFindsQueueOneNoticeWhenFreeAndNeverOpenTheWindow()
     {
         server.Publish();
         using var updater = Make();
+        var queued = 0;
+        updater.NoticeChanged += () => { if (updater.Notice is not null) queued++; };
         busy = "a review is running";
         var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
         await updater.Poll(started);
         Assert.Equal(UpdateStatus.Available, updater.State.Status);
-        Assert.Empty(shows);
+        Assert.Equal(0, queued);
         busy = null;
         await updater.Poll(started);
         await updater.Poll(started);
-        Assert.Equal([false], shows);
+        Assert.Equal(1, queued);
+        Assert.Null(store.Text("updates.shownVersion"));
+        Assert.Null(store.Date("updates.lastPopUp"));
+        updater.NoticePresented("2.0");
+        var presented = store.Date("updates.lastPopUp");
+        Assert.Equal(clock.GetUtcNow(), presented);
+        clock.Forward(TimeSpan.FromMinutes(1));
+        updater.NoticePresented("2.0.0");
+        Assert.Equal(presented, store.Date("updates.lastPopUp"));
+        Assert.Empty(shows);
 
-        updater.ShowUpdate();
-        Assert.Equal([false, true], shows);
+        await updater.ShowUpdate();
+        Assert.Equal([true], shows);
+        Assert.Equal("2.0.0.0", store.Text("updates.shownVersion"));
+        Assert.Null(updater.Notice);
+    }
+
+    [Fact]
+    public async Task WeeklyHonorsTheLastPresentationAndAnExplicitLaterWins()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.PopUp = UpdatePopUp.Weekly;
+        var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+        await updater.Poll(started);
+        updater.NoticePresented("2.0");
+        updater.SnoozeNotice("2.0.0", TimeSpan.FromDays(1));
+        Assert.Null(updater.Notice);
+        Assert.Equal("2.0", updater.OfferedVersion);
+
+        clock.Forward(TimeSpan.FromDays(1) - TimeSpan.FromSeconds(1));
+        await updater.Poll(started);
+        Assert.Null(updater.Notice);
+        clock.Forward(TimeSpan.FromSeconds(1));
+        await updater.Poll(started);
+        Assert.Equal("2.0", updater.Notice?.Version);
+        updater.NoticePresented("2.0");
+
+        server.Publish(server.Cast(server.Item("3.0")));
+        clock.Forward(TimeSpan.FromDays(7) - TimeSpan.FromSeconds(1));
+        await updater.Poll(started);
+        Assert.Equal("3.0", updater.OfferedVersion);
+        Assert.Null(updater.Notice);
+        clock.Forward(TimeSpan.FromSeconds(1));
+        await updater.Poll(started);
+        Assert.Equal("3.0", updater.Notice?.Version);
+    }
+
+    [Fact]
+    public async Task TheNoticeCanBeHiddenAndAClosedVersionStaysClosedAfterANewerOffer()
+    {
+        server.Publish();
+        using (var updater = Make(saved: KitStore.For(App)))
+        {
+            var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+            await updater.Poll(started);
+            updater.PopUp = UpdatePopUp.Never;
+            Assert.Null(updater.Notice);
+            Assert.Equal("2.0", updater.OfferedVersion);
+            updater.PopUp = UpdatePopUp.WhenOut;
+            await updater.Poll(started);
+            updater.CheckAutomatically = false;
+            Assert.Null(updater.Notice);
+            updater.CheckAutomatically = true;
+            await updater.Poll(started);
+            Assert.Equal("2.0", updater.Notice?.Version);
+            updater.DismissNotice("2.0");
+
+            server.Publish(server.Cast(server.Item("3")));
+            clock.Forward(TimeSpan.FromDays(1));
+            await updater.Poll(started);
+            Assert.Equal("3", updater.Notice?.Version);
+            updater.DismissNotice("3");
+        }
+
+        server.Publish(server.Cast(server.Item("2.0.0")));
+        clock.Forward(TimeSpan.FromDays(1));
+        using var again = Make(saved: KitStore.For(App));
+        await again.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+        Assert.Equal("2.0.0", again.OfferedVersion);
+        Assert.Null(again.Notice);
+        using var installed = Make(App with { Version = "2.0" }, KitStore.For(App));
+        Assert.False(KitStore.For(App).Node("updates.reminders")!.AsObject().ContainsKey("2.0.0.0"));
+    }
+
+    [Fact]
+    public async Task LaterSurvivesANewerOfferAndARestart()
+    {
+        var start = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+        server.Publish();
+        using (var first = Make(saved: KitStore.For(App)))
+        {
+            await first.Poll(start);
+            first.NoticePresented("2.0");
+            first.SnoozeNotice("2.0", TimeSpan.FromDays(7));
+            clock.Forward(TimeSpan.FromDays(1));
+            server.Publish(server.Cast(server.Item("3.0")));
+            await first.Poll(start);
+            Assert.Equal("3.0", first.Notice?.Version);
+        }
+
+        clock.Forward(TimeSpan.FromDays(1));
+        server.Publish(server.Cast(server.Item("2")));
+        using var again = Make(saved: KitStore.For(App));
+        await again.Poll(start);
+        Assert.Equal("2", again.OfferedVersion);
+        Assert.Null(again.Notice);
+        clock.Forward(TimeSpan.FromDays(5));
+        await again.Poll(start);
+        Assert.Equal("2", again.Notice?.Version);
+    }
+
+    [Theory]
+    [InlineData(UpdatePopUp.WhenOut, 1)]
+    [InlineData(UpdatePopUp.Weekly, 7)]
+    public async Task WindowLaterBringsBackAnAnsweredOfferAndPausesInstallation(UpdatePopUp popUp, int days)
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.PopUp = popUp;
+        updater.InstallAutomatically = true;
+        var started = clock.GetUtcNow();
+        await updater.CheckNow();
+        Assert.True(updater.NoticeInstallsAutomatically);
+        await updater.RemindLater();
+        Assert.False(updater.NoticeInstallsAutomatically);
+        Assert.Null(store.Text("updates.shownVersion"));
+        idle = TimeSpan.FromMinutes(6);
+        await updater.Poll(started);
+        Assert.Empty(starts);
+
+        // Avoid a new scheduled check, which independently lifts the install pause.
+        clock.Forward(TimeSpan.FromDays(days) - TimeSpan.FromSeconds(1));
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Null(updater.Notice);
+        clock.Forward(TimeSpan.FromSeconds(1));
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal("2.0", updater.Notice?.Version);
+        Assert.False(updater.NoticeInstallsAutomatically);
+        Assert.Empty(starts);
+    }
+
+    [Fact]
+    public async Task SnoozingTheNoticeDoesNotPauseAutomaticInstallation()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.PopUp = UpdatePopUp.WhenOut;
+        updater.InstallAutomatically = true;
+        var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+        await updater.Poll(started);
+        Assert.Equal("2.0", updater.Notice?.Version);
+        Assert.True(updater.NoticeInstallsAutomatically);
+        updater.SnoozeNotice("2.0", TimeSpan.FromDays(1));
+        Assert.Null(updater.Notice);
+        idle = TimeSpan.FromMinutes(6);
+        await updater.Poll(started);
+        Assert.Single(starts);
+        Assert.Null(updater.Notice);
+    }
+
+    [Fact]
+    public async Task AQueuedVersionDoesNotUseTheWeeklySlotAndAWithdrawalClosesIt()
+    {
+        using var updater = Make();
+        updater.PopUp = UpdatePopUp.Weekly;
+        var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+        server.Publish();
+        await updater.Poll(started);
+        Assert.Equal("2.0", updater.Notice?.Version);
+        clock.Forward(TimeSpan.FromDays(1));
+        server.Publish(server.Cast(server.Item("3")));
+        await updater.Poll(started);
+        Assert.Equal("3", updater.Notice?.Version);
+        updater.NoticePresented("2.0");
+        Assert.Null(store.Date("updates.lastPopUp"));
+        updater.NoticePresented("3");
+        Assert.Equal(clock.GetUtcNow(), store.Date("updates.lastPopUp"));
+
+        server.Withdraw();
+        clock.Forward(TimeSpan.FromDays(1));
+        await updater.Poll(started);
+        Assert.Null(updater.OfferedVersion);
+        Assert.Null(updater.Notice);
+    }
+
+    [Fact]
+    public async Task AnExplicitInstallWorksWithChecksAndNoticesOff()
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.CheckAutomatically = false;
+        updater.PopUp = UpdatePopUp.Never;
+        await updater.CheckNow();
+        await updater.Install();
+        Assert.Single(starts);
+        Assert.Null(updater.Notice);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheNoticeOnlyPromisesAutomaticInstallationAfterAGoodCheckAndNoEarlierFailure(bool failedInstall)
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.PopUp = UpdatePopUp.WhenOut;
+        updater.InstallAutomatically = true;
+        if (failedInstall) await updater.ApplyOutcome(new("2.0", Failed: true));
+        var started = clock.GetUtcNow() - TimeSpan.FromMinutes(3);
+        await updater.Poll(started);
+        Assert.Equal("2.0", updater.Notice?.Version);
+        Assert.Equal(!failedInstall, updater.NoticeInstallsAutomatically);
+
+        server.Publish(missingSignature: true);
+        clock.Forward(TimeSpan.FromDays(1));
+        await updater.Poll(started);
+        Assert.Equal("2.0", updater.Notice?.Version);
+        Assert.False(updater.NoticeInstallsAutomatically);
+    }
+
+    [Fact]
+    public async Task TrayChecksBeforeOpeningASavedOfferAndKeepsItAfterAFailedCheck()
+    {
+        store.Set("updates.offeredVersion", "2.4.0.0");
+        store.Set("updates.shownVersion", "2.4");
+        using var updater = Make();
+        updater.CheckAutomatically = false;
+        updater.PopUp = UpdatePopUp.Never;
+        Assert.Equal("2.4", updater.OfferedVersion);
+        server.Publish(server.Cast(server.Item("2.5.0")), missingSignature: true);
+        UpdateStatus? whenOpened = null;
+        updater.ShowRequested += _ => whenOpened = updater.State.Status;
+        await updater.ShowUpdate();
+        Assert.Equal([true], shows);
+        Assert.Equal(UpdateStatus.Failed, whenOpened);
+        Assert.Equal("2.4", updater.OfferedVersion);
+
+        server.Publish(server.Cast(server.Item("2.5.0")));
+        await updater.ShowUpdate();
+        Assert.Equal(UpdateStatus.Available, whenOpened);
+        Assert.Equal("2.5.0", updater.OfferedVersion);
+        using (var restart = Make()) Assert.Equal("2.5.0", restart.OfferedVersion);
+        server.Withdraw();
+        await updater.CheckNow();
+        Assert.Null(updater.OfferedVersion);
+    }
+
+    [Fact]
+    public void PopupDefaultFollowsAutomaticInstallUntilChosen()
+    {
+        using var updater = Make();
+        Assert.Equal(UpdatePopUp.WhenOut, updater.PopUp);
+        Assert.Null(store.Text("updates.popUp"));
+        updater.InstallAutomatically = true;
+        Assert.Equal(UpdatePopUp.Never, updater.PopUp);
+        Assert.Null(store.Text("updates.popUp"));
+        updater.PopUp = UpdatePopUp.Weekly;
+        Assert.Equal("weekly", store.Text("updates.popUp"));
+        updater.InstallAutomatically = false;
+        Assert.Equal(UpdatePopUp.Weekly, updater.PopUp);
+        Assert.Equal(UpdatePopUp.Weekly, updater.ForUsageData.PopUp);
+    }
+
+    [Fact]
+    public async Task NotesFromTheSignedFeedCanChangeWithoutReplacingTheDownload()
+    {
+        const string markdown = """
+            ## [Unreleased]
+            Draft
+
+            ## v2.0 - 2027-01-06
+            ### Changed
+            - **Use** [the guide](https://example.com) with `Ctrl+G`.
+
+            ## [1.8] - 2027-01-01
+            - Older & still new here.
+
+            ## [1.0]
+            Installed.
+            """;
+        using var updater = Make();
+        Publish(markdown);
+        await updater.CheckNow();
+        var legacy = updater.State.Notes;
+        Assert.Equal(new UpdateNotes[] { new("v2.0", "2027-01-06", "Changed\n• Use the guide with Ctrl+G."),
+            new("1.8", "2027-01-01", "• Older & still new here.") }, updater.State.Releases);
+        busy = "a review is running";
+        await updater.Install();
+        var staged = Assert.Single(Directory.GetFiles(Downloads));
+
+        Publish(markdown.Replace("Older", "An older note"));
+        await updater.CheckNow();
+        Assert.Equal(legacy, updater.State.Notes);
+        Assert.Equal("• An older note & still new here.", updater.State.Releases[1].Text);
+        Assert.Equal(UpdateStatus.Ready, updater.State.Status);
+        Assert.True(File.Exists(staged));
+        busy = null;
+        await updater.Install();
+        Assert.Single(server.Requests, path => path == LocalFeed.SetupPath);
+
+        void Publish(string text)
+        {
+            var item = server.Item();
+            item.Add(new XElement(XName.Get("changelog", "https://padina.dev/kit"), text));
+            server.Publish(server.Cast(item));
+        }
     }
 
     [Fact]
@@ -1155,6 +1467,7 @@ public sealed class UpdaterTests : IAsyncLifetime
         });
         updater.Changed += changes.Add;
         updater.ShowRequested += shows.Add;
+        updater.NoticeChanged += () => { };
         return updater;
     }
 

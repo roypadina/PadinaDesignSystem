@@ -6,7 +6,7 @@ using System.Xml;
 namespace PadinaKit;
 
 /// <summary>Checks the app's signed feed and hands a verified update to the setup when the app can stop.</summary>
-public sealed class Updater : IDisposable
+public sealed partial class Updater : IDisposable
 {
     private const string LastGood = "updates.lastGoodCheck";
     private const string LastFailure = "updates.lastFailedCheck";
@@ -14,6 +14,7 @@ public sealed class Updater : IDisposable
     private const string Newest = "updates.newestVersion";
     private const string Skipped = "updates.skippedVersion";
     private const string Offered = "updates.offeredVersion";
+    private const string OfferedSpelling = "updates.offeredVersionText";
     private const string Shown = "updates.shownVersion";
     private const string CheckSetting = "updates.autoCheck";
     private const string InstallSetting = "updates.autoInstall";
@@ -41,7 +42,7 @@ public sealed class Updater : IDisposable
     private UpdateRelease? release;
     private string? downloaded;
     private InstallRequest request;
-    private bool automaticPaused;
+    private volatile bool automaticPaused;
     private bool cleaned;
     private volatile bool handedOver;
     private int withdrawals;
@@ -68,6 +69,7 @@ public sealed class Updater : IDisposable
         stop = lifetime.Token;
         enabled = app.UpdateFeed is not null && !string.IsNullOrWhiteSpace(app.UpdateKey);
         state = new(enabled ? UpdateStatus.Idle : UpdateStatus.Off);
+        reminders = LoadReminders();
     }
 
     /// <summary>The app that owns the update.</summary>
@@ -98,7 +100,7 @@ public sealed class Updater : IDisposable
         set
         {
             store.Set(CheckSetting, value);
-            wake.Writer.TryWrite(true);
+            SettingsChanged();
         }
     }
 
@@ -109,12 +111,13 @@ public sealed class Updater : IDisposable
         set
         {
             lock (launching) store.Set(InstallSetting, value);
-            wake.Writer.TryWrite(true);
+            SettingsChanged();
         }
     }
 
     /// <summary>The user's choices, for <see cref="UsageData"/>.</summary>
-    public UsageUpdateSettings ForUsageData => new(CheckAutomatically, InstallAutomatically, UpdateFeed.Number(store.Text(Skipped)) > Running);
+    public UsageUpdateSettings ForUsageData => new(CheckAutomatically, InstallAutomatically,
+        UpdateFeed.Number(store.Text(Skipped)) > Running, PopUp);
 
     /// <summary>Reports changes on the app thread.</summary>
     public event Action<UpdateState>? Changed;
@@ -134,7 +137,19 @@ public sealed class Updater : IDisposable
     }
 
     /// <summary>Checks now and shows the result, including when the app is up to date.</summary>
-    public Task CheckNow() => Run(() => Check(manual: true));
+    public Task CheckNow() => ManualCheck();
+
+    private Task ManualCheck(bool showWhenChecking = true)
+    {
+        if (!enabled || stop.IsCancellationRequested) return Task.CompletedTask;
+        AnswerOffer(OfferedVersion);
+        host.OnAppThread(() => NoticeChanged?.Invoke());
+        return Run(async () =>
+        {
+            await Check(manual: true, showWhenChecking);
+            if (!showWhenChecking) Show(activate: true);
+        });
+    }
 
     /// <summary>Downloads and installs the offered version. With <paramref name="now"/> also during the work that <see cref="State"/> names.</summary>
     public Task Install(bool now = false) => Install(State.Version, now ? State.BusyWith : null);
@@ -153,7 +168,7 @@ public sealed class Updater : IDisposable
     internal Task SkipVersion(string? version) => Withdraw(version, () =>
     {
         store.Set(Skipped, release!.Number.ToString());
-        store.Remove(Offered);
+        store.Remove(Offered, OfferedSpelling);
         store.Set(LastResult, SkippedWords(release.Version));
         ClearRelease();
         Set(UpdateStatus.Idle);
@@ -164,9 +179,10 @@ public sealed class Updater : IDisposable
 
     internal Task RemindLater(string? version) => Withdraw(version, () =>
     {
-        store.Set(Shown, release!.Number.ToString());
         request = InstallRequest.None;
         automaticPaused = true;
+        SnoozeOffer(release!.Version, PopUp == UpdatePopUp.Weekly ? PopUpWeek : TimeSpan.FromDays(1));
+        host.OnAppThread(() => NoticeChanged?.Invoke());
         Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready);
     });
 
@@ -189,19 +205,22 @@ public sealed class Updater : IDisposable
         lock (launching) lifetime.Cancel();
         feed.Dispose();
         lifetime.Dispose();
+        host.OnAppThread(() => NoticeChanged?.Invoke());
     }
 
-    internal void ShowUpdate()
+    internal Task ShowUpdate()
     {
-        if (UpdateFeed.Number(State.Version) is { } number) store.Set(Shown, number.ToString());
+        if (State.Version is not { } version) return ManualCheck(showWhenChecking: false);
+        AnswerOffer(version);
+        host.OnAppThread(() => NoticeChanged?.Invoke());
         Show(activate: true);
+        return Task.CompletedTask;
     }
 
     internal Task Poll(DateTimeOffset startedAt) => Run(async () =>
     {
-        // The offer itself is not saved: after a restart it comes from the feed again, without waiting a day.
-        var outstanding = release is null && State.Status != UpdateStatus.Failed &&
-            (SteppedBack || UpdateFeed.Number(store.Text(Offered)) > Running);
+        // Only the version is saved. Get the offer itself from the feed again, without waiting a day.
+        var outstanding = release is null && State.Status != UpdateStatus.Failed && (SteppedBack || OfferedVersion is not null);
         var due = LastCheckFailed ? Since(store.Date(LastFailure)) >= TimeSpan.FromHours(1) :
             outstanding || Since(store.Date(LastGood)) >= TimeSpan.FromDays(1);
         if (CheckAutomatically && Since(startedAt) >= FirstDelay && due)
@@ -209,19 +228,14 @@ public sealed class Updater : IDisposable
 
         if (release is null || handedOver) return;
         // A failed check can mean the version was withdrawn: only the user installs it then.
-        var auto = InstallAutomatically && !automaticPaused && !LastCheckFailed && store.Flag(FailedKey(release.Number)) != true;
+        var auto = InstallsAutomatically(release.Number);
         if (request == InstallRequest.Automatic && !auto)
         {
             request = InstallRequest.None;
             Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready);
         }
         if (auto && request == InstallRequest.None) request = InstallRequest.Automatic;
-        if (State.Status is UpdateStatus.Available or UpdateStatus.Ready or UpdateStatus.WaitingFor &&
-            store.Text(Shown) != release.Number.ToString() && await OnAppThread(host.BusyWith) is null)
-        {
-            store.Set(Shown, release.Number.ToString());
-            Show(activate: false);
-        }
+        await AskAbout(release);
         if (request != InstallRequest.None)
             await Advance(interrupt: null);
     });
@@ -299,10 +313,10 @@ public sealed class Updater : IDisposable
         finally { gate.Release(); }
     });
 
-    private async Task Check(bool manual)
+    private async Task Check(bool manual, bool showWhenChecking = true)
     {
         Set(UpdateStatus.Checking, "Checking for updates…");
-        if (manual) Show(activate: true);
+        if (manual && showWhenChecking) Show(activate: true);
         UpdateRelease? found;
         bool published;
         try
@@ -329,18 +343,23 @@ public sealed class Updater : IDisposable
         if (skipped || found is null)
         {
             ClearRelease();
-            store.Remove(Offered);
+            store.Remove(Offered, OfferedSpelling);
             var result = skipped ? SkippedWords(found!.Version) : published ? UpToDate : NothingPublished;
             store.Set(LastResult, result);
             Set(UpdateStatus.UpToDate, result);
             return;
         }
 
-        if (release is not null && release with { Notes = found.Notes } != found) ClearRelease();
+        if (release is not null)
+        {
+            if (release with { Notes = found.Notes, Releases = found.Releases } != found) ClearRelease();
+            else if (release.Releases.SequenceEqual(found.Releases)) found = found with { Releases = release.Releases };
+        }
         release = found;
         store.Set(Offered, found.Number.ToString());
+        store.Set(OfferedSpelling, found.Version);
         store.Set(LastResult, $"Version {found.Version} is available.");
-        if (manual) store.Set(Shown, found.Number.ToString());
+        if (manual) AnswerOffer(found.Version);
         Set(downloaded is null ? UpdateStatus.Available : UpdateStatus.Ready);
         if (manual) wake.Writer.TryWrite(true);
     }
@@ -497,9 +516,13 @@ public sealed class Updater : IDisposable
 
     private void Set(UpdateStatus status, string? message = null, int progress = 0, string? busy = null, bool background = false)
     {
-        var next = new UpdateState(status, release?.Version, release?.Notes ?? "", message, progress, busy, background);
+        var next = new UpdateState(status, release?.Version, release?.Notes ?? "", message, progress, busy, background)
+        {
+            Releases = release?.Releases ?? []
+        };
         if (state == next) return;
         state = next;
+        RefreshNotice();
         host.OnAppThread(() => Changed?.Invoke(next));
     }
 

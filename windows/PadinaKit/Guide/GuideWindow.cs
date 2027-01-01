@@ -8,8 +8,8 @@ namespace PadinaKit;
 internal sealed class GuideWindow : PDWindow
 {
     internal GuideWindow(string title, string appName, IReadOnlyList<GuidePage> pages, GuideLabel[] labels, int index,
-        bool isNews, Action releaseNotes, Action<string> showInGuide)
-        : this(title, new GuideView(appName, pages, labels, index, isNews, releaseNotes, showInGuide)) { }
+        bool isNews, Action releaseNotes, Action<string> showInGuide, GuideSummary? summary = null)
+        : this(title, new GuideView(appName, pages, labels, index, isNews, releaseNotes, showInGuide, summary)) { }
 
     private GuideWindow(string title, GuideView view) : base(title, view, GuideView.PageWidth)
     {

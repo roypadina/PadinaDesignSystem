@@ -6,9 +6,22 @@ public enum UpdateStatus
     Off, Idle, Checking, UpToDate, Available, Downloading, Ready, WaitingFor, Installing, Failed
 }
 
+/// <summary>When the update notice appears while automatic checks are on.</summary>
+public enum UpdatePopUp { WhenOut, Weekly, Never }
+
+/// <summary>A release's version, optional date and plain-text notes.</summary>
+public sealed record UpdateNotes(string Version, string? Date, string Text)
+{
+    internal string Heading => Date is { Length: > 0 } ? $"{Version} — {Date}" : Version;
+}
+
 /// <summary>The current update, its plain-text notes, and the words or progress for this step.</summary>
 public sealed record UpdateState(UpdateStatus Status, string? Version = null, string Notes = "",
-    string? Message = null, int Progress = 0, string? BusyWith = null, bool Background = false);
+    string? Message = null, int Progress = 0, string? BusyWith = null, bool Background = false)
+{
+    /// <summary>The releases between this app and the offer, newest first.</summary>
+    public IReadOnlyList<UpdateNotes> Releases { get; init; } = [];
+}
 
 /// <summary>The work to finish before ending, and the app thread on which to ask about it.</summary>
 /// <param name="BusyWith">Null when the app can stop, otherwise the words to show to the user, the same words as long as it is the same work.</param>

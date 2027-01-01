@@ -129,6 +129,51 @@ public sealed class GuideTests
         }
     });
 
+    private static readonly GuideSummary HarborSummary = new("1.25.8",
+    [
+        new("1.26.0", "2027-01-06", "• Keep the dock list in view as boats arrive."),
+        new("1.25.10", "2027-01-04", "• See each boat's next departure in the tray."),
+        new("1.25.9", "2027-01-02", "• Open the harbor timetable from the dock list.")
+    ]);
+
+    [Fact]
+    public void ATextOnlySummaryHasNewsAndNavigation() => Sta.Run(() =>
+    {
+        Look();
+        var app = new KitApp { Name = "Harbor", Slug = "harbor", Version = "1.26.0", Repo = new("https://example.com/harbor"), DataFolder = "" };
+        var raw = new KitStore(null);
+        var saved = new GuideStore(raw) { NewsSeenVersion = "1.25.8" };
+        var markdown = string.Join("\n\n", HarborSummary.Releases.Select(release => $"## [{release.Version}]\n{release.Text}"));
+        using var guide = new Guide(app, raw, new([Page("menu")], [], () => false, Changelog: markdown));
+        guide.Start(existingInstall: true, quietLaunch: true);
+        Assert.False(guide.IsShowing);
+        Assert.Equal("New", guide.MenuEntries()[1].Key);
+        GuideSchedule.ClosedNews(saved, "1.25.8", app.Version);
+        Assert.Empty(guide.MenuEntries()[1].Key);
+
+        var longSummary = HarborSummary with
+        {
+            Releases = HarborSummary.Releases.Select(note => note with { Text = string.Join('\n', Enumerable.Repeat(note.Text, 45)) }).ToArray()
+        };
+        var only = new GuideView("Harbor", [], [], 0, true, () => { }, _ => { }, longSummary);
+        var size = new Size(GuideView.PageWidth, GuideView.PageHeight);
+        only.Measure(size);
+        only.Arrange(new Rect(size));
+        only.UpdateLayout();
+        var scroll = Assert.Single(Elements(only).OfType<PDScroll>());
+        Assert.True(scroll.ExtentHeight > scroll.ViewportHeight);
+        Assert.Contains(Elements(only).OfType<TextBlock>(), word =>
+            AutomationProperties.GetName(word) == "Page 1 of 1: 3 updates since 1.25.8.");
+        Assert.True(only.IsLast);
+
+        var withPicture = new GuideView("Harbor", [Page("menu")], [new("New in 1.26.0")], 0, true, () => { }, _ => { }, HarborSummary);
+        Assert.False(withPicture.IsLast);
+        withPicture.GoTo(1);
+        Assert.True(withPicture.IsLast);
+        Assert.Contains(Elements(withPicture).OfType<TextBlock>(), word =>
+            AutomationProperties.GetName(word) == "Page 2 of 2: Find the tray menu. New in 1.26.0.");
+    });
+
     public static bool PicturesRequested => Environment.GetEnvironmentVariable("KIT_PICTURES") is { Length: > 0 };
 
     [Fact(Skip = "Set KIT_PICTURES to draw the guide.", SkipUnless = nameof(PicturesRequested))]
@@ -150,6 +195,8 @@ public sealed class GuideTests
                 var theme = dark ? "dark" : "light";
                 Save("guide", new GuideView("Harbor", [tour, Page("next")], [new(null), new("New")], 0, false, () => { }, _ => { }));
                 Save("whats-new", new GuideView("Harbor", [news], [new("Updated in 1.1", news.Changed)], 0, true, () => { }, _ => { }));
+                Save("whats-new-summary", new GuideView("Harbor", [news], [new("Updated in 1.26.0", news.Changed)],
+                    0, true, () => { }, _ => { }, HarborSummary));
 
                 void Save(string name, GuideView view) => PDPicture.Save(view, Path.Combine(folder, $"{name}-{theme}.png"),
                     GuideView.PageWidth, GuideView.PageHeight);

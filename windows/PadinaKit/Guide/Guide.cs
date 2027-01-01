@@ -9,6 +9,7 @@ namespace PadinaKit;
 public sealed class Guide(KitApp app, KitStore store, GuideApp content) : IDisposable
 {
     private readonly GuideStore state = new(store);
+    private readonly Changelog? changelog = content.Changelog is { } text ? new(text) : null;
     private readonly DispatcherTimer wait = new(DispatcherPriority.Background);
     private GuideWindow? window;
     private bool planned;
@@ -39,9 +40,9 @@ public sealed class Guide(KitApp app, KitStore store, GuideApp content) : IDispo
     public IReadOnlyList<PDMenuEntry> MenuEntries()
     {
         PDMenuEntry tour = new(TourTitle, () => ShowTour());
-        if (!content.News.Any(page => ((IGuideStamped)page).IsReleased)) return [tour];
-        var pending = GuideSchedule.PendingNews(state, content.News, app.Version).Count > 0;
-        return [tour, new(NewsTitle, ShowNews, Key: pending ? "New" : "")];
+        var pending = GuideSchedule.PendingNews(state, content.News, app.Version, changelog);
+        if (pending.IsEmpty && GuideSchedule.Manual(state, content.News, app.Version, changelog).IsEmpty) return [tour];
+        return [tour, new(NewsTitle, ShowNews, Key: pending.IsEmpty ? "" : "New")];
     }
 
     /// <summary>Opens the tour at the requested page, or the first page.</summary>
@@ -51,46 +52,47 @@ public sealed class Guide(KitApp app, KitStore store, GuideApp content) : IDispo
         OpenTour(id);
     }
 
-    private void OpenTour(string? id = null)
+    private void OpenTour(string? id = null, bool automatic = false)
     {
         var index = 0;
         for (var i = 0; i < content.Tour.Count; i++)
             if (content.Tour[i].Id == id) { index = i; break; }
         var labels = content.Tour.Select(page => new GuideLabel(GuideSchedule.TourCapsule(page, state.TourSeenVersion))).ToArray();
-        Show(content.Tour, labels, index, isNews: false, TourTitle, () => GuideSchedule.ClosedTour(state, app.Version));
+        Show(content.Tour, labels, index, isNews: false, TourTitle,
+            () => GuideSchedule.ClosedTour(state, app.Version, consumeNews: automatic || changelog is not { IsVersioned: true }));
     }
 
     /// <summary>Opens pending news, the last batch shown, or the newest released pages.</summary>
     public void ShowNews()
     {
         OpenedByUser?.Invoke(true);
-        var batch = GuideSchedule.Manual(state, content.News, app.Version);
-        ShowNews(batch.Pages, batch.From);
+        ShowNews(GuideSchedule.Manual(state, content.News, app.Version, changelog));
     }
 
     /// <summary>Previews all news, including NEXT pages, without marking it seen.</summary>
-    public void ShowAllNews() => ShowNews(content.News, "0", marksSeen: false);
+    public void ShowAllNews() => ShowNews(new(content.News, "0", app.Version), marksSeen: false);
 
-    private void ShowNews(IReadOnlyList<GuidePage> pages, string from, bool marksSeen = true)
+    private void ShowNews(GuideBatch<GuidePage> batch, bool marksSeen = true)
     {
-        var labels = pages.Select(page =>
+        var labels = batch.Pages.Select(page =>
         {
-            var badge = GuideSchedule.Badge(page, from);
+            var badge = GuideSchedule.Badge(page, batch.From);
             return new GuideLabel(badge.Text, badge.IsUpdated ? page.Changed : null);
         }).ToArray();
-        Show(pages, labels, 0, isNews: true, NewsTitle,
-            marksSeen ? () => GuideSchedule.ClosedNews(state, from, app.Version) : null);
+        Show(batch.Pages, labels, 0, isNews: true, NewsTitle,
+            marksSeen ? () => GuideSchedule.ClosedNews(state, batch.From, batch.Through) : null, batch.Summary);
     }
 
-    private void Show(IReadOnlyList<GuidePage> pages, GuideLabel[] labels, int index, bool isNews, string title, Action? markSeen)
+    private void Show(IReadOnlyList<GuidePage> pages, GuideLabel[] labels, int index, bool isNews, string title, Action? markSeen,
+        GuideSummary? summary = null)
     {
-        if (disposed || pages.Count == 0) return;
+        if (disposed || (pages.Count == 0 && summary is null)) return;
         var old = window;
         var next = new GuideWindow(title, app.Name, pages, labels, index, isNews, OpenReleaseNotes, id =>
         {
             markSeen?.Invoke();
             ShowTour(id);
-        });
+        }, summary);
         next.Closed += (_, _) =>
         {
             if (window == next) window = null;
@@ -110,7 +112,7 @@ public sealed class Guide(KitApp app, KitStore store, GuideApp content) : IDispo
     private void PlanOpening(bool existingInstall, bool quietLaunch)
     {
         if (disposed || planned) return;
-        var plan = GuideSchedule.Plan(state, content.News, app.Version, existingInstall, quietLaunch);
+        var plan = GuideSchedule.Plan(state, content.News, app.Version, existingInstall, quietLaunch, changelog);
         if (plan.Opening == GuideOpening.Nothing) return;
         planned = true;
         wait.Interval = TimeSpan.FromSeconds(3);
@@ -128,9 +130,9 @@ public sealed class Guide(KitApp app, KitStore store, GuideApp content) : IDispo
 
         StopWaiting();
         // A menu command may have opened and marked these pages during the delay.
-        var plan = GuideSchedule.Plan(state, content.News, app.Version, existingInstall: false, quietLaunch: false);
-        if (plan.Opening == GuideOpening.Tour) OpenTour();
-        if (plan.Opening == GuideOpening.News) ShowNews(plan.Pages, plan.From);
+        var plan = GuideSchedule.Plan(state, content.News, app.Version, existingInstall: false, quietLaunch: false, changelog);
+        if (plan.Opening == GuideOpening.Tour) OpenTour(automatic: true);
+        if (plan.Opening == GuideOpening.News) ShowNews(plan.Batch);
         if (IsShowing) state.AutoOpenedAt = DateTimeOffset.Now;
     }
 

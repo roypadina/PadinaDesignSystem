@@ -31,6 +31,12 @@ public sealed class GuideStore(KitStore store)
         set => store.Set("guide.newsFrom", value);
     }
 
+    internal string? NewsThrough
+    {
+        get => store.Text("guide.newsThrough");
+        set => store.Set("guide.newsThrough", value);
+    }
+
     /// <summary>When the guide last opened automatically, for the support card's quiet day.</summary>
     public DateTimeOffset? AutoOpenedAt
     {

@@ -5,7 +5,7 @@
 | Part | For | Start here |
 |---|---|---|
 | Base | Who the app is, a small store, one running copy, start at sign-in | `KitApp`, `KitStore`, `SingleInstance`, `SignInStart`, `FileWindow` |
-| Updates | Daily check, download, "not now" while the app works, handing over to the setup | `Updater`, `UpdateWindow`, `UpdateMenu`, `UpdateSettings` |
+| Updates | Daily check, a pop-up for a new version, all missed release notes and installation | `Updater`, `UpdateWindow`, `UpdateMenu`, `UpdateSettings` |
 | Setup | Install, update with a way back, uninstall | [Setup/padina.iss](Setup/padina.iss) |
 | Guide | A tour, and What's New after an update | `Guide`, `GuideApp`, `GuidePage` |
 | Contact | Bug reports without an account, contact cards, anonymous usage data with a switch | `ReportWindow`, `ContactCards`, `UsageData`, `UsageSettings` |
@@ -51,6 +51,8 @@ updater.Start();
 - `busyWith` runs often and must be quick. The user reads its words, so say what would be lost. `Report.BusyWith` is a report that the user is still writing. "Install Now" is still there, with a warning.
 - `end` is the app's own Quit, when it does more than shut down.
 - `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
+- Updates has two choices: whether to check every day and whether a new version brings a pop-up right away, once a week or never. When automatic installation is on and no pop-up choice is saved, the pop-up defaults to Never. The offer stays in the tray menu and Settings.
+- The pop-up stays until the user answers. What's New opens the update window, All Notes opens the changelog, and Later brings the pop-up back tomorrow or in a week. Remind Me Later in the update window also pauses installation until another check or an explicit install.
 - Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once. A version that waited longer than ten minutes is looked up again first: it can have been taken back.
 - The app ends only when the setup has checked everything and says that it is ready. If the setup cannot start, the app stays.
 - The version must be plain numbers, `1.2.0`. The build stops at `1.2.0-beta`: such an app could never update again.
@@ -65,13 +67,24 @@ updater.Start();
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:kit="https://padina.dev/kit">
   <channel>
     <item kit:app="harbor">
-      <description><![CDATA[Plain text for the update window.]]></description>
+      <description><![CDATA[The dock list keeps its place.]]></description>
+      <kit:changelog>## [1.2.0] - 2027-01-06
+- The dock list keeps its place.
+
+## [1.1.0] - 2027-01-04
+- See tide &amp; wind on the same page.</kit:changelog>
       <enclosure url="https://github.com/you/harbor/releases/download/v1.2.0/Harbor-Setup.exe"
                  length="71234567" sparkle:version="1.2.0" sparkle:edSignature="…" />
     </item>
   </channel>
 </rss>
 ```
+
+`kit:changelog` is optional. Put the newest whole version sections of CHANGELOG.md in it as escaped XML text, up to about 30 KB. The window shows the versions between the running one and the offer, newest first, from those sections. Older kits and feeds still use the description.
+
+## Guide
+
+Pass the app's embedded CHANGELOG.md text as `GuideApp.Changelog`. When two or more releases have passed since the user last saw What's New, a scrollable summary comes first. It is followed by up to five pictures for releases in the summary, plus any new pictures whose versions are absent from the changelog. A release with no picture can be included in the next summary.
 
 ## Setup
 
@@ -141,4 +154,4 @@ The `AppId` of the seven apps stands in `KitApps.UninstallKeys`: take it from th
 dotnet run --project windows/Tests/Core        # the rules, on any system
 ```
 
-The windows, the setup and a real update from one version to the next run in [CI](../.github/workflows/windows-kit.yml). Set `KIT_PICTURES` to a folder and the window tests draw every window into it, light and dark.
+The windows, the setup and a real update from one version to the next run in [CI](../.github/workflows/windows-kit.yml). Set `KIT_PICTURES` to a folder and the window tests draw the notices, Settings, update window and guide into it, light and dark.

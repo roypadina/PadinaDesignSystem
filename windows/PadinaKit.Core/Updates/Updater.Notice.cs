@@ -1,0 +1,205 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace PadinaKit;
+
+public sealed partial class Updater
+{
+    private const string PopUpSetting = "updates.popUp";
+    private const string LastPopUp = "updates.lastPopUp";
+    private const string Reminders = "updates.reminders";
+    private static readonly TimeSpan PopUpWeek = TimeSpan.FromDays(7);
+    private readonly Lock notices = new();
+    private readonly Dictionary<string, Reminder> reminders;
+    private Version? noticeNumber;
+    private bool noticePresented;
+
+    private sealed record Reminder(bool Closed = false, DateTimeOffset? Until = null);
+
+    /// <summary>The user's notice choice, defaulting to Never when updates install automatically.</summary>
+    public UpdatePopUp PopUp
+    {
+        get => store.Text(PopUpSetting) switch
+        {
+            "rightAway" => UpdatePopUp.WhenOut,
+            "weekly" => UpdatePopUp.Weekly,
+            "never" => UpdatePopUp.Never,
+            _ => InstallAutomatically ? UpdatePopUp.Never : UpdatePopUp.WhenOut
+        };
+        set
+        {
+            store.Set(PopUpSetting, PopUpValue(value));
+            SettingsChanged();
+        }
+    }
+
+    /// <summary>The current offer or the one found on the last run, until the feed is checked again.</summary>
+    public string? OfferedVersion
+    {
+        get
+        {
+            if (!Enabled) return null;
+            var current = State.Version;
+            var number = UpdateFeed.Number(current ?? store.Text(Offered));
+            if (number is null || number <= Running || number == UpdateFeed.Number(store.Text(Skipped))) return null;
+            var spelling = current ?? store.Text(OfferedSpelling);
+            return UpdateFeed.Number(spelling) == number ? spelling : DisplayVersion(number);
+        }
+    }
+
+    private static string DisplayVersion(Version number) =>
+        number.Revision != 0 ? number.ToString(4) : number.Build != 0 ? number.ToString(3) :
+        number.Minor != 0 ? number.ToString(2) : number.ToString(1);
+
+    internal static string PopUpValue(UpdatePopUp choice) => choice switch
+    {
+        UpdatePopUp.WhenOut => "rightAway",
+        UpdatePopUp.Weekly => "weekly",
+        UpdatePopUp.Never => "never",
+        _ => throw new ArgumentOutOfRangeException(nameof(choice))
+    };
+
+    internal event Action? SettingsUpdated;
+    internal event Action? NoticeChanged;
+
+    internal UpdateState? Notice
+    {
+        get
+        {
+            lock (notices)
+            {
+                var current = State;
+                return noticeNumber is not null && CanKeepNotice(current, noticeNumber) ? current : null;
+            }
+        }
+    }
+
+    internal bool NoticeInstallsAutomatically =>
+        UpdateFeed.Number(State.Version) is { } number && InstallsAutomatically(number);
+
+    private bool InstallsAutomatically(Version number) =>
+        InstallAutomatically && !automaticPaused && !LastCheckFailed && store.Flag(FailedKey(number)) != true;
+
+    private bool CanKeepNotice(UpdateState state, Version version) => !stop.IsCancellationRequested && CheckAutomatically &&
+        PopUp != UpdatePopUp.Never && state.Status != UpdateStatus.Installing && UpdateFeed.Number(state.Version) == version;
+
+    private void RefreshNotice()
+    {
+        lock (notices)
+            if (noticeNumber is not null && !CanKeepNotice(State, noticeNumber)) noticeNumber = null;
+    }
+
+    private void SettingsChanged()
+    {
+        RefreshNotice();
+        host.OnAppThread(() =>
+        {
+            SettingsUpdated?.Invoke();
+            NoticeChanged?.Invoke();
+        });
+        wake.Writer.TryWrite(true);
+    }
+
+    private bool NoticeDue(UpdateRelease current)
+    {
+        if (noticeNumber is not null || !CanKeepNotice(State, current.Number) ||
+            State.Status is not (UpdateStatus.Available or UpdateStatus.Ready or UpdateStatus.WaitingFor)) return false;
+        var reminder = reminders.GetValueOrDefault(current.Number.ToString());
+        if (reminder?.Closed == true) return false;
+        return reminder?.Until is { } later ? later <= clock.GetUtcNow() :
+            PopUp != UpdatePopUp.Weekly || Since(store.Date(LastPopUp)) >= PopUpWeek;
+    }
+
+    private async Task AskAbout(UpdateRelease current)
+    {
+        lock (notices)
+            if (NoticeChanged is null || !NoticeDue(current)) return;
+
+        await OnAppThread(() =>
+        {
+            if (host.BusyWith() is not null) return false;
+            lock (notices)
+            {
+                if (NoticeChanged is null || !NoticeDue(current)) return false;
+                noticeNumber = current.Number;
+                noticePresented = false;
+            }
+            NoticeChanged?.Invoke();
+            return true;
+        });
+    }
+
+    internal void NoticePresented(string version)
+    {
+        lock (notices)
+        {
+            if (noticeNumber is not { } number || number != UpdateFeed.Number(version) ||
+                noticePresented || !CanKeepNotice(State, number)) return;
+            noticePresented = true;
+            store.Set(LastPopUp, clock.GetUtcNow());
+            if (reminders.Remove(number.ToString())) SaveReminders();
+        }
+    }
+
+    internal void DismissNotice(string version)
+    {
+        lock (notices)
+            if (IsActiveNotice(version)) AnswerOffer(version);
+        host.OnAppThread(() => NoticeChanged?.Invoke());
+    }
+
+    private void AnswerOffer(string? version)
+    {
+        if (UpdateFeed.Number(version) is not { } number) return;
+        lock (notices)
+        {
+            reminders[number.ToString()] = new(Closed: true);
+            SaveReminders();
+            store.Set(Shown, number.ToString());
+            if (noticeNumber == number) noticeNumber = null;
+        }
+    }
+
+    internal void SnoozeNotice(string version, TimeSpan delay)
+    {
+        lock (notices)
+            if (IsActiveNotice(version)) SnoozeOffer(version, delay);
+        host.OnAppThread(() => NoticeChanged?.Invoke());
+        wake.Writer.TryWrite(true);
+    }
+
+    private bool IsActiveNotice(string version) =>
+        noticeNumber is { } number && number == UpdateFeed.Number(version) && CanKeepNotice(State, number);
+
+    private void SnoozeOffer(string version, TimeSpan delay)
+    {
+        var number = UpdateFeed.Number(version)!;
+        lock (notices)
+        {
+            reminders[number.ToString()] = new(Until: clock.GetUtcNow() + delay);
+            SaveReminders();
+            if (UpdateFeed.Number(store.Text(Shown)) == number) store.Remove(Shown);
+            if (noticeNumber == number) noticeNumber = null;
+        }
+    }
+
+    private Dictionary<string, Reminder> LoadReminders()
+    {
+        Dictionary<string, Reminder> saved;
+        try { saved = store.Node(Reminders)?.Deserialize<Dictionary<string, Reminder>>() ?? []; }
+        catch (JsonException) { saved = []; }
+
+        var count = saved.Count;
+        foreach (var key in saved.Keys.ToArray())
+            if (!(UpdateFeed.Number(key) > Running)) saved.Remove(key);
+        if (saved.Count != count) store.Set(Reminders, JsonSerializer.SerializeToNode(saved));
+        if (UpdateFeed.Number(store.Text(Shown)) is { } previous)
+        {
+            if (previous > Running) saved.TryAdd(previous.ToString(), new(Closed: true));
+            else store.Remove(Shown);
+        }
+        return saved;
+    }
+
+    private void SaveReminders() => store.Set(Reminders, JsonSerializer.SerializeToNode(reminders));
+}

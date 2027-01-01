@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="NetSparkleUpdater.SparkleUpdater" Version="[3.1.0]" />
     <InternalsVisibleTo Include="PadinaKit.Core.Tests" />
+    <InternalsVisibleTo Include="PadinaKit.Windows.Tests" />
     <InternalsVisibleTo Include="PadinaKit" />
   </ItemGroup>
 </Project>
