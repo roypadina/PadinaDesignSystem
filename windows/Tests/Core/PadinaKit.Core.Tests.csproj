@@ -9,6 +9,9 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <Using Include="Xunit" />
+    <None Update="History/vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="..\..\PadinaKit.History\PadinaKit.History.csproj" />
+    <ProjectReference Include="..\HistoryKitWriter\HistoryKitWriter.csproj" />
     <Compile Include="..\..\PadinaDesign\PopupGeometry.cs" Link="Design\PopupGeometry.cs" />
     <ProjectReference Include="..\..\PadinaKit.Core\PadinaKit.Core.csproj" />
   </ItemGroup>

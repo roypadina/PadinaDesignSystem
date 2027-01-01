@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PadinaKit.Core\PadinaKit.Core.csproj" />
+    <ProjectReference Include="..\PadinaKit.History\PadinaKit.History.csproj" />
     <ProjectReference Include="..\PadinaDesign\PadinaDesign.csproj" />
     <InternalsVisibleTo Include="PadinaKit.Windows.Tests" />
   </ItemGroup>
