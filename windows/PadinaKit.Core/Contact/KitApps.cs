@@ -15,5 +15,6 @@ public static class KitApps
         ["agentsmessager-windows"] = "{B45B84EC-75DB-4E57-8330-C2AD7540847F}_is1",
         ["ntfybar-windows"] = "{30F07E26-988D-42D2-9E1F-D135E224BC57}_is1",
         ["maccyplus-windows"] = "{11223B4F-1C65-48B2-B149-7ED42B3D0C70}_is1",
+        ["agentreminders-windows"] = "{EC37D3AC-336F-41FA-A53C-20398FD32232}_is1",
     };
 }
