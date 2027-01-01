@@ -98,7 +98,8 @@ public sealed class PDPopupSpot
         if (wasDragging) notify?.Invoke(false);
     }
 
-    internal void Detach(Window window) { if (_window == window) Detach(); }
+    internal bool AttachedTo(Window window) => _window == window;
+    internal void Detach(Window window) { if (AttachedTo(window)) Detach(); }
 
     /// <summary>Returns the frame for this layout. Pass the scale that was used for the normal frame, such as 1.5 for 144 DPI.</summary>
     public PDPixels Place(PDPixels normal, double normalScale)
@@ -174,16 +175,24 @@ public sealed class PDPopupSpot
     {
         if (!GetCursorPos(out var at)) { End(snap: false); return; }
         const int SwapButton = 23;
-        var promoted = _press?.Promoted == true;
-        var held = promoted ? Mouse.LeftButton == MouseButtonState.Pressed :
-            GetAsyncKeyState(GetSystemMetrics(SwapButton) == 0 ? 1 : 2) < 0;
-        if (!promoted && (held || IsDragging)) DragTo(at.Point);
+        if (_press?.Promoted == true)
+        {
+            if (Mouse.LeftButton != MouseButtonState.Pressed) End(snap: true);
+            return;
+        }
+        SampleMouse(at.Point, GetAsyncKeyState(GetSystemMetrics(SwapButton) == 0 ? 1 : 2) < 0);
+    }
+
+    internal void SampleMouse(PopupPoint at, bool held)
+    {
+        // A queued release may reach WPF after the watch sees the button go up.
+        DragTo(at);
         if (!held) End(snap: true);
     }
 
     private void DragTo(PopupPoint at, bool dpiChanged = false)
     {
-        if (_press is not { } press || _window is not { } window) return;
+        if (_press is not { } press || _window is not { } window || _menuOpen?.Invoke() == true) return;
         var began = !IsDragging;
         if (began ? !PopupGeometry.PassedThreshold(press.At, at, press.Scale) : !dpiChanged && at == _pointer) return;
         if (PopupGeometry.Nearest(_screens(), at) is not { } screen) return;
@@ -223,10 +232,10 @@ public sealed class PDPopupSpot
 
     private void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.NewValue is false) End(snap: false);
+        if (sender == _window && e.NewValue is false) End(snap: false);
     }
 
-    private void Closed(object? sender, EventArgs e) => Detach();
+    private void Closed(object? sender, EventArgs e) { if (sender is Window window) Detach(window); }
 
     private void End(bool snap)
     {

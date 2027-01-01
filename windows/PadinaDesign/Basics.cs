@@ -534,9 +534,11 @@ public static class PDMenu
     }
 
     /// <summary>Opens below <paramref name="from"/>, its right edges in line when <paramref name="right"/>.</summary>
-    public static void Below(FrameworkElement from, IEnumerable<PDMenuEntry?> entries, bool right = false, Action? closed = null)
+    public static void Below(FrameworkElement from, IEnumerable<PDMenuEntry?> entries, bool right = false, Action? closed = null) =>
+        ShowBelow(from, Make(entries), right, closed);
+
+    internal static void ShowBelow(FrameworkElement from, ContextMenu menu, bool right, Action? closed)
     {
-        var menu = Make(entries);
         var window = Window.GetWindow(from);
         void Away(object? s, EventArgs e) => menu.IsOpen = false;
         if (window is not null) window.Deactivated += Away;

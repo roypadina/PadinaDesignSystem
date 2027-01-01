@@ -313,7 +313,7 @@ public sealed partial class Updater : IDisposable
         finally { gate.Release(); }
     });
 
-    private async Task Check(bool manual, bool showWhenChecking = true)
+    private async Task Check(bool manual, bool showWhenChecking = true, Version? verifying = null)
     {
         Set(UpdateStatus.Checking, "Checking for updates…");
         if (manual && showWhenChecking) Show(activate: true);
@@ -338,7 +338,8 @@ public sealed partial class Updater : IDisposable
         store.Set(LastGood, clock.GetUtcNow());
         store.Remove(LastFailure);
         store.Set(Newest, found?.Number.ToString() ?? App.Version);
-        automaticPaused = false;
+        // With checks off, a verification can offer a replacement but only the known version can install itself.
+        automaticPaused = verifying is not null && found is not null && verifying != found.Number && !CheckAutomatically;
         var skipped = found is not null && UpdateFeed.Number(store.Text(Skipped)) == found.Number;
         if (skipped || found is null)
         {
@@ -394,8 +395,9 @@ public sealed partial class Updater : IDisposable
         // It can have waited for hours, and the version can be taken back meanwhile.
         if (background && Since(store.Date(LastGood)) > TimeSpan.FromMinutes(10))
         {
-            await Check(manual: false);
+            await Check(manual: false, verifying: current.Number);
             if (LastCheckFailed || downloaded is null) return;
+            current = release!;
         }
 
         Set(UpdateStatus.Installing, background: background);

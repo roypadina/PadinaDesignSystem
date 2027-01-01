@@ -80,7 +80,7 @@ public sealed class Guide(KitApp app, KitStore store, GuideApp content) : IDispo
             return new GuideLabel(badge.Text, badge.IsUpdated ? page.Changed : null);
         }).ToArray();
         Show(batch.Pages, labels, 0, isNews: true, NewsTitle,
-            marksSeen ? () => GuideSchedule.ClosedNews(state, batch.From, batch.Through) : null, batch.Summary);
+            marksSeen ? () => GuideSchedule.ClosedNews(state, batch) : null, batch.Summary);
     }
 
     private void Show(IReadOnlyList<GuidePage> pages, GuideLabel[] labels, int index, bool isNews, string title, Action? markSeen,

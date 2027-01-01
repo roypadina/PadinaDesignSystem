@@ -7,7 +7,7 @@ public static class PDSnooze
 {
     public static PDPopupButton Button(Action<TimeSpan> snooze, string text = "Snooze", string tip = "Show this pop-up again later",
         params IReadOnlyList<PDMenuEntry?> more) =>
-        new(text, Glyph: PDGlyph.Clock, Items: [.. Menu(snooze), .. more], Tip: tip);
+        new(text, Glyph: PDGlyph.Clock, Items: [.. Menu(snooze), .. more]) { Tip = tip };
 
     public static IReadOnlyList<PDMenuEntry> Menu(Action<TimeSpan> snooze) =>
     [

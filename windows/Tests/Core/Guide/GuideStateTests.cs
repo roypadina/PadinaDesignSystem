@@ -199,6 +199,25 @@ public sealed class GuideStateTests
     }
 
     [Fact]
+    public void ReplayingAnOldPictureLeavesAPicturelessReleaseForTheNextSummary()
+    {
+        var store = Store("1.0");
+        Page[] pages = [new("old", "1.0")];
+        var log = Log(2);
+        Assert.Equal(GuideOpening.Nothing, GuideSchedule.Plan(store, pages, "1.1", true, false, log).Opening);
+        var replay = GuideSchedule.Manual(store, pages, "1.1", log);
+        Assert.Equal("old", Assert.Single(replay.Pages).Id);
+        GuideSchedule.ClosedNews(store, replay);
+        Assert.Equal("1.0", store.NewsSeenVersion);
+        Assert.Null(store.NewsFrom);
+        Assert.Null(store.NewsThrough);
+        var next = GuideSchedule.PendingNews(store, pages, "1.2", log);
+        Assert.Equal(["1.2", "1.1"], next.Summary!.Releases.Select(release => release.Version));
+        GuideSchedule.ClosedNews(store, next);
+        Assert.Equal("1.2", store.NewsSeenVersion);
+    }
+
+    [Fact]
     public void Test17Parsing()
     {
         Assert.Equal(GuideVersion.Parse("1.2"), GuideVersion.Parse("1.2.0"));

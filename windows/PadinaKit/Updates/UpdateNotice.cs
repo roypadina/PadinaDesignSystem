@@ -30,7 +30,7 @@ internal sealed class UpdateNotice : IDisposable
         if (displayed == (version, count, automatic)) return;
         var content = Content(updater.App.Name, version, count, automatic,
             () => _ = updater.ShowUpdate(), () => ReleaseNotesView.OpenAll(updater.App),
-            delay => updater.SnoozeNotice(version, delay));
+            delay => updater.SnoozeNotice(version, delay)) with { MayShow = () => updater.MayShowNotice(version) };
         content.Sign.Loaded += CountPresentation;
         if (popup is not null && UpdateFeed.Number(displayed?.Version) == UpdateFeed.Number(version)) popup.Update(content);
         else
@@ -38,7 +38,6 @@ internal sealed class UpdateNotice : IDisposable
             Close();
             popup = PDPopup.Show(content, closed: reason =>
             {
-                if (reason == PDPopupCloseReason.AppClosed) return;
                 popup = null;
                 displayed = null;
                 if (reason == PDPopupCloseReason.Dismissed) updater.DismissNotice(version);

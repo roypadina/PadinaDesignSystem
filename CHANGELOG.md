@@ -8,9 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Windows: `windows/PadinaKit`, the parts that Windows apps share besides the look. Signed updates that wait while the app works, a setup that brings the old version back when the new one does not start, a guide with What's New, bug reports, anonymous usage data with a switch, and the base under them. How to use it: [windows/KIT.md](windows/KIT.md). A sample app is in `windows/KitSample`. Nothing changes for Mac apps.
 - Windows: the usage data switch with one short line for Welcome windows (`UsageSettings.WelcomeGroup`), and `UsageData.AwaitingWelcome`: nothing is sent while it is set.
 - Windows: drag a notification to another place or screen, and drop it near its usual place to put it back. A notification can wait for room behind the others, and apps can offer Snooze for 15 minutes, 1 hour or 4 hours.
+- Windows: a preview can keep a feed’s notification spot. Buttons in custom notification content and open group rows can open a menu that holds the notification.
 - Windows: a pop-up for a new version, with a choice of when it appears, and a link to the ready update in the tray menu and Settings. The update window and the guide show the changes from missed versions.
 
 ### Fixed
+- Windows: a notification can arrive during a preview drag, and a notice that waits for room stays clear of other notifications even after they move. Quick drags keep their drop and an open Capsule stays open during a drag.
+- Windows: update notices wait until they can appear and close safely on quit. A new offer shown in the update window needs no separate notice. With daily checks off, automatic installation can verify the known offer, and any replacement waits for the user to install it.
+- Windows: replaying an old What's New picture leaves unseen releases for the next summary.
 - Windows: the app's icon has smooth edges in notifications and in the panel's ring.
 - Windows: after a click on a page in the Settings sidebar the window no longer keeps the mouse. It could not be closed by a screen reader then.
 

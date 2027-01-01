@@ -807,6 +807,41 @@ public sealed class UpdaterTests : IAsyncLifetime
         if (release == "taken back") Assert.Empty(Directory.GetFiles(Downloads));
     }
 
+    [Theory]
+    [InlineData("2.0.0")]
+    [InlineData("3.0")]
+    [InlineData(null)]
+    public async Task VerificationWithChecksOffCanOnlyInstallTheKnownVersion(string? verified)
+    {
+        server.Publish();
+        using var updater = Make();
+        updater.CheckAutomatically = false;
+        updater.InstallAutomatically = true;
+        await updater.CheckNow();
+        await updater.Poll(clock.GetUtcNow());
+        Assert.Equal(UpdateStatus.WaitingFor, updater.State.Status);
+
+        if (verified is null) server.Withdraw();
+        else server.Publish(server.Cast(server.Item(verified)));
+        clock.Forward(TimeSpan.FromHours(5));
+        idle = TimeSpan.FromMinutes(5);
+        await updater.Poll(clock.GetUtcNow());
+        await updater.Poll(clock.GetUtcNow());
+
+        Assert.Equal(verified, updater.OfferedVersion);
+        if (verified == "2.0.0")
+        {
+            Assert.Contains("/BACKGROUND=1", Assert.Single(starts).ArgumentList);
+            return;
+        }
+
+        Assert.Empty(starts);
+        Assert.Empty(Directory.GetFiles(Downloads));
+        if (verified is null) return;
+        await updater.Install();
+        Assert.DoesNotContain("/BACKGROUND=1", Assert.Single(starts).ArgumentList);
+    }
+
     [Fact]
     public async Task TurningOffAutomaticInstallCancelsWaiting()
     {
@@ -1124,6 +1159,35 @@ public sealed class UpdaterTests : IAsyncLifetime
         await updater.Poll(started);
         Assert.Single(starts);
         Assert.Null(updater.Notice);
+    }
+
+    [Fact]
+    public async Task AQueuedNoticeRechecksEligibilityBeforeItCanAppear()
+    {
+        server.Publish();
+        using var updater = Make();
+        await updater.Poll(clock.GetUtcNow() - TimeSpan.FromMinutes(3));
+        Assert.Equal("2.0", updater.Notice?.Version);
+
+        busy = "saving a report";
+        Assert.False(updater.MayShowNotice("2.0"));
+        Assert.Equal("2.0", updater.Notice?.Version);
+        Assert.Null(store.Date("updates.lastPopUp"));
+        busy = null;
+        Assert.True(updater.MayShowNotice("2.0"));
+
+        store.Set("updates.lastPopUp", clock.GetUtcNow());
+        updater.PopUp = UpdatePopUp.Weekly;
+        Assert.Equal("2.0", updater.Notice?.Version);
+        Assert.False(updater.MayShowNotice("2.0"));
+        clock.Forward(TimeSpan.FromDays(7));
+        Assert.True(updater.MayShowNotice("2.0"));
+        updater.NoticePresented("2.0");
+        Assert.True(updater.MayShowNotice("2.0"));
+        updater.DismissNotice("2.0");
+        Assert.False(updater.MayShowNotice("2.0"));
+        updater.PopUp = UpdatePopUp.Never;
+        Assert.False(updater.MayShowNotice("2.0"));
     }
 
     [Fact]

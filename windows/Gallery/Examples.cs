@@ -153,7 +153,7 @@ internal static class Examples
         }, height: 220);
 
         Chapter("Notifications");
-        Part("PDPopup, PDPopupContent, PDPopupButton", "`PDPopup.Show(content, seconds)` puts it over the tray, above an open panel; it takes no focus. 0 seconds: until it is answered. `closed` says why it went (`PDPopupCloseReason`). This look is Card.", 400, () =>
+        Part("PDPopup, PDPopupContent, PDPopupButton", "`PDPopup.Show(content, seconds)` puts it over the tray, above an open panel; it takes no focus. 0 seconds: until it is answered. `closed` says why it went (`PDPopupCloseReason`). This look is Card. Pass a feed’s `spot` to `PDPopup.Preview(content, seconds, spot)` to keep its place in a preview. For a button in your own content, call `popup.OpenMenu(from, items, closed)`. Its action runs after the menu closes. `MenuIsOpen` tells you when to hold off redrawing.", 400, () =>
             PDPopup.MakeContent(new(new PDSign(PDMark.Square, PDGlyph.File, 44), "Pay for the new sails?")
             {
                 Text = "The sailmaker asks until Friday.", Pill = new("Needs you", PDGlyph.Clock, PDRole.Turn),
@@ -165,12 +165,12 @@ internal static class Examples
                 PDPopup.MakeContent(new(new PDSign(PDRole.Fix, PDGlyph.Important, 44), "The pump stopped") { Look = PDPopupLook.Island, Role = PDRole.Fix, Text = "Switch to the spare." })));
         Part("PDPopupProgress", "What goes on, in the same place: call `popup.Update` with the next content. While the pointer is on it the change waits.", 400, () =>
             PDPopup.MakeContent(new(new PDSign(PDMark.Bubble, PDGlyph.Chat, 44), "Answer to the harbour office") { Progress = new(PDPopupPhase.Running, "Sending your answer") }));
-        Part("PDPopupGroup, PDPopupGroupRow", "Several at once in one block. `PDPopupGroup.Show` returns it; `Add` puts one more in.", 420, () =>
+        Part("PDPopupGroup, PDPopupGroupRow", "Several at once in one block. `PDPopupGroup.Show` returns it; `Add` puts one more in. A button in an open row’s `Body` can call the group’s `OpenMenu`. Rows stay in place while `MenuIsOpen` is true. Use `WhenFree` to wait for the menu, pointer or drag before changing the group.", 420, () =>
             PDPopupGroup.MakeContent("Dock updates", [
                 new(new PDSign(PDRole.Turn, PDGlyph.Warning, 26), "East dock", "Water is 85 cm high.", StartsOpen: true),
                 new(new PDSign(PDRole.Ready, PDGlyph.Check, 26), "Pier lights", "Ready for inspection.")]));
 
-        Code("PDPopupSpot, PDPixels", "Drag a notification by its card. Drop it near its usual corner or top edge to put it back. Keep its spot when a single notification becomes a group. Set `Yields` on a notice that should wait for room when other notifications arrive.", () =>
+        Code("PDPopupSpot, PDPixels", "Drag a notification by its card. Drop it near its usual corner or top edge to put it back. Keep its spot when a single notification becomes a group. Set `Yields` on a notice that should wait for room, including at a moved spot. A notice with `MayShow` waits while that function says false.", () =>
         {
             var spot = new PDPopupSpot();
             var popup = PDPopup.Show(new(new PDSign(PDRole.News, PDGlyph.Inbox), "Rope arrived"), spot: spot);

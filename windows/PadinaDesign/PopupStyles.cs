@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 
 [assembly: InternalsVisibleTo("Gallery")]
+[assembly: InternalsVisibleTo("PadinaKit.Windows.Tests")]
 
 namespace PadinaDesign;
 
@@ -17,11 +18,11 @@ public sealed partial class PDPopup
     internal const int ClosedLines = 2, Whole = 12;
 
     private static (FrameworkElement Content, TextBlock Announcement, Action<bool, bool>? Expand) MakeView(
-        PDPopupContent content, bool expanded, Action close, Action<Action> answer, Action<bool> menuOpen, Action pin)
+        PDPopupContent content, bool expanded, Action close, Action<Action> answer, Action<FrameworkElement, IReadOnlyList<PDMenuEntry?>> openMenu, Action pin)
     {
         if (content.Look == PDPopupLook.Card)
         {
-            var (card, heading) = Card(content, close, answer, menuOpen);
+            var (card, heading) = Card(content, close, answer, openMenu);
             return (card, heading, null);
         }
         if (content.Look == PDPopupLook.Own)
@@ -38,7 +39,7 @@ public sealed partial class PDPopup
                 content.Opened?.Invoke(open);
             });
         }
-        return Notice(content, expanded, close, answer, menuOpen, pin);
+        return Notice(content, expanded, close, answer, openMenu, pin);
     }
 
     private static void ReleaseElements(PDPopupContent content)
@@ -60,7 +61,7 @@ public sealed partial class PDPopup
         }
     }
 
-    private static (Border Card, TextBlock Heading) Card(PDPopupContent c, Action close, Action<Action> answer, Action<bool> menuOpen)
+    private static (Border Card, TextBlock Heading) Card(PDPopupContent c, Action close, Action<Action> answer, Action<FrameworkElement, IReadOnlyList<PDMenuEntry?>> openMenu)
     {
         var heading = Heading(c.Title, c.Text, c.Role, Whole);
         var words = PD.V(2, heading, c.Body, c.Text.Length > 0 ? PD.Said(c.Text, PDFont.Body, lines: Whole) : null, c.Line, Code(c));
@@ -69,7 +70,7 @@ public sealed partial class PDPopup
         var source = PD.Fill(PD.H(8, AppIcon(), PD.Text(PDLook.AppName, PDFont.Meta, PDColor.SecondaryInk), StatePill(c)),
             right: PD.H(6, More(c), CloseButton(close)));
         var body = PD.Fill(words, left: new Border { Child = c.Sign, Margin = new Thickness(0, 3, 13, 0) });
-        var card = PD.Box(PD.V(0, source, body.Margin(0, 4), Actions(c, answer, menuOpen)?.Margin(0, 12)), PDColor.Hero, 0);
+        var card = PD.Box(PD.V(0, source, body.Margin(0, 4), Actions(c, answer, openMenu)?.Margin(0, 12)), PDColor.Hero, 0);
         card.Padding = new Thickness(15, 9, 11, 14);
         card.UseLayoutRounding = true;
         if (c.Role is { } role)
@@ -82,17 +83,17 @@ public sealed partial class PDPopup
     }
 
     private static (FrameworkElement, TextBlock, Action<bool, bool>?) Notice(
-        PDPopupContent c, bool expanded, Action close, Action<Action> answer, Action<bool> menuOpen, Action pin)
+        PDPopupContent c, bool expanded, Action close, Action<Action> answer, Action<FrameworkElement, IReadOnlyList<PDMenuEntry?>> openMenu, Action pin)
     {
         const string Pin = "\uE718", Unpin = "\uE77A";
         var capsule = c.Look == PDPopupLook.Capsule;
         var plain = c.Look == PDPopupLook.Hairline;
         var heading = Heading(c.Title, c.Text, c.Role, Whole);
         // On a Capsule work that runs or failed is said at once, in the text's place.
-        var doing = capsule && c.Progress is { Phase: not PDPopupPhase.Waiting } progress ? ProgressLine(progress, answer, menuOpen) : null;
+        var doing = capsule && c.Progress is { Phase: not PDPopupPhase.Waiting } progress ? ProgressLine(progress, answer, openMenu) : null;
         if (doing is not null) doing.MinHeight = 0;
         var primary = capsule && doing is null ? c.Buttons.FirstOrDefault() : null;
-        var actionRow = doing is null ? Actions(c, answer, menuOpen, plain, skip: primary is null ? 0 : 1) : null;
+        var actionRow = doing is null ? Actions(c, answer, openMenu, plain, skip: primary is null ? 0 : 1) : null;
         var pinButton = capsule ? NoticeIcon(Pin, "Keep open", pin) : null;
         if (c is { Look: PDPopupLook.Island, Body: { } own })
         {
@@ -119,7 +120,7 @@ public sealed partial class PDPopup
             return (card, heading, null);
         }
 
-        var primaryButton = primary is null ? null : ActionButton(primary, answer, menuOpen, plain: false).Margin(8);
+        var primaryButton = primary is null ? null : ActionButton(primary, answer, openMenu, plain: false).Margin(8);
         if (primaryButton is not null) primaryButton.VerticalAlignment = VerticalAlignment.Top;
         var titleLine = PD.Fill(PD.V(0, heading, summary, doing), right: primaryButton);
         var extra = PD.V(0, details, actionRow?.Margin(0, 10));
@@ -145,15 +146,15 @@ public sealed partial class PDPopup
         return (surface, heading, Expand);
     }
 
-    private static FrameworkElement? Actions(PDPopupContent c, Action<Action> answer, Action<bool> menuOpen, bool plain = false, int skip = 0)
+    private static FrameworkElement? Actions(PDPopupContent c, Action<Action> answer, Action<FrameworkElement, IReadOnlyList<PDMenuEntry?>> openMenu, bool plain = false, int skip = 0)
     {
-        var line = c.Progress is { } progress ? ProgressLine(progress, answer, menuOpen) : null;
+        var line = c.Progress is { } progress ? ProgressLine(progress, answer, openMenu) : null;
         if (c.Progress is { Phase: not PDPopupPhase.Waiting } || c.Buttons.Count == skip) return line;
-        var buttons = new ActionRow(c.Buttons.Skip(skip), b => ActionButton(b, answer, menuOpen, plain));
+        var buttons = new ActionRow(c.Buttons.Skip(skip), b => ActionButton(b, answer, openMenu, plain));
         return line is null ? buttons : PD.V(8, line, buttons);
     }
 
-    private static DockPanel ProgressLine(PDPopupProgress p, Action<Action> answer, Action<bool> menuOpen)
+    private static DockPanel ProgressLine(PDPopupProgress p, Action<Action> answer, Action<FrameworkElement, IReadOnlyList<PDMenuEntry?>> openMenu)
     {
         var (glyph, sign, ink) = p.Phase switch
         {
@@ -164,7 +165,7 @@ public sealed partial class PDPopup
         var words = PD.Said(p.Text, PDFont.BodyStrong with { Size = 13 }, ink, lines: 2).Tip(p.Text);
         AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
         var line = PD.Fill(words, left: PD.Icon(p.Glyph ?? glyph, 13, sign).Margin(1, 0, 8),
-            right: p.Buttons.Count == 0 ? null : PD.H(7, [.. p.Buttons.Select(b => ActionButton(b, answer, menuOpen, plain: false))]).Margin(10));
+            right: p.Buttons.Count == 0 ? null : PD.H(7, [.. p.Buttons.Select(b => ActionButton(b, answer, openMenu, plain: false))]).Margin(10));
         line.MinHeight = 26;
         return line;
     }
@@ -209,17 +210,14 @@ public sealed partial class PDPopup
         }
     }
 
-    private static PDButton ActionButton(PDPopupButton b, Action<Action> answer, Action<bool> menuOpen, bool plain)
+    private static PDButton ActionButton(PDPopupButton b, Action<Action> answer, Action<FrameworkElement, IReadOnlyList<PDMenuEntry?>> openMenu, bool plain)
     {
         PDButton? button = null;
         var kind = plain && b.Kind == PDButtonKind.Quiet ? PDButtonKind.Plain : b.Kind;
         button = new PDButton(b.Text, () =>
         {
             if (b.Items is { } items)
-            {
-                menuOpen(true);
-                PDMenu.Below(button!, items.Select(i => i is { Run: { } run } ? i with { Run = () => answer(run) } : i), closed: () => menuOpen(false));
-            }
+                openMenu(button!, [.. items.Select(i => i is { Run: { } run } ? i with { Run = () => answer(run) } : i)]);
             else if (b.Keeps) b.Run?.Invoke();
             else answer(b.Run ?? (() => { }));
         }, b.Tip ?? b.Text, kind, small: true, glyph: b.Glyph, menu: b.Items is not null) { Focusable = false };
@@ -330,6 +328,16 @@ public sealed class PDPopupGroup
 
     /// <summary>The pointer is on it: a bad moment to replace it.</summary>
     public bool PointerOver => _popup.PointerOver;
+
+    /// <summary>Whether a menu is open in a row.</summary>
+    public bool MenuIsOpen => _popup.MenuIsOpen;
+
+    /// <summary>Opens a menu below a control inside an open row. The chosen action runs after it closes.</summary>
+    public void OpenMenu(FrameworkElement from, IReadOnlyList<PDMenuEntry?> items, Action? closed = null) =>
+        _popup.OpenMenu(from, items, closed);
+
+    /// <summary>Runs a change when the group is free of the pointer, a menu or a drag.</summary>
+    public void WhenFree(Action change) => _popup.WhenFree(change);
 
     /// <summary>Adds a row to the end of the group, or to its count when five are shown.</summary>
     /// <param name="seconds">The group stays at least this long from now, when it has a time at all.</param>

@@ -53,7 +53,7 @@ updater.Start();
 - `finishWork` saves and lets go. The app goes on when the update then has to wait, and the updater may ask again.
 - Updates has two choices: whether to check every day and whether a new version brings a pop-up right away, once a week or never. When automatic installation is on and no pop-up choice is saved, the pop-up defaults to Never. The offer stays in the tray menu and Settings.
 - The pop-up stays until the user answers. What's New opens the update window, All Notes opens the changelog, and Later brings the pop-up back tomorrow or in a week. Remind Me Later in the update window also pauses installation until another check or an explicit install.
-- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once. A version that waited longer than ten minutes is looked up again first: it can have been taken back.
+- Automatic installation is off until the user turns it on. It waits until the PC was unused for five minutes, and tries each version once. A version that waited longer than ten minutes is looked up again first: it can have been taken back. With daily checks off, a different version found then is offered in the tray menu and Settings for the user to install.
 - The app ends only when the setup has checked everything and says that it is ready. If the setup cannot start, the app stays.
 - The version must be plain numbers, `1.2.0`. The build stops at `1.2.0-beta`: such an app could never update again.
 

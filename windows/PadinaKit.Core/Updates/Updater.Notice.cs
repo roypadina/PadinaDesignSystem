@@ -104,10 +104,24 @@ public sealed partial class Updater
     {
         if (noticeNumber is not null || !CanKeepNotice(State, current.Number) ||
             State.Status is not (UpdateStatus.Available or UpdateStatus.Ready or UpdateStatus.WaitingFor)) return false;
-        var reminder = reminders.GetValueOrDefault(current.Number.ToString());
+        return NoticeEligible(current.Number);
+    }
+
+    private bool NoticeEligible(Version number)
+    {
+        var reminder = reminders.GetValueOrDefault(number.ToString());
         if (reminder?.Closed == true) return false;
+        if (noticePresented && noticeNumber == number) return true;
         return reminder?.Until is { } later ? later <= clock.GetUtcNow() :
             PopUp != UpdatePopUp.Weekly || Since(store.Date(LastPopUp)) >= PopUpWeek;
+    }
+
+    internal bool MayShowNotice(string version)
+    {
+        lock (notices)
+            if (!IsActiveNotice(version) || !NoticeEligible(noticeNumber!)) return false;
+        try { return host.BusyWith() is null; }
+        catch (Exception) { return false; }
     }
 
     private async Task AskAbout(UpdateRelease current)
@@ -146,6 +160,13 @@ public sealed partial class Updater
         lock (notices)
             if (IsActiveNotice(version)) AnswerOffer(version);
         host.OnAppThread(() => NoticeChanged?.Invoke());
+    }
+
+    internal void OfferShownInWindow(string version)
+    {
+        if (UpdateFeed.Number(version) is not { } number || UpdateFeed.Number(State.Version) != number) return;
+        AnswerOffer(version);
+        NoticeChanged?.Invoke();
     }
 
     private void AnswerOffer(string? version)

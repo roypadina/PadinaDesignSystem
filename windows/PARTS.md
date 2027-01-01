@@ -258,7 +258,7 @@ return new PDColumns("Harbor", [new(folders, 140, 200, "Folder width"), new(new 
 
 ### PDPopup, PDPopupContent, PDPopupButton
 
-`PDPopup.Show(content, seconds)` puts it over the tray, above an open panel; it takes no focus. 0 seconds: until it is answered. `closed` says why it went (`PDPopupCloseReason`). This look is Card.
+`PDPopup.Show(content, seconds)` puts it over the tray, above an open panel; it takes no focus. 0 seconds: until it is answered. `closed` says why it went (`PDPopupCloseReason`). This look is Card. Pass a feed’s `spot` to `PDPopup.Preview(content, seconds, spot)` to keep its place in a preview. For a button in your own content, call `popup.OpenMenu(from, items, closed)`. Its action runs after the menu closes. `MenuIsOpen` tells you when to hold off redrawing.
 
 ```csharp
 PDPopup.MakeContent(new(new PDSign(PDMark.Square, PDGlyph.File, 44), "Pay for the new sails?")
@@ -294,7 +294,7 @@ PDPopup.MakeContent(new(new PDSign(PDMark.Bubble, PDGlyph.Chat, 44), "Answer to 
 
 ### PDPopupGroup, PDPopupGroupRow
 
-Several at once in one block. `PDPopupGroup.Show` returns it; `Add` puts one more in.
+Several at once in one block. `PDPopupGroup.Show` returns it; `Add` puts one more in. A button in an open row’s `Body` can call the group’s `OpenMenu`. Rows stay in place while `MenuIsOpen` is true. Use `WhenFree` to wait for the menu, pointer or drag before changing the group.
 
 ```csharp
 PDPopupGroup.MakeContent("Dock updates", [
@@ -306,7 +306,7 @@ PDPopupGroup.MakeContent("Dock updates", [
 
 ### PDPopupSpot, PDPixels
 
-Drag a notification by its card. Drop it near its usual corner or top edge to put it back. Keep its spot when a single notification becomes a group. Set `Yields` on a notice that should wait for room when other notifications arrive.
+Drag a notification by its card. Drop it near its usual corner or top edge to put it back. Keep its spot when a single notification becomes a group. Set `Yields` on a notice that should wait for room, including at a moved spot. A notice with `MayShow` waits while that function says false.
 
 ```csharp
 var spot = new PDPopupSpot();

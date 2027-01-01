@@ -8,7 +8,7 @@ internal sealed record GuideSummary(string From, IReadOnlyList<UpdateNotes> Rele
     internal string Title => $"{Releases.Count} updates since {From}";
 }
 
-internal sealed record GuideBatch<T>(IReadOnlyList<T> Pages, string From, string Through, GuideSummary? Summary = null)
+internal sealed record GuideBatch<T>(IReadOnlyList<T> Pages, string From, string Through, GuideSummary? Summary = null, bool Replay = false)
 {
     internal bool IsEmpty => Pages.Count == 0 && Summary is null;
 }
@@ -111,13 +111,13 @@ public static class GuideSchedule
             GuideVersion.Parse(upper) is { } previous)
         {
             var last = Batch(news, from, previous.CompareTo(running) <= 0 ? upper : current, changelog);
-            if (!last.IsEmpty) return last;
+            if (!last.IsEmpty) return last with { Replay = true };
         }
         var released = news.Select(page => (Page: page, Stamp: GuideVersion.Parse(page.Stamp)))
             .Where(item => item.Stamp?.CompareTo(running) <= 0).ToArray();
         var top = released.Select(item => item.Stamp).Max();
         return new(top is null ? [] : released.Where(item => top.Equals(item.Stamp)).Select(item => item.Page).ToArray(),
-            waiting.From, current);
+            waiting.From, current, Replay: true);
     }
 
     /// <summary>Records a user's close of the tour and clears news through the current version.</summary>
@@ -128,6 +128,11 @@ public static class GuideSchedule
         store.TourDue = false;
         store.TourSeenVersion = current;
         if (consumeNews) store.NewsSeenVersion = Latest(store.NewsSeenVersion, current);
+    }
+
+    internal static void ClosedNews<T>(GuideStore store, GuideBatch<T> batch)
+    {
+        if (!batch.Replay) ClosedNews(store, batch.From, batch.Through);
     }
 
     /// <summary>Records a user's close of What's New and remembers the batch for the menu.</summary>

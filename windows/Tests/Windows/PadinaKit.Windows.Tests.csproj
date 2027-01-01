@@ -7,6 +7,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <Using Include="Xunit" />
+    <Compile Include="..\Core\Updates\LocalFeed.cs" Link="Updates\LocalFeed.cs" />
     <ProjectReference Include="..\..\PadinaKit\PadinaKit.csproj" />
   </ItemGroup>
 </Project>

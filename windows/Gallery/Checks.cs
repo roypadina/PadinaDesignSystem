@@ -279,6 +279,42 @@ internal static class Checks
             ordinary.Close();
             Wait();
             isEqual("the yielding notice comes back when room opens", true, yields.TimerInterval is not null);
+            yields.Close();
+
+            PDPopup.Offscreen = (new Rect(0, 0, 1024, 768), PDPopup.Offscreen!.Value.Place);
+            var roomCorner = new PopupPoint(low.Left - 30, low.Top);
+            foreach (var movedYields in new[] { false, true })
+            {
+                var nearCorner = new PDPopupSpot(new PopupScreen("desktop", desk, desk, 1), roomCorner);
+                var yielding = PDPopup.Show(Notice() with { Yields = true }, 30, spot: movedYields ? nearCorner : null);
+                var blocker = PDPopup.Show(Notice(), spot: movedYields ? null : nearCorner);
+                isEqual("the yielding notice parks when either notice is moved", null, yielding.TimerInterval);
+                blocker.Close();
+                Wait();
+                isEqual("the yielding notice returns to its own spot", movedYields ? new Point(roomCorner.X, roomCorner.Y) : low.TopLeft,
+                    placed[yielding].Bounds.TopLeft);
+                isEqual("the returned notice resumes its timer", true, yielding.TimerInterval is not null);
+                yielding.Close();
+            }
+
+            bool free = false;
+            var gated = PDPopup.Show(Notice() with { Yields = true, MayShow = () => free }, 30);
+            isEqual("a notice can wait before it first appears", false, placed.ContainsKey(gated));
+            free = true;
+            PDPopup.ScheduleReflow();
+            Wait();
+            isEqual("a waiting notice appears without being shown again", true, placed.ContainsKey(gated));
+            PDPopup.Offscreen = (new Rect(0, 0, 1024, low.Height + 29), PDPopup.Offscreen!.Value.Place);
+            var occupying = PDPopup.Show(Notice());
+            free = false;
+            occupying.Close();
+            Wait();
+            isEqual("a parked notice still asks before it returns", null, gated.TimerInterval);
+            free = true;
+            PDPopup.ScheduleReflow();
+            Wait();
+            isEqual("an eligible parked notice returns", true, gated.TimerInterval is not null);
+            gated.Close();
         }
         finally
         {
@@ -319,6 +355,11 @@ internal static class Checks
 
         var chosen = new List<double>();
         var button = PDSnooze.Button(time => chosen.Add(time.TotalMinutes), more: [null, new("Open dock", () => { })]);
+        var (text, run, kind, glyph, items, keeps) = button;
+        isEqual("a popup button can still be deconstructed into six values",
+            ("Snooze", (Action?)null, PDButtonKind.Quiet, PDGlyph.Clock, button.Items, false),
+            (text, run, kind, glyph, items, keeps));
+        isEqual("the snooze button has a tip", "Show this pop-up again later", button.Tip);
         isEqual("there are three choices and the app can add more", "15 minutes,1 hour,4 hours,,Open dock",
             string.Join(",", button.Items!.Select(item => item?.Title)));
         foreach (var item in PDSnooze.Menu(time => chosen.Add(time.TotalMinutes))) item.Run!();

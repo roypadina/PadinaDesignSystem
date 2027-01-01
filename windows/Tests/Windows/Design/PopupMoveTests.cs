@@ -29,34 +29,50 @@ public sealed class PopupMoveTests
         {
             var window = Find("Send the note");
             var button = Under<PDButton>(window).Single(b => AutomationProperties.GetName(b) == "Send");
+            var handle = Handle(window);
+            Invoke(1);
+            var foregroundAfterInvoke = GetForegroundWindow();
+            var focusAfterInvoke = Keyboard.FocusedElement;
+            PointAt(Middle(input));
+            Held(() => { });
+            Assert.Equal(Handle(front), GetForegroundWindow());
+            Assert.Same(input, Keyboard.FocusedElement);
+
             var before = Bounds(window);
             Drag(button, -160, -105);
             Assert.True(spot.IsMoved);
             Assert.NotEqual(before, Bounds(window));
-            Assert.Equal(0, clicks);
+            Assert.Equal(1, clicks);
             Assert.Equal(Handle(front), GetForegroundWindow());
             Assert.Same(input, Keyboard.FocusedElement);
 
             var p = Middle(button);
             PointAt(p);
             Held(() => PointAt(new(p.X - Math.Round(3 * VisualTreeHelper.GetDpi(button).DpiScaleX), p.Y)));
-            Assert.Equal(1, clicks);
-            Assert.Null(Mouse.Captured);
-
-            var handle = Handle(window);
-            var invoke = Task.Run(() =>
-            {
-                var element = AutomationElement.FromHandle(handle).FindFirst(TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.NameProperty, "Send"));
-                Assert.NotNull(element);
-                ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            }, TestContext.Current.CancellationToken);
-            for (var i = 0; i < 100 && (!invoke.IsCompleted || clicks < 2); i++) Pump(25);
-            Assert.True(invoke.IsCompleted);
-            invoke.GetAwaiter().GetResult();
             Assert.Equal(2, clicks);
+            Assert.Null(Mouse.Captured);
             Assert.Equal(Handle(front), GetForegroundWindow());
             Assert.Same(input, Keyboard.FocusedElement);
+
+            Invoke(3);
+            Assert.Equal(foregroundAfterInvoke, GetForegroundWindow());
+            Assert.Same(focusAfterInvoke, Keyboard.FocusedElement);
+
+            void Invoke(int expected)
+            {
+                var invoke = Task.Run(() =>
+                {
+                    var element = AutomationElement.FromHandle(handle).FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.NameProperty, "Send"));
+                    Assert.NotNull(element);
+                    ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                }, TestContext.Current.CancellationToken);
+                for (var i = 0; i < 100 && (!invoke.IsCompleted || clicks < expected); i++) Pump(25);
+                Assert.True(invoke.IsCompleted);
+                invoke.GetAwaiter().GetResult();
+                Pump(100);
+                Assert.Equal(expected, clicks);
+            }
         }
         finally { popup.Close(); front.Close(); }
     });
@@ -332,6 +348,255 @@ public sealed class PopupMoveTests
         finally { panel.Close(); popup.Close(); arrival?.Close(); }
     });
 
+    [Fact]
+    public void ARealNotificationCanReuseTheDraggedPreviewsElements() => Run(() =>
+    {
+        var body = new Border { Height = 36 };
+        var content = Notice("A real delivery") with { Body = body };
+        var spot = new PDPopupSpot();
+        var preview = PDPopup.Preview(content, 0, spot);
+        PDPopup? real = null;
+        try
+        {
+            var sample = Find(content.Title);
+            var p = Middle(Title(sample, content.Title));
+            PointAt(p);
+            Held(() =>
+            {
+                PointAt(new(p.X - 60, p.Y - 45));
+                PointAt(new(p.X - 115, p.Y - 75));
+                Assert.True(spot.IsDragging);
+                real = PDPopup.Show(content, spot: spot);
+                Assert.False(preview.Finished);
+                Assert.Same(sample, Window.GetWindow(body));
+                real.Update(content with { Title = "An updated delivery" }, now: true);
+            });
+            Assert.True(preview.Finished);
+            var live = Find("An updated delivery");
+            Assert.Same(live, Window.GetWindow(body));
+            Assert.True(spot.IsMoved);
+            Drag(Title(live, "An updated delivery"), -70, -45);
+            Assert.True(spot.IsMoved);
+        }
+        finally { preview.Close(); real?.Close(); }
+    });
+
+    [Fact]
+    public void TheFinalPointerSampleCanStartADragAndSuppressTheLateRelease() => Run(() =>
+    {
+        var clicks = 0;
+        var spot = new PDPopupSpot();
+        var popup = PDPopup.Show(Notice("Quick delivery") with { Clicked = () => clicks++ }, spot: spot);
+        try
+        {
+            var window = Find("Quick delivery");
+            var title = Title(window, "Quick delivery");
+            var before = Bounds(window);
+            var p = Middle(title);
+            PointAt(p);
+            Held(() =>
+            {
+                // The watcher samples the pointer outside the HWND with the button already up.
+                spot.SampleMouse(new(p.X - 155, before.Top - 55), held: false);
+                Assert.True(spot.IsMoved);
+                Assert.False(spot.IsDragging);
+                Assert.NotEqual(before, Bounds(window));
+                var up = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = Mouse.PreviewMouseUpEvent
+                };
+                title.RaiseEvent(up);
+                Assert.True(up.Handled);
+            });
+            Assert.Equal(0, clicks);
+        }
+        finally { popup.Close(); }
+    });
+
+    [Fact]
+    public void AnUnpinnedNoticeStaysOpenWhenThePointerLeavesDuringADrag() => Run(() =>
+    {
+        var opened = new List<bool>();
+        var body = new Border { Width = 260, Height = 70, Background = Brushes.White };
+        var spot = new PDPopupSpot();
+        var content = Notice("Collection") with { Look = PDPopupLook.Own, Body = body, Opened = opened.Add };
+        var popup = PDPopup.Show(content, spot: spot);
+        try
+        {
+            _ = Find(content.Title);
+            var p = Middle(body);
+            PointAt(p);
+            Held(() =>
+            {
+                PointAt(new(p.X - 100, p.Y - 80));
+                PointAt(new(p.X - 150, p.Y - 110));
+                Assert.True(spot.IsDragging);
+                popup.Hover(true);
+                popup.Hover(false);
+                Assert.True(opened[^1]);
+            });
+            PointAt(new(10, 10));
+            Pump(400);
+            Assert.False(opened[^1]);
+        }
+        finally { popup.Close(); }
+    });
+
+    [Fact]
+    public void APreviewCanBorrowTheFeedSpotAndGiveItBack() => Run(() =>
+    {
+        var spot = new PDPopupSpot();
+        var real = PDPopup.Show(Notice("Live feed"), spot: spot);
+        PDPopup? preview = null;
+        try
+        {
+            var live = Find("Live feed");
+            Drag(Title(live, "Live feed"), -160, -130);
+            var saved = Bounds(live);
+            preview = PDPopup.Preview(Notice("Feed preview"), 0, spot);
+            var sample = Find("Feed preview");
+            Assert.False(live.IsVisible);
+            Assert.Equal(saved, Bounds(sample));
+
+            Drag(Title(sample, "Feed preview"), -60, -50);
+            var moved = Bounds(sample);
+            Assert.NotEqual(saved, moved);
+            preview.Close();
+            Assert.Same(live, Find("Live feed"));
+            Assert.Equal(moved, Bounds(live));
+
+            Drag(Title(live, "Live feed"), -60, -50);
+            Assert.NotEqual(moved, Bounds(live));
+        }
+        finally { preview?.Close(); real.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACustomMenuLetsOutsideClicksAndEscapeReturnToTheFrontWindow(bool inGroup) => Run(() =>
+    {
+        var input = new TextBox();
+        var front = new Window { Width = 300, Height = 200, Left = 24, Top = 24, Content = input };
+        front.Show();
+        front.Activate();
+        input.Focus();
+        var spot = new PDPopupSpot();
+        var choices = new List<(bool MenuOpen, int Closed, nint Foreground)>();
+        var closed = 0;
+        var free = 0;
+        PDPopup? popup = null;
+        PDPopupGroup? group = null;
+        PDButton button = null!;
+        button = new PDButton("More deliveries", OpenFromButton, "More deliveries");
+        const string title = "Custom delivery";
+        if (inGroup) group = PDPopupGroup.Show(title, [Row("Ready for collection") with { Body = button, StartsOpen = true }], spot: spot);
+        else popup = PDPopup.Show(Notice(title) with { Look = PDPopupLook.Own, Body = button }, spot: spot);
+        try
+        {
+            var window = Find(title);
+            Open();
+            var before = Bounds(window);
+            if (group is not null)
+            {
+                group.Add(Row("A later delivery"));
+                group.WhenFree(() => free++);
+                Pump(100);
+                Assert.True(button.IsLoaded);
+                Assert.DoesNotContain(Under<TextBlock>(window), text => text.Text == "A later delivery");
+                Assert.Equal(before, Bounds(window));
+                Assert.Equal(0, free);
+            }
+
+            PointAt(Middle(input));
+            Held(() => { });
+            Pump(450);
+            AssertClosed(1);
+            if (group is not null)
+            {
+                Assert.Contains(Under<TextBlock>(window), text => text.Text == "A later delivery");
+                Assert.Equal(1, free);
+            }
+
+            Open();
+            KeyStroke(0x1B);
+            AssertClosed(2);
+
+            Open();
+            KeyStroke(0x28);
+            KeyStroke(0x0D);
+            AssertClosed(3);
+            Assert.Equal((false, 3, Handle(front)), Assert.Single(choices));
+
+            void Open()
+            {
+                PointAt(Middle(button));
+                Held(() => { });
+                Assert.True(MenuIsOpen());
+                Assert.Equal(Handle(window), GetForegroundWindow());
+            }
+
+            void AssertClosed(int count)
+            {
+                Assert.False(MenuIsOpen());
+                Assert.True(window.IsVisible);
+                Assert.Equal(count, closed);
+                Assert.Equal(Handle(front), GetForegroundWindow());
+                Assert.False(spot.IsMoved);
+            }
+        }
+        finally { popup?.Close(); group?.Close(); front.Close(); }
+
+        bool MenuIsOpen() => group?.MenuIsOpen ?? popup!.MenuIsOpen;
+
+        void OpenFromButton()
+        {
+            PDMenuEntry?[] items = [new("Keep reading", () => choices.Add((MenuIsOpen(), closed, GetForegroundWindow())))];
+            if (group is not null) group.OpenMenu(button, items, () => closed++);
+            else popup!.OpenMenu(button, items, () => closed++);
+        }
+
+        static PDPopupGroupRow Row(string text) => new(new PDSign(PDRole.News, PDGlyph.Inbox), text, "");
+    });
+
+    [Fact]
+    public void DroppingAnOrdinaryNoticeOverAYieldingOneParksIt() => Run(() =>
+    {
+        var spot = new PDPopupSpot();
+        var ordinary = PDPopup.Show(Notice("Ordinary delivery"), spot: spot);
+        var yielding = PDPopup.Show(Notice("Quiet delivery") with { Yields = true });
+        try
+        {
+            var active = Find("Ordinary delivery");
+            var home = Bounds(active);
+            var title = Title(active, "Ordinary delivery");
+            Drag(title, -170, -180);
+            var quiet = Find("Quiet delivery");
+            var moved = Bounds(active);
+            var scale = VisualTreeHelper.GetDpi(active).DpiScaleX;
+            Drag(title, home.Left - moved.Left - (int)Math.Ceiling(36 * scale), home.Top - moved.Top);
+            Assert.True(spot.IsMoved);
+            Assert.True(active.IsVisible);
+            Assert.False(quiet.IsVisible);
+            ordinary.Close();
+            Assert.Same(quiet, Find("Quiet delivery"));
+        }
+        finally { ordinary.Close(); yielding.Close(); }
+    });
+
+    private static void KeyStroke(ushort key)
+    {
+        InputKey(key, 0);
+        InputKey(key, 2);
+        Pump(350);
+
+        static void InputKey(ushort key, uint flags)
+        {
+            var input = new Input { Type = 1, Data = new() { Keyboard = new() { Key = key, Flags = flags } } };
+            Assert.Equal(1u, SendInput(1, ref input, Marshal.SizeOf<Input>()));
+        }
+    }
+
     private static PDPopupContent Notice(string title) =>
         new(new PDSign(PDRole.News, PDGlyph.Inbox, 44), title) { Text = "Ready for collection." };
 
@@ -413,12 +678,18 @@ public sealed class PopupMoveTests
 
     private static void InputMouse(uint flags, int x = 0, int y = 0)
     {
-        var input = new Input { Mouse = new MouseInput { Flags = flags, X = x, Y = y } };
+        var input = new Input { Data = new() { Mouse = new() { Flags = flags, X = x, Y = y } } };
         Assert.Equal(1u, SendInput(1, ref input, Marshal.SizeOf<Input>()));
     }
 
     [StructLayout(LayoutKind.Sequential)] private record struct PixelRect(int Left, int Top, int Right, int Bottom);
-    [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public MouseInput Mouse; }
+    [StructLayout(LayoutKind.Sequential)] private struct Input { public uint Type; public InputData Data; }
+    [StructLayout(LayoutKind.Explicit)] private struct InputData
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyboardInput { public ushort Key, Scan; public uint Flags, Time; public nint Extra; }
     [StructLayout(LayoutKind.Sequential)] private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public nint Extra; }
 
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint handle, out PixelRect rect);

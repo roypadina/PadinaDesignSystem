@@ -93,7 +93,10 @@ public sealed class UpdateWindow : IDisposable
         {
             body.Child = Content(updater, state, () => window?.Close(), out percent, out bar);
         }
+        var previous = UpdateFeed.Number(shown?.Version);
         shown = state;
+        if (requested && window?.IsVisible == true && state.Version is { } version && UpdateFeed.Number(version) != previous)
+            updater.OfferShownInWindow(version);
     }
 
     internal static FrameworkElement Content(Updater updater, UpdateState state, Action close) =>
