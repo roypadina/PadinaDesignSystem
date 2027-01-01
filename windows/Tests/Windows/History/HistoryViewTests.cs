@@ -445,6 +445,33 @@ public sealed class HistoryViewTests
         });
     }
 
+    [Fact]
+    public void TheWindowsOwnSearchFieldFiltersThePageAndIsEmptiedForAnOpenedEntry() => Sta.Run(() =>
+    {
+        Look();
+        var history = new NoticeHistory(null);
+        var entry = HistoryPictures.Entry("Tide changed", "Harbor office", DateTimeOffset.Now);
+        history.BeginNow(entry);
+        history.BeginNow(HistoryPictures.Entry("New sails", "Workshop", DateTimeOffset.Now));
+        var feed = new NoticeFeed(history);
+        NoticeHistoryPage? page = null;
+        var cleared = 0;
+        var field = new PDSearch("Search", _ => page?.SearchChanged());
+        page = new NoticeHistoryPage(feed, search: field, clearSearch: () => cleared++);
+        InWindow(PD.V(0, field, new Border { Child = page, Height = 480 }), _ =>
+        {
+            Assert.Empty(Children<PDSearch>(page));
+            Until(() => Children<PDRow>(page).Count() == 2);
+            field.Value = "sails";
+            page.SearchChanged();
+            Until(() => Children<PDRow>(page).Count() == 1);
+            feed.OpenId = entry.Id;
+            Until(() => Children<PDRow>(page).Count() == 2);
+            Assert.Equal("", field.Value);
+            Assert.Equal(1, cleared);
+        });
+    });
+
     internal static void Look() => PDLook.Start(Application.Current ??
         new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }, "Harbor", dark: false);
 

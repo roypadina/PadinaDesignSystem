@@ -16,6 +16,7 @@ public sealed class NoticeHistoryPage : Border
     private readonly Func<NoticeEntry, bool>? shows;
     private readonly NoticeHistoryList list;
     private readonly PDSearch search;
+    private readonly Action? clearSearch;
     private readonly PDChips chips;
     private readonly UIElement filters, footer;
     private readonly PDButton clear;
@@ -28,20 +29,25 @@ public sealed class NoticeHistoryPage : Border
     private readonly DispatcherTimer disk = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer live = new() { Interval = TimeSpan.FromSeconds(30) };
     private Window? window;
+    private UIElement? searchNext;
     private bool listening, missed;
     private string? banner;
     private (string Title, string Text)? empty;
 
-    public NoticeHistoryPage(NoticeFeed feed, NoticeHistoryApp? app = null, Func<int>? days = null, Func<NoticeEntry, bool>? shows = null)
+    /// <param name="search">The search field of the window this page stands in, instead of its own. The app then calls <see cref="SearchChanged"/>.</param>
+    /// <param name="clearSearch">With <paramref name="search"/>: empties it where the app keeps it, for an entry it would hide.</param>
+    public NoticeHistoryPage(NoticeFeed feed, NoticeHistoryApp? app = null, Func<int>? days = null, Func<NoticeEntry, bool>? shows = null,
+        PDSearch? search = null, Action? clearSearch = null)
     {
         this.feed = feed;
         this.app = app ?? new();
         this.days = days ?? (() => 7);
         this.shows = shows;
         list = new(this.app, feed.SetOpen, Invoke) { Margin = new Thickness(13, 0, 0, 0) };
-        search = new("Search history", _ => Draw(), "Search history") { Next = list };
+        this.clearSearch = clearSearch;
+        this.search = search ?? new("Search history", _ => Draw(), "Search history") { Next = list };
         chips = new("Filter history", selected => { missed = selected == "missed"; Draw(); });
-        filters = V(7, search, chips).Margin(13, 10, 13, 4);
+        filters = V(7, search is null ? this.search : null, chips).Margin(13, 10, 13, 4);
         clear = new("Clear…", Clear, "Clear notification history");
         footer = V(0, Hairline(), Fill(retention, right: clear.Margin(8)).Margin(13, 8, 13, 8));
         Child = Fill(new Grid { Children = { list, state } }, top: V(0, problem, filters, limited), bottom: footer);
@@ -64,6 +70,7 @@ public sealed class NoticeHistoryPage : Border
         listening = true;
         window = Window.GetWindow(this);
         if (window is not null) window.Activated += Activated;
+        (searchNext, search.Next) = (search.Next, list);
         feed.Changed += Draw;
         feed.Attach();
         feed.Reload();
@@ -78,6 +85,7 @@ public sealed class NoticeHistoryPage : Border
         Timers();
         feed.Changed -= Draw;
         feed.Detach();
+        search.Next = searchNext;
         if (window is not null) window.Activated -= Activated;
         window = null;
     }
@@ -136,7 +144,11 @@ public sealed class NoticeHistoryPage : Border
         if (requested is { } id && scope.FirstOrDefault(entry => entry.Id == id) is { } opening)
         {
             if (missed && !NoticeViewRules.Missed(opening)) missed = false;
-            if (!NoticeViewRules.Matches(opening, query)) search.Value = query = "";
+            if (!NoticeViewRules.Matches(opening, query))
+            {
+                search.Value = query = "";
+                clearSearch?.Invoke();
+            }
         }
 
         var found = query.Length == 0 ? scope : scope.Where(entry => NoticeViewRules.Matches(entry, query)).ToArray();
@@ -191,6 +203,9 @@ public sealed class NoticeHistoryPage : Border
         if (!feed.OpenRequested || feed.OpenId is null || requested is not null && list.OpenId == requested)
             feed.SetOpen(list.OpenId);
     }
+
+    /// <summary>The words in the window's own search field are others now.</summary>
+    public void SearchChanged() => Draw();
 
     public void DaysChanged()
     {
