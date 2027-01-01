@@ -7,6 +7,7 @@ internal sealed class UpdateNotice : IDisposable
 {
     private readonly Updater updater;
     private PDPopup? popup;
+    private Action? stopWatching;
     private (string Version, int Count, bool Automatic)? displayed;
 
     internal UpdateNotice(Updater updater)
@@ -31,7 +32,7 @@ internal sealed class UpdateNotice : IDisposable
         var content = Content(updater.App.Name, version, count, automatic,
             () => _ = updater.ShowUpdate(), () => ReleaseNotesView.OpenAll(updater.App),
             delay => updater.SnoozeNotice(version, delay)) with { MayShow = () => updater.MayShowNotice(version) };
-        content.Sign.Loaded += CountPresentation;
+        content.Sign.Loaded += WatchWindow;
         if (popup is not null && UpdateFeed.Number(displayed?.Version) == UpdateFeed.Number(version)) popup.Update(content);
         else
         {
@@ -40,16 +41,35 @@ internal sealed class UpdateNotice : IDisposable
             {
                 popup = null;
                 displayed = null;
-                updater.NoticeHidden(version);
+                stopWatching?.Invoke();
+                stopWatching = null;
                 if (reason == PDPopupCloseReason.Dismissed) updater.DismissNotice(version);
             });
         }
         displayed = (version, count, automatic);
 
-        void CountPresentation(object sender, RoutedEventArgs args)
+        void WatchWindow(object sender, RoutedEventArgs args)
         {
-            content.Sign.Loaded -= CountPresentation;
-            updater.NoticePresented(version);
+            content.Sign.Loaded -= WatchWindow;
+            if (stopWatching is not null || Window.GetWindow(content.Sign) is not { } window) return;
+            var first = true;
+            void VisibilityChanged(object? _, DependencyPropertyChangedEventArgs e) => Track((bool)e.NewValue);
+            void Track(bool visible)
+            {
+                if (visible)
+                {
+                    updater.NoticePresented(version, newPopup: first);
+                    first = false;
+                }
+                else updater.NoticeHidden(version);
+            }
+            window.IsVisibleChanged += VisibilityChanged;
+            stopWatching = () =>
+            {
+                window.IsVisibleChanged -= VisibilityChanged;
+                updater.NoticeHidden(version);
+            };
+            Track(window.IsVisible);
         }
     }
 

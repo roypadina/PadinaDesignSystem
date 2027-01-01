@@ -71,6 +71,8 @@ public sealed class UpdateWindow : IDisposable
         Render(updater.State);
         if (activate) window?.Bring();
         else if (window is { IsVisible: false }) window.Show();
+        if (window is { IsVisible: true, WindowState: not WindowState.Minimized } && shown?.Version is { } version)
+            updater.NoticeWindowShown(version);
     }
 
     private void Refresh(UpdateState _) => Render(updater.State);

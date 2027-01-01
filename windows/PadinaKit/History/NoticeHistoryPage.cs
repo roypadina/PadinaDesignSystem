@@ -38,7 +38,7 @@ public sealed class NoticeHistoryPage : Border
         this.app = app ?? new();
         this.days = days ?? (() => 7);
         this.shows = shows;
-        list = new(this.app, feed.SetOpen, Invoke) { Margin = new Thickness(12, 0, 8, 0) };
+        list = new(this.app, feed.SetOpen, Invoke) { Margin = new Thickness(13, 0, 0, 0) };
         search = new("Search history", _ => Draw(), "Search history") { Next = list };
         chips = new("Filter history", selected => { missed = selected == "missed"; Draw(); });
         filters = V(7, search, chips).Margin(13, 10, 13, 4);
@@ -104,7 +104,7 @@ public sealed class NoticeHistoryPage : Border
 
     private void Draw()
     {
-        if (list.WaitForMenu(Draw)) return;
+        if (list.WaitForInteraction(Draw)) return;
         if (banner != feed.ClearProblem)
         {
             banner = feed.ClearProblem;

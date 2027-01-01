@@ -13,6 +13,7 @@ public sealed class NoticeDaysSetting : StackPanel
     private readonly Func<int, DateTimeOffset, Task<int?>> countOlder;
     private readonly Func<int, DateTimeOffset, Task<string?>> apply;
     private int value, revision;
+    private bool saving;
 
     public NoticeDaysSetting(int days, Func<int, DateTimeOffset, Task<int?>> countOlder, Func<int, DateTimeOffset, Task<string?>> apply)
     {
@@ -32,7 +33,7 @@ public sealed class NoticeDaysSetting : StackPanel
         {
             revision++;
             this.value = Math.Clamp(value, 1, 365);
-            Reset();
+            if (!saving) Reset();
         }
     }
 
@@ -51,9 +52,10 @@ public sealed class NoticeDaysSetting : StackPanel
         else if (count > 0)
         {
             var text = NoticeDaysWords.Question(days, count.Value);
-            question.Child = new PDLine(text, control: new PDFlow(6,
+            question.Child = V(6, Text(text, PDFont.BodyStrong, wrap: true), new PDFlow(6,
                 new PDButton("Cancel", () => Value = value, "Keep the current number of days"),
-                new PDButton(NoticeDaysWords.Confirm(count.Value), () => _ = Save(days, now, request), text, PDButtonKind.Filled)));
+                new PDButton(NoticeDaysWords.Confirm(count.Value), () => _ = Save(days, now, request), text, PDButtonKind.Filled)))
+                .Margin(0, 6);
         }
         else await Save(days, now, request);
     }
@@ -62,13 +64,14 @@ public sealed class NoticeDaysSetting : StackPanel
     {
         if (request != revision) return;
         request = ++revision;
+        saving = true;
         question.Child = null;
         string? problem;
         try { problem = await Task.Run(() => apply(days, now)); }
         catch (Exception) { problem = "Could not change how long notification history is kept."; }
-        if (request != revision) return;
-        if (string.IsNullOrEmpty(problem)) value = days;
-        Reset(problem);
+        saving = false;
+        if (request == revision && string.IsNullOrEmpty(problem)) value = days;
+        Reset(request == revision ? problem : null);
     }
 
     private void Reset(string? problem = null)

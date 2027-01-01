@@ -135,7 +135,10 @@ public sealed partial class NoticeHistoryTests : IDisposable
         File.WriteAllText(Store, newer);
         var history = new NoticeHistory(Store);
         history.BeginNow(Notice());
-        Assert.Equal("This history was written by a newer version of the app.", history.LoadNow().Problem);
+        var newerFile = history.LoadNow();
+        Assert.Equal("This history was written by a newer version of the app.", newerFile.Problem);
+        Assert.True(newerFile.NewerFile);
+        Assert.False(history.ChangedOnDisk());
         Assert.Throws<NoticeHistoryException>(history.Clear);
         Assert.Equal(newer, File.ReadAllText(Store));
 
@@ -193,6 +196,19 @@ public sealed partial class NoticeHistoryTests : IDisposable
         history.Step(entry.Id, new(Start, Acted, NoticeWho.You));
         Assert.Empty(history.LoadNow().Entries);
         Assert.Empty(new NoticeHistory(Store).LoadNow().Entries);
+    }
+
+    [Fact]
+    public async Task ClearAsyncIsOrderedBeforeRecordingsMadeAfterTheCall()
+    {
+        var history = new NoticeHistory(Store);
+        history.Begin(Notice("Before clear"));
+        var cleared = history.ClearAsync();
+        var after = Notice("After clear");
+        history.Begin(after);
+        Assert.True(history.Flush());
+        await cleared;
+        Assert.Equal(after, Assert.Single(history.LoadNow().Entries));
     }
 
     [Fact]

@@ -19,8 +19,8 @@ public sealed class NoticeObserverTests
                 Name = "Harbor", Slug = "harbor", Version = "1.0", DataFolder = folder.FullName, Repo = server.At("/owner/harbor"),
                 UpdateFeed = server.At("/appcast.xml"), UpdateKey = server.Key
             };
-            using var updater = new Updater(app, store, new(() => null, _ => Task.CompletedTask, () => { }, run => run(), () => TimeSpan.Zero),
-                clock, Guid.NewGuid, _ => throw new InvalidOperationException());
+            var host = new UpdaterHost(() => null, _ => Task.CompletedTask, () => { }, run => run(), () => TimeSpan.Zero);
+            using var updater = new Updater(app, store, host, clock, Guid.NewGuid, _ => throw new InvalidOperationException());
             var observations = new List<Updater.NoticeObservation>();
             updater.NoticeChanged += () => { };
             updater.NoticeObserved += _ => throw new InvalidOperationException();
@@ -37,6 +37,8 @@ public sealed class NoticeObserverTests
             updater.NoticeHidden("2.0");
             Assert.False(updater.IsNoticeShowing("2.0"));
             updater.NoticePresented("2.0");
+            Assert.True(updater.IsNoticeShowing("2.0"));
+            Assert.Single(observations);
             updater.SnoozeNotice("2.0.0", TimeSpan.FromDays(1));
             Assert.False(updater.IsNoticeShowing("2.0"));
             Assert.Equal(new Updater.NoticeObservation("2.0", Later, clock.Now, clock.Now.AddDays(1)), observations[^1]);
@@ -49,6 +51,17 @@ public sealed class NoticeObserverTests
             await updater.ShowUpdate("3.0");
             Assert.Equal(Closed, observations[^1].Action);
             await updater.ShowUpdate();
+            Assert.Equal(Closed, observations[^1].Action);
+            void ConfirmWindow(bool _)
+            {
+                updater.NoticeWindowShown("3.0");
+                Assert.Equal(Closed, observations[^1].Action);
+                updater.NoticeWindowShown("2.0");
+                updater.NoticeWindowShown("2.0");
+            }
+            updater.ShowRequested += ConfirmWindow;
+            await updater.ShowUpdate();
+            updater.ShowRequested -= ConfirmWindow;
             Assert.Equal(Opened, observations[^1].Action);
             await updater.RemindLater();
             Assert.Equal(new Updater.NoticeObservation("2.0", Later, clock.Now, clock.Now.AddDays(1)), observations[^1]);
@@ -57,7 +70,18 @@ public sealed class NoticeObserverTests
             server.Publish(server.Cast(server.Item("3.0")));
             await updater.CheckNow();
             Assert.Equal("3.0", updater.OfferedVersion);
-            Assert.Equal([Shown, Shown, Later, Shown, Closed, Opened, Later], observations.Select(notice => notice.Action));
+            Assert.Equal([Shown, Later, Shown, Closed, Opened, Later], observations.Select(notice => notice.Action));
+
+            using var restarted = new Updater(app, store, host, clock, Guid.NewGuid, _ => throw new InvalidOperationException());
+            var openedAfterRestart = new List<Updater.NoticeObservation>();
+            var requestedAfterRestart = false;
+            restarted.NoticeObserved += openedAfterRestart.Add;
+            restarted.ShowRequested += _ => requestedAfterRestart = true;
+            server.Publish(server.Cast(server.Item("4.0")));
+            await restarted.ShowUpdate("3.0");
+            Assert.Equal("4.0", restarted.OfferedVersion);
+            Assert.False(requestedAfterRestart);
+            Assert.Empty(openedAfterRestart);
         }
         finally { folder.Delete(recursive: true); }
     }

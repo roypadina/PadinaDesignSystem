@@ -23,18 +23,25 @@ internal sealed class NoticeHistoryList : ListBox
     private Item[] cards = [];
     private Guid? open;
     internal ContextMenu? ActiveMenu { get; private set; }
-    private Action? afterMenu;
+    private Action? pendingRefill;
+    private readonly Func<bool> mouseHeld;
+    private readonly DispatcherTimer release = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(25) };
     private ScrollViewer? Scroll => GetTemplateChild("PART_ScrollViewer") as ScrollViewer;
 
-    internal NoticeHistoryList(NoticeHistoryApp app, Action<Guid?> opened, Action<Guid, NoticeButton, NoticeMenuItem?> invoke)
+    internal NoticeHistoryList(NoticeHistoryApp app, Action<Guid?> opened, Action<Guid, NoticeButton, NoticeMenuItem?> invoke, Func<bool>? mouseHeld = null)
     {
         (this.app, this.opened, this.invoke) = (app, opened, invoke);
+        this.mouseHeld = mouseHeld ?? (() => (IsMouseOver || IsMouseCaptureWithin) &&
+            (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.RightButton == MouseButtonState.Pressed ||
+             Mouse.MiddleButton == MouseButtonState.Pressed || Mouse.XButton1 == MouseButtonState.Pressed ||
+             Mouse.XButton2 == MouseButtonState.Pressed));
         this.Named("Notification history");
         IsTabStop = true;
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Continue);
         this.Color(FocusVisualStyleProperty, "PD.Focus");
         var viewer = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ScrollViewer");
         viewer.SetValue(ScrollViewer.CanContentScrollProperty, true);
+        viewer.SetValue(PaddingProperty, new Thickness(0, 0, 13, 0));
         viewer.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
         viewer.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
         viewer.SetValue(IsTabStopProperty, false);
@@ -46,14 +53,39 @@ internal sealed class NoticeHistoryList : ListBox
         VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
         VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
         VirtualizingPanel.SetCacheLength(this, new VirtualizationCacheLength(0.25));
-        Unloaded += (_, _) => { afterMenu = null; if (ActiveMenu is not null) ActiveMenu.IsOpen = false; };
+        release.Tick += (_, _) => ResumeRefill();
+        Unloaded += (_, _) =>
+        {
+            pendingRefill = null;
+            release.Stop();
+            if (ActiveMenu is not null) ActiveMenu.IsOpen = false;
+        };
     }
 
-    internal bool WaitForMenu(Action refresh)
+    internal bool WaitForInteraction(Action refresh)
     {
-        if (ActiveMenu is null) return false;
-        afterMenu = refresh;
+        if (ActiveMenu is null && !mouseHeld())
+        {
+            pendingRefill = null;
+            release.Stop();
+            return false;
+        }
+        pendingRefill = refresh;
+        if (ActiveMenu is null) release.Start();
         return true;
+    }
+
+    private void ResumeRefill()
+    {
+        if (pendingRefill is not null && mouseHeld())
+        {
+            release.Start();
+            return;
+        }
+        var refresh = pendingRefill;
+        pendingRefill = null;
+        release.Stop();
+        refresh?.Invoke();
     }
 
     internal Guid? OpenId => open;
@@ -177,13 +209,12 @@ internal sealed class NoticeHistoryList : ListBox
             {
                 if (ActiveMenu != popup) return;
                 ActiveMenu = null;
-                var refresh = afterMenu;
-                afterMenu = null;
-                refresh?.Invoke();
+                ResumeRefill();
             }, DispatcherPriority.Background);
         };
         popup.PlacementTarget = from;
         popup.Placement = placement;
+        release.Stop();
         ActiveMenu = popup;
         popup.IsOpen = true;
         return true;
@@ -214,7 +245,10 @@ internal sealed class NoticeHistoryList : ListBox
     private void MoveTo(Item item)
     {
         SelectedItem = item;
+        // A refill resets the generator. Lay it out before asking it to realize an item.
+        UpdateLayout();
         ScrollIntoView(item);
+        UpdateLayout();
         FocusList();
     }
 
@@ -231,12 +265,9 @@ internal sealed class NoticeHistoryList : ListBox
         if (cards.Length == 0 || e.Handled) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var selected = SelectedItem as Item;
-        if ((key == Key.Apps && Keyboard.Modifiers == ModifierKeys.None || key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)
-            && selected is not null)
+        if (key == Key.Apps && Keyboard.Modifiers == ModifierKeys.None || key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)
         {
-            ScrollIntoView(selected);
-            UpdateLayout();
-            if (realized.GetValueOrDefault(selected)?.Card?.Context(PlacementMode.Bottom) == true) e.Handled = true;
+            e.Handled = OpenKeyboardMenu();
             return;
         }
 
@@ -275,6 +306,15 @@ internal sealed class NoticeHistoryList : ListBox
         e.Handled = true;
     }
 
+    internal bool OpenKeyboardMenu()
+    {
+        var focused = realized.Values.FirstOrDefault(container => container.IsKeyboardFocusWithin)?.Item;
+        if ((focused ?? SelectedItem as Item) is not { } item) return false;
+        ScrollIntoView(item);
+        UpdateLayout();
+        return realized.GetValueOrDefault(item)?.Card?.Context(PlacementMode.Bottom) == true;
+    }
+
     private Item? AtEdge(bool bottom)
     {
         var visible = Visible();
@@ -288,11 +328,14 @@ internal sealed class NoticeHistoryList : ListBox
         foreach (var (item, container) in realized)
         {
             if (item.Id is null || Top(container, scroll) is not { } top) continue;
-            if (top + container.ActualHeight > 0 && top < scroll.ViewportHeight) pictures.Add((item, top));
+            if (InView(container, scroll, top)) pictures.Add((item, top));
         }
         pictures.Sort((left, right) => left.Top.CompareTo(right.Top));
         return pictures;
     }
+
+    private static bool InView(Container container, ScrollViewer scroll, double top) =>
+        top + container.ActualHeight > 0 && top < scroll.ViewportHeight;
 
     private static double? Top(Container container, ScrollViewer scroll) => container.IsArrangeValid && scroll.IsAncestorOf(container)
         ? container.TransformToAncestor(scroll).Transform(new Point()).Y : null;
@@ -374,9 +417,14 @@ internal sealed class NoticeHistoryList : ListBox
     private sealed class ItemPeer(Item item, ListPeer parent, NoticeHistoryList list)
         : ListBoxItemAutomationPeer(item, parent), IExpandCollapseProvider
     {
-        protected override string GetNameCore() => item.Entry is { } entry
-            ? list.realized.GetValueOrDefault(item)?.Card?.Spoken ?? entry.Spoken(NoticeViewRules.ReadLive(list.app.Live, entry).Showing, list.app.Words)
-            : item.Heading;
+        protected override string GetNameCore()
+        {
+            if (item.Entry is not { } entry) return item.Heading;
+            if (list.realized.TryGetValue(item, out var container) && container.Card is { } card &&
+                list.Scroll is { } scroll && Top(container, scroll) is { } top && InView(container, scroll, top))
+                return card.Spoken;
+            return entry.Spoken(false);
+        }
         protected override List<AutomationPeer>? GetChildrenCore() => list.realized.GetValueOrDefault(item)?.Card?.Children();
         protected override AutomationControlType GetAutomationControlTypeCore() =>
             item.Id is null ? AutomationControlType.Text : AutomationControlType.ListItem;

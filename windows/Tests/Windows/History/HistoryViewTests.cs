@@ -7,6 +7,7 @@ using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using PadinaDesign;
@@ -22,8 +23,17 @@ public sealed class HistoryViewTests
         var now = new DateTimeOffset(DateTime.Today.AddHours(12));
         var entries = Enumerable.Range(0, 5000).Select(i => HistoryPictures.Entry($"Alert {i}", "", now.AddMinutes(-i))).ToArray();
         var live = 0;
+        var lastLive = 0;
         Guid? opened = null;
-        var list = new NoticeHistoryList(new() { Live = _ => { live++; return new(); } }, id => opened = id, (_, _, _) => { });
+        var list = new NoticeHistoryList(new()
+        {
+            Live = entry =>
+            {
+                live++;
+                if (entry.Id == entries[^1].Id) lastLive++;
+                return new();
+            }
+        }, id => opened = id, (_, _, _) => { });
         InWindow(list, window =>
         {
             list.Fill(entries, null);
@@ -40,12 +50,21 @@ public sealed class HistoryViewTests
             var first = children.First(child => child.GetName().Contains("Alert 0", StringComparison.Ordinal));
             Assert.IsAssignableFrom<ISelectionItemProvider>(first.GetPattern(PatternInterface.SelectionItem));
             var expand = Assert.IsAssignableFrom<IExpandCollapseProvider>(first.GetPattern(PatternInterface.ExpandCollapse));
-            var container = Assert.IsAssignableFrom<IItemContainerProvider>(peer.GetPattern(PatternInterface.ItemContainer));
-            var virtualItem = container.FindItemByProperty(null, AutomationElementIdentifiers.NameProperty.Id, entries[^1].Spoken(false));
-            Assert.NotNull(virtualItem);
-            Assert.NotNull(virtualItem.GetPatternProvider(VirtualizedItemPatternIdentifiers.Pattern.Id));
-
-            list.ScrollIntoView(list.Items[^1]);
+            // The native UIA client connects the HWND and its peers before asking for a virtual provider.
+            var handle = new WindowInteropHelper(window).Handle;
+            var lookup = Task.Run(() =>
+            {
+                var element = AutomationElement.FromHandle(handle).FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.NameProperty, "Notification history"));
+                Assert.NotNull(element);
+                var container = Assert.IsType<ItemContainerPattern>(element.GetCurrentPattern(ItemContainerPattern.Pattern));
+                var item = container.FindItemByProperty(null, AutomationElement.NameProperty, entries[^1].Spoken(false));
+                Assert.NotNull(item);
+                return Assert.IsType<VirtualizedItemPattern>(item.GetCurrentPattern(VirtualizedItemPattern.Pattern));
+            }, TestContext.Current.CancellationToken);
+            Wait(lookup);
+            Assert.Equal(0, lastLive);
+            Wait(Task.Run(lookup.Result.Realize, TestContext.Current.CancellationToken));
             Layout();
             Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(list.Items.Count - 1));
             expand.Expand();
@@ -95,12 +114,12 @@ public sealed class HistoryViewTests
         {
             list.Fill(entries, entries[28].Id);
             window.UpdateLayout();
-            var action = Button(list, "Copy Reference");
-            Assert.True(action.Focus());
-            window.UpdateLayout();
             var scroll = Children<ScrollViewer>(list).First();
             var card = Card(28);
             var top = card.TransformToAncestor(scroll).Transform(new Point()).Y;
+            Assert.True(top < scroll.ViewportHeight && top + card.ActualHeight > 0);
+            Assert.True(Button(list, "Copy Reference").Focus());
+            window.UpdateLayout();
             list.Fill([HistoryPictures.Entry("Newer notice", "", now.AddMinutes(1)), .. entries], null);
             window.UpdateLayout();
             Assert.Equal(entries[28].Id, list.OpenId);
@@ -114,6 +133,127 @@ public sealed class HistoryViewTests
             PDRow Card(int i) => Children<PDRow>(list).Single(row =>
                 AutomationProperties.GetName(row).Contains($"Dock alert {i},", StringComparison.Ordinal) ||
                 AutomationProperties.GetName(row).StartsWith($"Dock alert {i}.", StringComparison.Ordinal));
+        });
+    });
+
+    [Fact]
+    public void TheKeyboardMenuBelongsToTheFocusedCard()
+    {
+        Sta.Run(() =>
+        {
+            Look();
+            var now = DateTimeOffset.Now;
+            var first = HistoryPictures.Entry("First", "", now);
+            var second = HistoryPictures.Entry("Second", "", now.AddMinutes(-1));
+            var list = new NoticeHistoryList(new() { Live = entry => new([new("open", "Open " + entry.Title, () => { })]) },
+                _ => { }, (_, _, _) => { });
+            InWindow(list, window =>
+            {
+                list.Fill([first, second], first.Id);
+                window.UpdateLayout();
+                Assert.True(Button(list, "Open First").Focus());
+                list.SelectedIndex = list.Items.Count - 1;
+                Assert.True(list.OpenKeyboardMenu());
+                var menu = Assert.IsType<ContextMenu>(list.ActiveMenu);
+                Assert.Equal("Open First", AutomationProperties.GetName(Assert.Single(menu.Items.OfType<MenuItem>())));
+                menu.IsOpen = false;
+            });
+        });
+    }
+
+    [Fact]
+    public void OnlyTheNewestRefillRunsAfterAListPress()
+    {
+        Sta.Run(() =>
+        {
+            Look();
+            var held = false;
+            var now = DateTimeOffset.Now;
+            var first = HistoryPictures.Entry("First", "", now);
+            var middle = HistoryPictures.Entry("Second", "", now);
+            var newest = HistoryPictures.Entry("Newest", "", now);
+            var list = new NoticeHistoryList(new(), _ => { }, (_, _, _) => { }, () => held);
+            var drawn = new List<Guid>();
+            InWindow(list, window =>
+            {
+                list.Fill([first], null);
+                window.UpdateLayout();
+                var row = Assert.Single(Children<PDRow>(list));
+                held = true;
+                Refill(middle);
+                Refill(newest);
+                Pause(TimeSpan.FromMilliseconds(60));
+                Assert.Empty(drawn);
+                Assert.Same(row, Assert.Single(Children<PDRow>(list)));
+                held = false;
+                Until(() => drawn.Count != 0);
+                Assert.Equal([newest.Id], drawn);
+            });
+
+            void Refill(NoticeEntry entry)
+            {
+                if (list.WaitForInteraction(() => Refill(entry))) return;
+                drawn.Add(entry.Id);
+                list.Fill([entry], null);
+            }
+        });
+    }
+
+    [Fact]
+    public void CardsEndAtTheSearchEdgeWithOrWithoutAScrollBar() => Sta.Run(() =>
+    {
+        Look();
+        var history = new NoticeHistory(null);
+        var now = DateTimeOffset.Now;
+        history.BeginNow(HistoryPictures.Entry("First", "", now));
+        var feed = new NoticeFeed(history);
+        var page = new NoticeHistoryPage(feed);
+        InWindow(page, window =>
+        {
+            Until(() => !feed.Loading);
+            Edge(Visibility.Collapsed);
+            for (var i = 1; i <= 20; i++) history.Begin(HistoryPictures.Entry("Alert " + i, "", now.AddMinutes(-i)));
+            Until(() => feed.Loaded.Entries.Count == 21);
+            Edge(Visibility.Visible);
+
+            void Edge(Visibility visibility)
+            {
+                window.UpdateLayout();
+                var list = Children<NoticeHistoryList>(page).Single();
+                var scroll = Children<ScrollViewer>(list).First();
+                var bar = Assert.IsType<ScrollBar>(scroll.Template.FindName("PART_VerticalScrollBar", scroll));
+                Assert.Equal(visibility, bar.Visibility);
+                var row = Children<PDRow>(list).First();
+                var search = Children<PDSearch>(page).Single();
+                var right = row.TranslatePoint(new(row.ActualWidth, 0), page).X;
+                Assert.InRange(Math.Abs(search.TranslatePoint(new(search.ActualWidth, 0), page).X - right), 0, 1);
+                if (visibility == Visibility.Visible) Assert.True(bar.TranslatePoint(new(), page).X >= right - 1);
+            }
+        });
+    });
+
+    [Fact]
+    public void LongActionsGrowAndTheFullRetentionQuestionStandsAboveItsButtons() => Sta.Run(() =>
+    {
+        Look();
+        var entry = HistoryPictures.Entry("Tide table", "", DateTimeOffset.Now);
+        const string label = "Read the new timetable and check the opening hours for the eastern harbor office";
+        var list = new NoticeHistoryList(new() { Live = _ => new([new("long", label, () => { }, Prominent: true)]) },
+            _ => { }, (_, _, _) => { });
+        InWindow(list, window =>
+        {
+            window.Width = 400;
+            list.Fill([entry], entry.Id);
+            window.UpdateLayout();
+            Assert.True(Button(list, label).ActualHeight > 32);
+            var setting = new NoticeDaysSetting(365, (_, _) => Task.FromResult<int?>(50000), (_, _) => Task.FromResult<string?>(null));
+            window.Content = setting;
+            Wait(setting.Request(3));
+            window.UpdateLayout();
+            var words = Children<TextBlock>(setting).Single(text => text.Text == NoticeDaysWords.Question(3, 50000));
+            Assert.Equal(TextWrapping.Wrap, words.TextWrapping);
+            var confirm = Button(setting, NoticeDaysWords.Confirm(50000));
+            Assert.True(words.TranslatePoint(new(0, words.ActualHeight), setting).Y <= confirm.TranslatePoint(new(), setting).Y);
         });
     });
 
@@ -263,6 +403,30 @@ public sealed class HistoryViewTests
             Assert.Equal(9, other.Value);
             Assert.Equal("", Assert.IsType<PDNumber>(other.Children[0]).Problem);
         });
+    });
+
+    [Fact]
+    public void AValueAssignedDuringSaveAppearsOnceTheFieldCanBeEnabled() => Sta.Run(() =>
+    {
+        Look();
+        var saving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var setting = new NoticeDaysSetting(7, (_, _) => Task.FromResult<int?>(0), (_, _) =>
+        {
+            saving.SetResult();
+            return finish.Task;
+        });
+        var number = Assert.IsType<PDNumber>(setting.Children[0]);
+        var pending = setting.Request(3);
+        Wait(saving.Task);
+        setting.Value = 30;
+        Assert.False(number.IsEnabled);
+        Assert.Equal(3, number.Value);
+        finish.SetResult(null);
+        Wait(pending);
+        Assert.True(number.IsEnabled);
+        Assert.Equal(30, number.Value);
+        Assert.Equal(30, setting.Value);
     });
 
     [Fact]

@@ -18,6 +18,7 @@ public sealed partial class NoticeHistory
     private readonly object view = new();
     private Task tail = Task.CompletedTask;
     private Stamp? viewedStamp;
+    private bool retryRead;
     private Dictionary<Guid, NoticeEntry> entries = [];
     private bool limited;
 
@@ -27,14 +28,21 @@ public sealed partial class NoticeHistory
         this.clock = clock ?? TimeProvider.System;
     }
 
-    public sealed record Loaded(IReadOnlyList<NoticeEntry> Entries, bool Limited, string? Problem);
+    public sealed record Loaded(IReadOnlyList<NoticeEntry> Entries, bool Limited, string? Problem)
+    {
+        internal bool NewerFile { get; init; }
+    }
     public event Action? Changed;
 
     public bool ChangedOnDisk()
     {
         if (path is null) return false;
         Stamp? viewed;
-        lock (view) viewed = viewedStamp;
+        lock (view)
+        {
+            if (retryRead) return true;
+            viewed = viewedStamp;
+        }
         try { return GetStamp(path) != viewed; }
         catch (Exception) { return true; }
     }
@@ -62,7 +70,10 @@ public sealed partial class NoticeHistory
     public Task<Loaded> Load() => Enqueue(Read);
     public Loaded LoadNow() => Load().GetAwaiter().GetResult();
 
-    public void Clear() => Edit(() =>
+    public void Clear() => ClearAsync().GetAwaiter().GetResult();
+
+    /// <summary>Queues clearing now, before later recordings, and completes after the file is replaced.</summary>
+    public Task ClearAsync() => EditAsync(() =>
     {
         if (path is not null)
         {
@@ -190,23 +201,28 @@ public sealed partial class NoticeHistory
         {
             return WithIndex(() =>
             {
-                lock (view) viewedStamp = indexedStamp;
+                lock (view) (viewedStamp, retryRead) = (indexedStamp, false);
                 return new Loaded(Array.AsReadOnly(Ordered(entries).ToArray()), limited, null);
             });
         }
         catch (Exception error)
         {
-            try
+            var newer = error is NoticeHistoryException { Message: NewerProblem };
+            if (newer)
             {
-                var stamp = path is null ? null : GetStamp(path);
-                lock (view) viewedStamp = stamp;
+                lock (view) (viewedStamp, retryRead) = (newerStamp, false);
             }
-            catch (Exception) { }
-            return new([], false, error is NoticeHistoryException problem ? problem.Message : ReadProblem);
+            else
+            {
+                lock (view) retryRead = true;
+            }
+            return new([], false, error is NoticeHistoryException problem ? problem.Message : ReadProblem) { NewerFile = newer };
         }
     }
 
-    private T Edit<T>(Func<(T Result, bool Changed)> change) => Enqueue(() =>
+    private T Edit<T>(Func<(T Result, bool Changed)> change) => EditAsync(change).GetAwaiter().GetResult();
+
+    private Task<T> EditAsync<T>(Func<(T Result, bool Changed)> change) => Enqueue(() =>
     {
         try
         {
@@ -216,7 +232,7 @@ public sealed partial class NoticeHistory
         }
         catch (NoticeHistoryException) { throw; }
         catch (Exception error) { throw new NoticeHistoryException(SaveProblem, error); }
-    }).GetAwaiter().GetResult();
+    });
 
     private void RecordAt(DateTimeOffset? at, bool wait, Func<DateTimeOffset, bool> change)
     {

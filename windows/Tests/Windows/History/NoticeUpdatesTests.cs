@@ -1,4 +1,5 @@
 using System.IO;
+using PadinaDesign;
 
 namespace PadinaKit.Tests;
 
@@ -41,6 +42,7 @@ public sealed class NoticeUpdatesTests
             Assert.True(live.Showing);
             var button = Assert.Single(live.Buttons!);
             Assert.Equal("What's New…", button.Title);
+            updater.ShowRequested += _ => updater.NoticeWindowShown("2.0");
             Assert.True(NoticeViewRules.Invoke(current => NoticeUpdates.Live(current, updater), entry, button));
             Assert.False(NoticeUpdates.Live(entry, updater).Showing);
 
@@ -60,6 +62,50 @@ public sealed class NoticeUpdatesTests
             server.Publish(server.Cast(server.Item("3.0")));
             await updater.CheckNow();
             Assert.False(NoticeViewRules.Invoke(current => NoticeUpdates.Live(current, updater), entry, button));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task APreviewHidesThePopupAndOnlyAReallyShownUpdateWindowRecordsOpening()
+    {
+        await using var server = new LocalFeed();
+        var folder = Directory.CreateTempSubdirectory("padina-history-visible-");
+        try
+        {
+            Sta.Run(() =>
+            {
+                HistoryViewTests.Look();
+                var kit = new KitApp
+                {
+                    Name = "Harbor", Slug = "harbor", Version = "1.0", DataFolder = folder.FullName, Repo = server.At("/owner/harbor"),
+                    UpdateFeed = server.At("/appcast.xml"), UpdateKey = server.Key
+                };
+                using var updater = new Updater(kit, new KitStore(null),
+                    UpdateWindow.Host(System.Windows.Application.Current, () => null, _ => Task.CompletedTask));
+                var history = new NoticeHistory(null);
+                using var record = NoticeUpdates.Record(history, updater);
+                using var window = new UpdateWindow(updater);
+                server.Publish();
+                HistoryViewTests.Wait(updater.Poll(DateTimeOffset.UtcNow.AddMinutes(-5)));
+                HistoryViewTests.Until(() => updater.IsNoticeShowing("2.0"));
+                var entry = Assert.Single(history.LoadNow().Entries);
+                Assert.Single(entry.Steps);
+
+                var preview = PDPopup.Preview(new(new PDSign(PDRole.News, PDGlyph.Bell), "Preview"), 0);
+                try
+                {
+                    HistoryViewTests.Until(() => !NoticeUpdates.Live(entry, updater).Showing);
+                    Assert.Single(Assert.Single(history.LoadNow().Entries).Steps);
+                }
+                finally { preview.Close(); }
+                HistoryViewTests.Until(() => NoticeUpdates.Live(entry, updater).Showing);
+                Assert.Single(Assert.Single(history.LoadNow().Entries).Steps);
+
+                HistoryViewTests.Wait(updater.ShowUpdate("2.0"));
+                var steps = Assert.Single(history.LoadNow().Entries).Steps;
+                Assert.Equal(["updateShown", "updateOpened"], steps.Select(step => step.Code));
+            });
         }
         finally { folder.Delete(recursive: true); }
     }

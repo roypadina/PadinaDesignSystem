@@ -60,6 +60,23 @@ public sealed class NoticeViewTests
     }
 
     [Fact]
+    public void TransientReadErrorsKeepTheLastGoodListForTenSeconds()
+    {
+        var reads = new NoticeReadState();
+        var good = new NoticeHistory.Loaded([new() { Title = "Dock report", Kind = "report" }], Limited: true, Problem: null);
+        var failure = new NoticeHistory.Loaded([], false, "The notification history could not be read.");
+        var newer = new NoticeHistory.Loaded([], false, "Written by a newer app.") { NewerFile = true };
+        Assert.Same(failure, reads.Display(failure, TimeSpan.Zero));
+        Assert.Same(good, reads.Display(good, TimeSpan.FromSeconds(1)));
+        Assert.Same(good, reads.Display(failure, TimeSpan.FromSeconds(2)));
+        Assert.Same(good, reads.Display(failure, TimeSpan.FromSeconds(11)));
+        Assert.Same(failure, reads.Display(failure, TimeSpan.FromSeconds(12)));
+        Assert.Same(good, reads.Display(good, TimeSpan.FromSeconds(13)));
+        Assert.Same(good, reads.Display(failure, TimeSpan.FromSeconds(14)));
+        Assert.Same(newer, reads.Display(newer, TimeSpan.FromSeconds(15)));
+    }
+
+    [Fact]
     public void RetentionWordsUseSingularDayAndEntryIndependently()
     {
         Assert.Equal("Kept on this PC for 1 day", NoticeDaysWords.Retention(1));

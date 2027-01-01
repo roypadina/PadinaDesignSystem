@@ -49,6 +49,28 @@ public sealed partial class NoticeHistoryTests
     }
 
     [Fact]
+    public async Task AFailedReadIsRetriedEvenWhenTheFileStampDidNotChange()
+    {
+        var history = new NoticeHistory(Store);
+        var entry = Notice("Temporary lock");
+        history.BeginNow(entry);
+        Assert.Equal(entry, Assert.Single(history.LoadNow().Entries));
+        Assert.False(history.ChangedOnDisk());
+        await WithChild("lock", async (child, go) =>
+        {
+            var failure = await history.Load();
+            Assert.NotNull(failure.Problem);
+            Assert.False(failure.NewerFile);
+            Assert.True(history.ChangedOnDisk());
+            File.WriteAllText(go, "");
+            await Exited(child);
+        });
+        Assert.True(history.ChangedOnDisk());
+        Assert.Equal(entry, Assert.Single(history.LoadNow().Entries));
+        Assert.False(history.ChangedOnDisk());
+    }
+
+    [Fact]
     public void AReaderMayKeepTheOldFileOpenThroughEachReplacement()
     {
         var history = new NoticeHistory(Store);

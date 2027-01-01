@@ -14,7 +14,7 @@ public sealed partial class NoticeHistory
     private readonly record struct Stamp(long Size, long Modified, ulong Id = 0, uint Volume = 0);
     private string Folder => Path.GetDirectoryName(Path.GetFullPath(path!))!;
     private string BrokenPath => Path.Combine(Folder, "notices.broken.jsonl");
-    private Stamp? indexedStamp;
+    private Stamp? indexedStamp, newerStamp;
     private bool indexed;
     private bool headerNeedsNewline;
     private bool needsCompaction;
@@ -152,7 +152,11 @@ public sealed partial class NoticeHistory
             Reset();
             return;
         }
-        if (!current) throw new NoticeHistoryException(NewerProblem);
+        if (!current)
+        {
+            newerStamp = stamp;
+            throw new NoticeHistoryException(NewerProblem);
+        }
 
         var found = new Dictionary<Guid, (NoticeEntry Entry, List<NoticeStep> Steps)>();
         if (firstEnd >= 0)

@@ -82,3 +82,22 @@ internal static class NoticeDaysWords
         $"Keeping history for {days} {Unit(days)} will delete {count} {(count == 1 ? "entry" : "entries")}.";
     internal static string Confirm(int count) => $"Delete {count} {(count == 1 ? "Entry" : "Entries")}";
 }
+
+internal sealed class NoticeReadState
+{
+    private NoticeHistory.Loaded? good;
+    private TimeSpan? failedAt;
+
+    internal NoticeHistory.Loaded Display(NoticeHistory.Loaded result, TimeSpan now)
+    {
+        if (result.Problem is null || result.NewerFile)
+        {
+            good = result.Problem is null ? result : null;
+            failedAt = null;
+            return result;
+        }
+
+        failedAt ??= now;
+        return good is not null && now - failedAt.Value < TimeSpan.FromSeconds(10) ? good : result;
+    }
+}

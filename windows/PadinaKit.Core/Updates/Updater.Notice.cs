@@ -66,6 +66,14 @@ public sealed partial class Updater
     internal enum NoticeAction { Shown, Closed, Later, Opened }
     internal sealed record NoticeObservation(string Version, NoticeAction Action, DateTimeOffset At, DateTimeOffset? Until = null);
     internal event Action<NoticeObservation>? NoticeObserved;
+    private string? openingNotice;
+
+    internal void NoticeWindowShown(string version)
+    {
+        if (openingNotice != version || OfferedVersion != version || stop.IsCancellationRequested) return;
+        openingNotice = null;
+        Observe(version, NoticeAction.Opened, clock.GetUtcNow());
+    }
 
     internal bool IsNoticeShowing(string version)
     {
@@ -167,15 +175,15 @@ public sealed partial class Updater
         });
     }
 
-    internal void NoticePresented(string version)
+    internal void NoticePresented(string version, bool newPopup = false)
     {
         lock (notices)
         {
             if (noticeNumber is not { } number || number != UpdateFeed.Number(version) ||
                 !CanKeepNotice(State, number)) return;
             var offered = State.Version ?? version;
-            if (noticePresented && onScreen == offered) return;
             onScreen = offered;
+            if (noticePresented && !newPopup) return;
             var at = clock.GetUtcNow();
             if (!noticePresented)
             {

@@ -97,6 +97,7 @@ internal sealed class NoticeCard
             }
             control = new PDButton(button.Title, Click, string.IsNullOrEmpty(button.Tip) ? button.Title : button.Tip, kind, glyph: button.Glyph, menu: button.Menu is not null)
             {
+                Height = double.NaN, MinHeight = 32,
                 IsEnabled = button.Enabled && (button.Menu?.Count > 0 || button.Run is not null)
             };
             var label = control.Content as TextBlock ??

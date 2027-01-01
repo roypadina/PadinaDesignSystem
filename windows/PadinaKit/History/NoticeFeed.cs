@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Threading;
 
 namespace PadinaKit;
@@ -6,6 +7,7 @@ namespace PadinaKit;
 public sealed class NoticeFeed(NoticeHistory history)
 {
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly NoticeReadState reads = new();
     private int listeners;
     private bool running, reload, check;
 
@@ -71,7 +73,9 @@ public sealed class NoticeFeed(NoticeHistory history)
                 try { result = await Task.Run(history.Load); }
                 catch (Exception) { result = new([], false, "The notification history could not be read."); }
                 if (reload) continue;
-                Loaded = result;
+                var display = reads.Display(result, Stopwatch.GetElapsedTime(0));
+                if (!Loading && ReferenceEquals(display, Loaded)) continue;
+                Loaded = display;
                 Loading = false;
                 Changed?.Invoke();
             }
@@ -85,10 +89,11 @@ public sealed class NoticeFeed(NoticeHistory history)
         if (Clearing) return;
         ClearProblem = null;
         Clearing = true;
-        Changed?.Invoke();
         try
         {
-            await Task.Run(history.Clear);
+            var clearing = history.ClearAsync();
+            Changed?.Invoke();
+            await clearing;
             Reload();
         }
         catch (Exception error)
